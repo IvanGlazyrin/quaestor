@@ -1,0 +1,363 @@
+package laravelgo
+
+import (
+	"fmt"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// Dialect controls placeholder + identifier quoting.
+type Dialect string
+
+const (
+	DialectPostgres Dialect = "postgres"
+	DialectMySQL    Dialect = "mysql"
+)
+
+// ListQuery is the normalized, sanitized list request.
+type ListQuery struct {
+	Page    int
+	PerPage int
+	Sort    string
+	Dir     string // asc|desc
+	Search  string
+	Filters map[string]string
+}
+
+// ParseListQuery extracts a safe ListQuery from HTTP, whitelisting against schema.
+func ParseListQuery(r *http.Request, res *Resource) ListQuery {
+	q := ListQuery{Page: 1, PerPage: 15, Dir: "asc", Filters: map[string]string{}}
+	v := r.URL.Query()
+
+	if res.List != nil {
+		if res.List.PerPage > 0 {
+			q.PerPage = res.List.PerPage
+		}
+		if res.List.DefaultSort != nil {
+			q.Sort = res.List.DefaultSort.Field
+			if res.List.DefaultSort.Dir == "desc" {
+				q.Dir = "desc"
+			}
+		}
+	}
+
+	if p := atoi(v.Get("page")); p > 0 {
+		q.Page = p
+	}
+	if pp := atoi(v.Get("perPage")); pp > 0 {
+		q.PerPage = pp
+	}
+	if s := v.Get("search"); s != "" {
+		q.Search = s
+	}
+
+	// sort: must be whitelisted; ignore otherwise
+	if sort := v.Get("sort"); sort != "" && isSortable(res, sort) {
+		q.Sort = sort
+	} else if q.Sort != "" && !isSortable(res, q.Sort) {
+		q.Sort = "" // drop unsafe schema default too
+	}
+	if dir := strings.ToLower(v.Get("dir")); dir == "asc" || dir == "desc" {
+		q.Dir = dir
+	}
+
+	// filters: only declared filter names accepted
+	allowed := allowedFilters(res)
+	// filters[name]=value  AND  filters[name][]=value
+	for key, vals := range v {
+		if !strings.HasPrefix(key, "filters[") || !strings.HasSuffix(key, "]") {
+			continue
+		}
+		name := strings.TrimSuffix(strings.TrimPrefix(key, "filters["), "]")
+		name = strings.TrimSuffix(name, "[]")
+		if _, ok := allowed[name]; !ok {
+			continue
+		}
+		if len(vals) > 0 && vals[0] != "" {
+			q.Filters[name] = vals[0]
+		}
+	}
+	return q
+}
+
+func atoi(s string) int {
+	n, _ := strconv.Atoi(s)
+	return n
+}
+
+func isSortable(res *Resource, field string) bool {
+	if !IsValidIdentifier(strings.Split(field, ".")[0]) {
+		return false
+	}
+	if strings.Contains(field, ".") {
+		return false // relation sorting not whitelisted by default
+	}
+	if field == "id" {
+		return true
+	}
+	if res.List == nil {
+		return false
+	}
+	for _, c := range res.List.Columns {
+		if c.Name == field && c.Sortable {
+			return true
+		}
+	}
+	return false
+}
+
+func allowedFilters(res *Resource) map[string]Filter {
+	out := map[string]Filter{}
+	if res.List == nil {
+		return out
+	}
+	for _, f := range res.List.Filters {
+		out[f.Name] = f
+	}
+	return out
+}
+
+func searchableFields(res *Resource) []string {
+	var out []string
+	if res.List == nil {
+		return out
+	}
+	out = append(out, res.List.Searchable...)
+	// also columns marked searchable
+	for _, c := range res.List.Columns {
+		if c.Searchable && !strings.Contains(c.Name, ".") {
+			out = append(out, c.Name)
+		}
+	}
+	// dedupe
+	seen := map[string]bool{}
+	var uniq []string
+	for _, s := range out {
+		if !IsValidIdentifier(s) || seen[s] {
+			continue
+		}
+		seen[s] = true
+		uniq = append(uniq, s)
+	}
+	sort.Strings(uniq)
+	return uniq
+}
+
+func quoteIdent(dialect Dialect, ident string) string {
+	parts := strings.Split(ident, ".")
+	for i, p := range parts {
+		if dialect == DialectMySQL {
+			parts[i] = "`" + p + "`"
+		} else {
+			parts[i] = `"` + p + `"`
+		}
+	}
+	return strings.Join(parts, ".")
+}
+
+// placeholder generates $N for postgres, ? for mysql.
+func placeholder(dialect Dialect, n int) string {
+	if dialect == DialectPostgres {
+		return "$" + strconv.Itoa(n)
+	}
+	return "?"
+}
+
+// BuildSelect builds a parameterized SELECT + COUNT with whitelisted identifiers.
+// Table name comes from trusted YAML (validated identifier), never raw HTTP.
+func BuildSelect(res *Resource, q ListQuery, dialect Dialect) (sql, countSQL string, args, countArgs []any) {
+	table := quoteIdent(dialect, res.Table)
+
+	var where []string
+	var wargs []any
+
+	// global search across searchable fields (parameterized LIKE)
+	if strings.TrimSpace(q.Search) != "" {
+		var fields = searchableFields(res)
+		if len(fields) > 0 {
+			var ors []string
+			like := "%" + q.Search + "%"
+			for _, f := range fields {
+				n := len(wargs) + 1
+				ors = append(ors, fmt.Sprintf("%s LIKE %s", quoteIdent(dialect, res.Table+"."+f), placeholder(dialect, n)))
+				wargs = append(wargs, like)
+			}
+			where = append(where, "("+strings.Join(ors, " OR ")+")")
+		}
+	}
+
+	// filters (parameterized; names whitelisted + identifier-checked)
+	allowed := allowedFilters(res)
+	// stable order
+	var fnames []string
+	for name := range q.Filters {
+		fnames = append(fnames, name)
+	}
+	sort.Strings(fnames)
+	for _, name := range fnames {
+		f, ok := allowed[name]
+		if !ok || !IsValidIdentifier(name) {
+			continue
+		}
+		col := quoteIdent(dialect, res.Table+"."+name)
+		val := q.Filters[name]
+		n := len(wargs) + 1
+		switch f.Type {
+		case "checkbox", "switch":
+			where = append(where, fmt.Sprintf("%s = %s", col, placeholder(dialect, n)))
+			wargs = append(wargs, boolFromStr(val))
+		case "text":
+			where = append(where, fmt.Sprintf("%s LIKE %s", col, placeholder(dialect, n)))
+			wargs = append(wargs, "%"+val+"%")
+		default: // relation, select, date, ...
+			where = append(where, fmt.Sprintf("%s = %s", col, placeholder(dialect, n)))
+			wargs = append(wargs, val)
+		}
+	}
+
+	whereSQL := ""
+	if len(where) > 0 {
+		whereSQL = " WHERE " + strings.Join(where, " AND ")
+	}
+
+	// ORDER BY whitelisted
+	orderSQL := ""
+	if q.Sort != "" && IsValidIdentifier(q.Sort) {
+		dir := "ASC"
+		if strings.ToLower(q.Dir) == "desc" {
+			dir = "DESC"
+		}
+		orderSQL = fmt.Sprintf(" ORDER BY %s %s", quoteIdent(dialect, res.Table+"."+q.Sort), dir)
+	}
+
+	// count
+	countSQL = "SELECT COUNT(*) FROM " + table + whereSQL
+	countArgs = append([]any{}, wargs...)
+
+	// pagination (parameterized)
+	limitN := len(wargs) + 1
+	offsetN := len(wargs) + 2
+	offset := (q.Page - 1) * q.PerPage
+	if offset < 0 {
+		offset = 0
+	}
+	sql = fmt.Sprintf("SELECT %s.* FROM %s%s%s LIMIT %s OFFSET %s",
+		table, table, whereSQL, orderSQL, placeholder(dialect, limitN), placeholder(dialect, offsetN))
+	args = append(append([]any{}, wargs...), q.PerPage, offset)
+	return sql, countSQL, args, countArgs
+}
+
+func boolFromStr(s string) bool {
+	switch strings.ToLower(s) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
+// SafeColumns returns the set of whitelisted column names for INSERT/UPDATE,
+// derived from schema form fields (never raw HTTP keys).
+func SafeColumns(res *Resource) map[string]bool {
+	out := map[string]bool{}
+	for name := range FlattenFields(res.Form) {
+		if IsValidIdentifier(name) && !strings.Contains(name, ".") {
+			out[name] = true
+		}
+	}
+	return out
+}
+
+// BuildInsert builds a parameterized INSERT for whitelisted columns present in data.
+func BuildInsert(res *Resource, data map[string]any, dialect Dialect) (sql string, args []any) {
+	safe := SafeColumns(res)
+	var cols []string
+	for k, v := range data {
+		if safe[k] && k != "id" {
+			cols = append(cols, k)
+			args = append(args, v)
+		}
+	}
+	sort.Strings(cols)
+	// re-sort args to match cols
+	args = args[:0]
+	var placeholders []string
+	for i, c := range cols {
+		args = append(args, data[c])
+		placeholders = append(placeholders, placeholder(dialect, i+1))
+	}
+	sql = fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)",
+		quoteIdent(dialect, res.Table), quoteCols(dialect, cols), strings.Join(placeholders, ", "))
+	return sql, args
+}
+
+// BuildUpdate builds a parameterized UPDATE for whitelisted columns present in data.
+func BuildUpdate(res *Resource, id any, data map[string]any, dialect Dialect) (sql string, args []any) {
+	safe := SafeColumns(res)
+	var cols []string
+	for k := range data {
+		if safe[k] && k != "id" {
+			cols = append(cols, k)
+		}
+	}
+	sort.Strings(cols)
+	var sets []string
+	for i, c := range cols {
+		sets = append(sets, fmt.Sprintf("%s = %s", quoteIdent(dialect, c), placeholder(dialect, i+1)))
+		args = append(args, data[c])
+	}
+	idN := len(cols) + 1
+	sql = fmt.Sprintf("UPDATE %s SET %s WHERE id = %s",
+		quoteIdent(dialect, res.Table), strings.Join(sets, ", "), placeholder(dialect, idN))
+	args = append(args, id)
+	return sql, args
+}
+
+// BuildDelete builds a parameterized DELETE.
+func BuildDelete(res *Resource, id any, dialect Dialect) (sql string, args []any) {
+	return fmt.Sprintf("DELETE FROM %s WHERE id = %s", quoteIdent(dialect, res.Table), placeholder(dialect, 1)), []any{id}
+}
+
+func quoteCols(dialect Dialect, cols []string) string {
+	q := make([]string, len(cols))
+	for i, c := range cols {
+		q[i] = quoteIdent(dialect, c)
+	}
+	return strings.Join(q, ", ")
+}
+
+// RelationPreloads returns relation names to preload (dot columns + relation fields + relation filters).
+func RelationPreloads(res *Resource) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(s string) {
+		if s == "" || seen[s] {
+			return
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	if res.List != nil {
+		for _, c := range res.List.Columns {
+			if i := strings.Index(c.Name, "."); i > 0 {
+				add(c.Name[:i])
+			}
+			if c.Relation != "" {
+				add(c.Relation)
+			}
+		}
+		for _, f := range res.List.Filters {
+			if f.Type == "relation" && f.Model != "" {
+				add(f.Model)
+			}
+		}
+	}
+	for _, field := range FlattenFields(res.Form) {
+		if field.Type == "relation" && field.Relation != "" {
+			add(field.Relation)
+		}
+	}
+	sort.Strings(out)
+	return out
+}

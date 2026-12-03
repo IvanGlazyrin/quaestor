@@ -1,0 +1,205 @@
+package laravelgo
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+var identifierRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// IsValidIdentifier guards table/column names pulled from trusted schema.
+func IsValidIdentifier(s string) bool { return identifierRe.MatchString(s) }
+
+// SchemaLoader reads + validates admin/resources/*.yaml.
+type SchemaLoader struct {
+	Dir      string // e.g. "admin/resources"
+	Dev      bool   // hot-reload: re-scan on each access
+	resources map[string]*Resource
+}
+
+func NewSchemaLoader(dir string, dev bool) *SchemaLoader {
+	return &SchemaLoader{Dir: dir, Dev: dev, resources: map[string]*Resource{}}
+}
+
+// Load (re)scans the directory.
+func (l *SchemaLoader) Load() error {
+	entries, err := os.ReadDir(l.Dir)
+	if err != nil {
+		return fmt.Errorf("schema loader: read dir %s: %w", l.Dir, err)
+	}
+	loaded := map[string]*Resource{}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if !strings.HasSuffix(name, ".yaml") && !strings.HasSuffix(name, ".yml") {
+			continue
+		}
+		path := filepath.Join(l.Dir, name)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("schema loader: read %s: %w", path, err)
+		}
+		var res Resource
+		if err := yaml.Unmarshal(data, &res); err != nil {
+			return fmt.Errorf("schema loader: parse %s: %w", path, err)
+		}
+		if err := ValidateResource(&res); err != nil {
+			return fmt.Errorf("schema loader: invalid %s: %w", path, err)
+		}
+		loaded[res.Resource] = &res
+	}
+	l.resources = loaded
+	return nil
+}
+
+// Reload re-scans (used for hot-reload in dev).
+func (l *SchemaLoader) Reload() error { return l.Load() }
+
+func (l *SchemaLoader) ensure() {
+	if l.Dev || len(l.resources) == 0 {
+		_ = l.Load() // best-effort; explicit Load surfaces errors
+	}
+}
+
+// Resources returns all resources sorted by name.
+func (l *SchemaLoader) Resources() []*Resource {
+	l.ensure()
+	out := make([]*Resource, 0, len(l.resources))
+	for _, r := range l.resources {
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Resource < out[j].Resource })
+	return out
+}
+
+// Get returns a resource by name.
+func (l *SchemaLoader) Get(name string) (*Resource, bool) {
+	l.ensure()
+	r, ok := l.resources[name]
+	return r, ok
+}
+
+// Navigation builds a navigation tree grouped by navigation.group.
+func (l *SchemaLoader) Navigation(baseURL string, can func(permission string) bool) []NavigationGroup {
+	l.ensure()
+	groups := map[string][]NavigationItem{}
+	var order []string
+	for _, r := range l.Resources() {
+		if r.Navigation != nil && r.Navigation.Hidden {
+			continue
+		}
+		if can != nil && r.Permissions.View != "" && !can(r.Permissions.View) {
+			continue
+		}
+		group := ""
+		url := strings.TrimRight(baseURL, "/") + "/" + r.Resource
+		if r.Navigation != nil {
+			group = r.Navigation.Group
+			if r.Navigation.URL != "" {
+				url = r.Navigation.URL
+			}
+		}
+		item := NavigationItem{
+			Resource:   r.Resource,
+			Label:      r.Label,
+			Icon:       r.Icon,
+			URL:        url,
+			Permission: r.Permissions.View,
+		}
+		if r.Navigation != nil {
+			item.Order = r.Navigation.Order
+		}
+		if _, seen := groups[group]; !seen {
+			order = append(order, group)
+		}
+		groups[group] = append(groups[group], item)
+	}
+	sort.Strings(order)
+	out := make([]NavigationGroup, 0, len(order))
+	for _, g := range order {
+		items := groups[g]
+		sort.SliceStable(items, func(i, j int) bool { return items[i].Order < items[j].Order })
+		label := g
+		if label == "" {
+			label = "Основное"
+		}
+		out = append(out, NavigationGroup{Label: label, Items: items})
+	}
+	return out
+}
+
+// ValidateResource checks required fields + identifier safety + schema sanity.
+func ValidateResource(r *Resource) error {
+	if r == nil {
+		return fmt.Errorf("nil resource")
+	}
+	if r.Resource == "" {
+		return fmt.Errorf("resource: required")
+	}
+	if !identifierRe.MatchString(r.Resource) {
+		return fmt.Errorf("resource %q: invalid name", r.Resource)
+	}
+	if r.Table == "" {
+		return fmt.Errorf("resource %q: table required", r.Resource)
+	}
+	if !IsValidIdentifier(r.Table) {
+		return fmt.Errorf("resource %q: invalid table %q", r.Resource, r.Table)
+	}
+	if strings.TrimSpace(r.Label) == "" {
+		return fmt.Errorf("resource %q: label required", r.Resource)
+	}
+	if r.List != nil {
+		if r.List.DefaultSort != nil && r.List.DefaultSort.Dir != "" && r.List.DefaultSort.Dir != "asc" && r.List.DefaultSort.Dir != "desc" {
+			return fmt.Errorf("resource %q: invalid defaultSort.dir %q", r.Resource, r.List.DefaultSort.Dir)
+		}
+		for _, c := range r.List.Columns {
+			if c.Name == "" {
+				return fmt.Errorf("resource %q: column name required", r.Resource)
+			}
+		}
+		for _, f := range r.List.Filters {
+			if f.Name == "" || f.Type == "" {
+				return fmt.Errorf("resource %q: filter name+type required", r.Resource)
+			}
+		}
+	}
+	if r.Form != nil {
+		if err := validateFields(r.Form.Fields); err != nil {
+			return fmt.Errorf("resource %q: %w", r.Resource, err)
+		}
+		for _, tab := range r.Form.Tabs {
+			if err := validateFields(tab); err != nil {
+				return err
+			}
+		}
+		for _, tab := range r.Form.SecondaryTabs {
+			if err := validateFields(tab); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func validateFields(fields map[string]FieldSchema) error {
+	for name, f := range fields {
+		if !identifierRe.MatchString(name) {
+			return fmt.Errorf("invalid field name %q", name)
+		}
+		if f.Type == "" {
+			return fmt.Errorf("field %q: type required", name)
+		}
+		if f.Span != "" && f.Span != "left" && f.Span != "right" && f.Span != "full" {
+			return fmt.Errorf("field %q: invalid span %q", name, f.Span)
+		}
+	}
+	return nil
+}

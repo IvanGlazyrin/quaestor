@@ -1,0 +1,20 @@
+{
+  "name": "@quaestor/spec",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Contract layer: JSON Schema for YAML resources + shared TypeScript types for Inertia props.",
+  "main": "inertia-contract.ts",
+  "types": "inertia-contract.ts",
+  "exports": {
+    ".": {
+      "types": "./inertia-contract.ts",
+      "default": "./inertia-contract.ts"
+    },
+    "./resource.schema.json": "./resource.schema.json"
+  },
+  "files": [
+    "inertia-contract.ts",
+    "resource.schema.json"
+  ]
+}

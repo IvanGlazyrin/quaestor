@@ -1,0 +1,187 @@
+// Package laravelgo is the reference backend adapter for Quaestor on a Go
+// ("Laravel Go") stack. It reads declarative YAML resources, builds safe
+// whitelisted SQL, validates input, applies extension hooks, enforces string
+// permissions, embeds the prebuilt React UI, and emits Inertia responses.
+package laravelgo
+
+// Resource mirrors @quaestor/spec ResourceSchema.
+type Resource struct {
+	Resource    string            `yaml:"resource" json:"resource"`
+	Table       string            `yaml:"table" json:"table"`
+	Label       string            `yaml:"label" json:"label"`
+	Icon        string            `yaml:"icon,omitempty" json:"icon,omitempty"`
+	Permissions Permissions       `yaml:"permissions,omitempty" json:"permissions,omitempty"`
+	List        *ListSchema       `yaml:"list,omitempty" json:"list,omitempty"`
+	Form        *FormSchema       `yaml:"form,omitempty" json:"form,omitempty"`
+	Navigation  *Navigation       `yaml:"navigation,omitempty" json:"navigation,omitempty"`
+}
+
+type Permissions struct {
+	View   string `yaml:"view,omitempty" json:"view,omitempty"`
+	Manage string `yaml:"manage,omitempty" json:"manage,omitempty"`
+}
+
+type Navigation struct {
+	Group  string `yaml:"group,omitempty" json:"group,omitempty"`
+	Order  int    `yaml:"order,omitempty" json:"order,omitempty"`
+	Hidden bool   `yaml:"hidden,omitempty" json:"hidden,omitempty"`
+	URL    string `yaml:"url,omitempty" json:"url,omitempty"`
+}
+
+type ListSchema struct {
+	DefaultSort *Sort     `yaml:"defaultSort,omitempty" json:"defaultSort,omitempty"`
+	PerPage     int       `yaml:"perPage,omitempty" json:"perPage,omitempty"`
+	Searchable  []string  `yaml:"searchable,omitempty" json:"searchable,omitempty"`
+	Columns     []Column  `yaml:"columns,omitempty" json:"columns,omitempty"`
+	Filters     []Filter  `yaml:"filters,omitempty" json:"filters,omitempty"`
+	BulkActions []string  `yaml:"bulkActions,omitempty" json:"bulkActions,omitempty"`
+}
+
+type Sort struct {
+	Field string `yaml:"field" json:"field"`
+	Dir   string `yaml:"dir" json:"dir"` // asc|desc
+}
+
+type Column struct {
+	Name     string `yaml:"name" json:"name"`
+	Label    string `yaml:"label,omitempty" json:"label,omitempty"`
+	Type     string `yaml:"type,omitempty" json:"type,omitempty"`
+	Sortable bool   `yaml:"sortable,omitempty" json:"sortable,omitempty"`
+	Searchable bool `yaml:"searchable,omitempty" json:"searchable,omitempty"`
+	Renderer string `yaml:"renderer,omitempty" json:"renderer,omitempty"`
+	Relation string `yaml:"relation,omitempty" json:"relation,omitempty"`
+}
+
+type Filter struct {
+	Name       string   `yaml:"name" json:"name"`
+	Label      string   `yaml:"label,omitempty" json:"label,omitempty"`
+	Type       string   `yaml:"type" json:"type"`
+	Model      string   `yaml:"model,omitempty" json:"model,omitempty"`
+	LabelField string   `yaml:"labelField,omitempty" json:"labelField,omitempty"`
+	ValueField string   `yaml:"valueField,omitempty" json:"valueField,omitempty"`
+	Options    []Option `yaml:"options,omitempty" json:"options,omitempty"`
+	Scope      string   `yaml:"scope,omitempty" json:"scope,omitempty"`
+	Default    any      `yaml:"default,omitempty" json:"default,omitempty"`
+}
+
+// Option accepts either a scalar or {value,label}. Custom UnmarshalYAML.
+type Option struct {
+	Value any    `yaml:"value" json:"value"`
+	Label string `yaml:"label" json:"label"`
+}
+
+func (o *Option) UnmarshalYAML(unmarshal func(any) error) error {
+	var scalar any
+	if err := unmarshal(&scalar); err == nil {
+		switch v := scalar.(type) {
+		case string:
+			o.Value = v
+			o.Label = v
+			return nil
+		case int, int64, float64:
+			o.Value = v
+			o.Label = sprint(v)
+			return nil
+		}
+	}
+	type raw Option
+	var r raw
+	if err := unmarshal(&r); err != nil {
+		return err
+	}
+	*o = Option(r)
+	if o.Label == "" {
+		o.Label = sprint(o.Value)
+	}
+	return nil
+}
+
+type FormSchema struct {
+	Fields        map[string]FieldSchema `yaml:"fields,omitempty" json:"fields,omitempty"`
+	Tabs          map[string]map[string]FieldSchema `yaml:"tabs,omitempty" json:"tabs,omitempty"`
+	SecondaryTabs map[string]map[string]FieldSchema `yaml:"secondaryTabs,omitempty" json:"secondaryTabs,omitempty"`
+}
+
+type FieldSchema struct {
+	Label     string `yaml:"label,omitempty" json:"label,omitempty"`
+	Type      string `yaml:"type" json:"type"`
+	Span      string `yaml:"span,omitempty" json:"span,omitempty"` // left|right|full
+	Rules     string `yaml:"rules,omitempty" json:"rules,omitempty"`
+	Default   any    `yaml:"default,omitempty" json:"default,omitempty"`
+	Readonly  bool   `yaml:"readonly,omitempty" json:"readonly,omitempty"`
+	Disabled  bool   `yaml:"disabled,omitempty" json:"disabled,omitempty"`
+	Hidden    bool   `yaml:"hidden,omitempty" json:"hidden,omitempty"`
+	Placeholder string `yaml:"placeholder,omitempty" json:"placeholder,omitempty"`
+	Hint      string `yaml:"hint,omitempty" json:"hint,omitempty"`
+
+	DependsOn any          `yaml:"dependsOn,omitempty" json:"dependsOn,omitempty"`
+	Trigger   *Trigger     `yaml:"trigger,omitempty" json:"trigger,omitempty"`
+
+	Options      []Option `yaml:"options,omitempty" json:"options,omitempty"`
+	OptionsSource string  `yaml:"optionsSource,omitempty" json:"optionsSource,omitempty"`
+
+	Relation   string `yaml:"relation,omitempty" json:"relation,omitempty"`
+	Model      string `yaml:"model,omitempty" json:"model,omitempty"`
+	LabelField string `yaml:"labelField,omitempty" json:"labelField,omitempty"`
+	ValueField string `yaml:"valueField,omitempty" json:"valueField,omitempty"`
+	Multiple   bool   `yaml:"multiple,omitempty" json:"multiple,omitempty"`
+
+	// repeater nested form
+	Form     map[string]FieldSchema `yaml:"form,omitempty" json:"form,omitempty"`
+	MinItems int `yaml:"minItems,omitempty" json:"minItems,omitempty"`
+	MaxItems int `yaml:"maxItems,omitempty" json:"maxItems,omitempty"`
+
+	Min  *float64 `yaml:"min,omitempty" json:"min,omitempty"`
+	Max  *float64 `yaml:"max,omitempty" json:"max,omitempty"`
+	Step *float64 `yaml:"step,omitempty" json:"step,omitempty"`
+
+	Mode     string `yaml:"mode,omitempty" json:"mode,omitempty"`
+	Accept   string `yaml:"accept,omitempty" json:"accept,omitempty"`
+	MaxSize  int    `yaml:"maxSize,omitempty" json:"maxSize,omitempty"`
+	Disk     string `yaml:"disk,omitempty" json:"disk,omitempty"`
+	UploadURL string `yaml:"uploadUrl,omitempty" json:"uploadUrl,omitempty"`
+
+	Widget string `yaml:"widget,omitempty" json:"widget,omitempty"`
+	Props  map[string]any `yaml:"props,omitempty" json:"props,omitempty"`
+
+	RelationManager *RelationManager `yaml:"relationManager,omitempty" json:"relationManager,omitempty"`
+}
+
+type Trigger struct {
+	Action    string `yaml:"action,omitempty" json:"action,omitempty"`
+	Field     string `yaml:"field" json:"field"`
+	Condition string `yaml:"condition" json:"condition"`
+}
+
+type RelationManager struct {
+	Kind        string   `yaml:"kind" json:"kind"`
+	Resource    string   `yaml:"resource,omitempty" json:"resource,omitempty"`
+	Model       string   `yaml:"model,omitempty" json:"model,omitempty"`
+	AllowCreate bool     `yaml:"allowCreate,omitempty" json:"allowCreate,omitempty"`
+	AllowDetach bool     `yaml:"allowDetach,omitempty" json:"allowDetach,omitempty"`
+}
+
+// NavigationItem / NavigationGroup for the built nav tree (matches contract).
+type NavigationItem struct {
+	Resource   string `json:"resource"`
+	Label      string `json:"label"`
+	Icon       string `json:"icon,omitempty"`
+	URL        string `json:"url"`
+	Permission string `json:"permission,omitempty"`
+	Order      int    `json:"order,omitempty"`
+}
+
+type NavigationGroup struct {
+	Label string           `json:"label"`
+	Items []NavigationItem `json:"items"`
+	Order int              `json:"order,omitempty"`
+}
+
+func sprint(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	default:
+		return jsonString(v)
+	}
+}

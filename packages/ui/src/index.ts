@@ -1,0 +1,48 @@
+/**
+ * @quaestor/ui — framework-agnostic React + TS + shadcn/ui + Inertia UI core.
+ * Public API. Depends ONLY on @quaestor/spec.
+ */
+
+import "./styles/globals.css";
+
+/* Pages */
+export { default as ResourceIndex } from "./pages/ResourceIndex";
+export type { ResourceIndexProps } from "./pages/ResourceIndex";
+export { default as ResourceForm } from "./pages/ResourceForm";
+export type { ResourceFormProps } from "./pages/ResourceForm";
+export { default as Builder } from "./pages/Builder";
+
+/* Engines */
+export { ListEngine } from "./engines/list/ListEngine";
+export type { ListEngineProps } from "./engines/list/ListEngine";
+export { FilterEngine } from "./engines/list/FilterEngine";
+export { columnRendererRegistry, registerColumnRenderer, ColumnRendererRegistry } from "./engines/list/column-renderer-registry";
+export type { ColumnRenderer } from "./engines/list/column-renderer-registry";
+export type { FilterEngineProps } from "./engines/list/FilterEngine";
+export { FormEngine, flattenFields } from "./engines/form/FormEngine";
+export type { FormEngineProps } from "./engines/form/FormEngine";
+export { FieldRenderer } from "./engines/form/field-renderer";
+export type { FieldRendererProps } from "./engines/form/field-renderer";
+export { RelationManager, RelationDrawer } from "./engines/relation/RelationManager";
+export type { RelationManagerProps } from "./engines/relation/RelationManager";
+
+/* Widgets */
+export { widgetRegistry, registerWidget, WidgetRegistry } from "./widgets/widget-registry";
+export type { WidgetProps, WidgetComponent } from "./widgets/widget-registry";
+export { registerBuiltinWidgets } from "./widgets/register-builtins";
+
+/* Layout */
+export { AppLayout } from "./layout/AppLayout";
+export type { AppLayoutProps } from "./layout/AppLayout";
+export { ThemeProvider, useTheme } from "./layout/theme";
+export type { Theme } from "./layout/theme";
+
+/* Pure helpers */
+export { validateValue, parseRules, isRequired, hasRule } from "./lib/rules";
+export { isFieldVisible, isFieldEnabled, evalCondition, getterFrom } from "./lib/conditional";
+export { humanize, getPath, formatCellValue, truthy } from "./lib/format";
+export { buildListParams, toggleSort, withParams } from "./engines/list/list-query";
+export { normalizeOptions, schemaOptions, toSelectOption } from "./lib/options";
+
+/* Re-export the contract (single source of truth) */
+export type * from "@quaestor/spec";

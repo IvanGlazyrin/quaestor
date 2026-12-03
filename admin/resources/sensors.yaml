@@ -1,0 +1,36 @@
+resource: sensors
+table: sensors
+label: Датчики
+icon: cpu
+permissions:
+  view: telemetry.sensors.view
+  manage: telemetry.sensors.manage
+
+list:
+  defaultSort: { field: created_at, dir: desc }
+  searchable: [serial, location]
+  columns:
+    - { name: id, label: ID, type: number, sortable: true }
+    - { name: serial, label: Серийный номер, type: text, sortable: true }
+    - { name: farm.name, label: Ферма, type: relation }
+    - { name: is_active, label: Активен, type: switch }
+  filters:
+    - { name: is_active, label: Только активные, type: checkbox }
+    - { name: farm_id, label: Ферма, type: relation, model: farms, labelField: name }
+
+form:
+  fields:
+    serial: { label: Серийный номер, type: text, span: left, rules: "required|max:64" }
+    farm_id: { label: Ферма, type: relation, relation: farm, labelField: name, span: right }
+  tabs:
+    Настройки:
+      calibration:
+        label: Калибровка
+        type: repeater
+        form:
+          key: { type: text }
+          value: { type: number }
+  secondaryTabs:
+    Статус:
+      is_active: { label: Активен, type: switch, default: true }
+      created_at: { label: Создан, type: datetime, readonly: true }

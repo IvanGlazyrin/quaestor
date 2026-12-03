@@ -1,0 +1,11 @@
+node_modules/
+*.log
+.DS_Store
+
+# built @quaestor/ui library output (produced by `npm run build`, not committed)
+packages/ui/dist/
+
+# NOTE: adapter embedded assets ARE committed:
+#   adapters/laravel-go/ui/dist  (go:embed / vendor / rust-embed)
+
+NUL

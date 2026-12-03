@@ -1,0 +1,16 @@
+{
+  "name": "quaestor/laravel-php",
+  "description": "Schema-driven admin panel adapter for Laravel PHP (October CMS style). Same spec/inertia-contract.",
+  "type": "library",
+  "license": "MIT",
+  "require": {
+    "php": "^8.1",
+    "illuminate/support": "^11.0",
+    "inertiajs/inertia-laravel": "^1.0",
+    "symfony/yaml": "^6.0"
+  },
+  "autoload": { "psr-4": { "Quaestor\\LaravelPhp\\": "src/" } },
+  "extra": {
+    "laravel": { "providers": ["Quaestor\\LaravelPhp\\QuaestorServiceProvider"] }
+  }
+}

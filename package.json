@@ -1,0 +1,20 @@
+{
+  "name": "quaestor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Universal schema-driven admin panel (October CMS style), framework-agnostic UI + backend adapters.",
+  "workspaces": [
+    "spec",
+    "packages/*",
+    "adapters/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "build:ui": "npm run build --workspace @quaestor/ui",
+    "test": "npm test --workspaces --if-present",
+    "test:ui": "npm test --workspace @quaestor/ui",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "license": "MIT"
+}

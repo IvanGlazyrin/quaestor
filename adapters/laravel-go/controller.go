@@ -1,0 +1,442 @@
+package laravelgo
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+)
+
+// Adapter wires SchemaLoader + Repository + hooks + permissions + embedded UI.
+type Adapter struct {
+	Loader   *SchemaLoader
+	Repo     Repository
+	Hooks    *Hooks
+	Perms    PermissionChecker
+	Dialect  Dialect
+	AssetURL string // base URL serving embedded UI (default "/_quaestor/assets")
+	BaseURL  string // default "/admin"
+	UploadDir string
+	MaxUploadBytes int64
+	Env      string // local|development|production; Builder only in local/development
+
+	// Phase 3 Builder
+	Introspector Introspector // DB introspection; nil disables Database tab data
+	ResourceDir  string       // where YAML resources are written (default admin/resources)
+}
+
+func (a *Adapter) baseURL() string {
+	if a.BaseURL == "" {
+		return "/admin"
+	}
+	return strings.TrimRight(a.BaseURL, "/")
+}
+
+func (a *Adapter) assetURL() string {
+	if a.AssetURL == "" {
+		return "/_quaestor/assets"
+	}
+	return strings.TrimRight(a.AssetURL, "/")
+}
+
+func (a *Adapter) can(r *http.Request, key string) bool {
+	if key == "" {
+		return true
+	}
+	if a.Perms == nil {
+		return true
+	}
+	return a.Perms(r, key)
+}
+
+func (a *Adapter) hooks() *Hooks {
+	if a.Hooks == nil {
+		return NewHooks()
+	}
+	return a.Hooks
+}
+
+func (a *Adapter) devMode() bool {
+	return a.Env == "local" || a.Env == "development"
+}
+
+// RegisterRoutes wires the universal CRUD controller onto a ServeMux.
+func (a *Adapter) RegisterRoutes(mux *http.ServeMux) {
+	base := a.baseURL()
+
+	mux.Handle("GET "+base+"/{resource}", a.RequireView(a.ResourceIndex))
+	mux.Handle("GET "+base+"/{resource}/create", a.RequireManage(a.ResourceCreate))
+	mux.Handle("GET "+base+"/{resource}/{id}/edit", a.RequireManage(a.ResourceEdit))
+	mux.Handle("POST "+base+"/{resource}", a.RequireManage(a.ResourceStore))
+	mux.Handle("PUT "+base+"/{resource}/{id}", a.RequireManage(a.ResourceUpdate))
+	mux.Handle("PATCH "+base+"/{resource}/{id}", a.RequireManage(a.ResourceUpdate))
+	mux.Handle("DELETE "+base+"/{resource}/{id}", a.RequireManage(a.ResourceDestroy))
+	mux.Handle("POST "+base+"/{resource}/bulk-delete", a.RequireManage(a.ResourceBulkDelete))
+	mux.Handle("POST "+base+"/upload", http.HandlerFunc(a.Upload))
+
+	// static embedded UI assets
+	assetBase := a.assetURL()
+	mux.Handle("GET "+assetBase+"/", http.StripPrefix(assetBase+"/", UIAssetsHandler()))
+
+	// Builder: only in local/development. Guardrail.
+	if a.devMode() {
+		mux.Handle("GET "+base+"/builder", http.HandlerFunc(a.Builder))
+		a.RegisterBuilderRoutes(mux)
+	}
+}
+
+// RequireView enforces permissions.view for a resource.
+func (a *Adapter) RequireView(next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		res, ok := a.Loader.Get(r.PathValue("resource"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if !a.can(r, res.Permissions.View) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// RequireManage enforces permissions.manage for a resource.
+func (a *Adapter) RequireManage(next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		res, ok := a.Loader.Get(r.PathValue("resource"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if !a.can(r, res.Permissions.Manage) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *Adapter) resource(w http.ResponseWriter, r *http.Request) (*Resource, bool) {
+	res, ok := a.Loader.Get(r.PathValue("resource"))
+	if !ok {
+		http.NotFound(w, r)
+		return nil, false
+	}
+	return a.hooks().apply(res), true
+}
+
+func (a *Adapter) navigation(r *http.Request) []NavigationGroup {
+	return a.Loader.Navigation(a.baseURL(), func(perm string) bool { return a.can(r, perm) })
+}
+
+func (a *Adapter) sharedProps(w http.ResponseWriter, r *http.Request) map[string]any {
+	props := map[string]any{
+		"navigation": a.navigation(r),
+	}
+	if flash := takeFlash(w, r); flash != nil {
+		props["flash"] = flash
+	}
+	return props
+}
+
+// ResourceIndex -> ResourceIndex page.
+func (a *Adapter) ResourceIndex(w http.ResponseWriter, r *http.Request) {
+	res, ok := a.resource(w, r)
+	if !ok {
+		return
+	}
+	q := ParseListQuery(r, res)
+
+	props := a.sharedProps(w, r)
+	var records []map[string]any
+	var total int
+	if a.Repo != nil {
+		var err error
+		records, total, err = a.Repo.List(r.Context(), res, q)
+		if err != nil {
+			http.Error(w, "list error", http.StatusInternalServerError)
+			return
+		}
+	}
+	perPage := q.PerPage
+	lastPage := 1
+	if perPage > 0 {
+		lastPage = (total + perPage - 1) / perPage
+		if lastPage < 1 {
+			lastPage = 1
+		}
+	}
+	from := 0
+	to := 0
+	if total > 0 {
+		from = (q.Page-1)*perPage + 1
+		to = from + len(records) - 1
+	}
+	base := a.baseURL() + "/" + res.Resource
+	mergeProps(props, map[string]any{
+		"resource": res,
+		"records": map[string]any{
+			"data": records, "total": total, "perPage": perPage,
+			"currentPage": q.Page, "lastPage": lastPage, "from": from, "to": to,
+		},
+		"query": map[string]any{
+			"page": q.Page, "perPage": perPage, "sort": q.Sort, "dir": q.Dir,
+			"search": q.Search, "filters": q.Filters,
+		},
+		"baseUrl":   base,
+		"canManage": a.can(r, res.Permissions.Manage),
+		"canView":   a.can(r, res.Permissions.View),
+		"breadcrumbs": []map[string]any{{"label": res.Label, "url": base}},
+	})
+	render(w, r, "ResourceIndex", props, a.assetURL())
+}
+
+// ResourceCreate -> ResourceForm (mode=create).
+func (a *Adapter) ResourceCreate(w http.ResponseWriter, r *http.Request) {
+	res, ok := a.resource(w, r)
+	if !ok {
+		return
+	}
+	props := a.sharedProps(w, r)
+	base := a.baseURL() + "/" + res.Resource
+	mergeProps(props, map[string]any{
+		"resource": res, "mode": "create", "record": nil,
+		"submitUrl": base, "method": "post", "baseUrl": base,
+		"relationOptions": a.loadRelationOptions(r.Context(), res),
+		"canManage": a.can(r, res.Permissions.Manage),
+		"breadcrumbs": []map[string]any{{"label": res.Label, "url": base}, {"label": "Создание"}},
+	})
+	render(w, r, "ResourceForm", props, a.assetURL())
+}
+
+// ResourceEdit -> ResourceForm (mode=edit).
+func (a *Adapter) ResourceEdit(w http.ResponseWriter, r *http.Request) {
+	res, ok := a.resource(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	var record map[string]any
+	if a.Repo != nil {
+		var err error
+		record, err = a.Repo.Find(r.Context(), res, id)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	props := a.sharedProps(w, r)
+	base := a.baseURL() + "/" + res.Resource
+	mergeProps(props, map[string]any{
+		"resource": res, "mode": "edit", "record": record,
+		"submitUrl": base + "/" + id, "method": "put", "baseUrl": base,
+		"relationOptions": a.loadRelationOptions(r.Context(), res),
+		"canManage": a.can(r, res.Permissions.Manage),
+		"breadcrumbs": []map[string]any{{"label": res.Label, "url": base}, {"label": "Редактирование"}},
+	})
+	render(w, r, "ResourceForm", props, a.assetURL())
+}
+
+// ResourceStore POST -> create + flash + redirect.
+func (a *Adapter) ResourceStore(w http.ResponseWriter, r *http.Request) {
+	res, ok := a.resource(w, r)
+	if !ok {
+		return
+	}
+	data := readBody(r)
+	if errs := ValidateForm(res.Form, data); len(errs) > 0 {
+		a.respondValidationErrors(w, r, errs)
+		return
+	}
+	if a.Repo != nil {
+		if _, err := a.Repo.Create(r.Context(), res, data); err != nil {
+			http.Error(w, "create error", http.StatusInternalServerError)
+			return
+		}
+	}
+	base := a.baseURL() + "/" + res.Resource
+	SetFlash(w, "success", res.Label+": создано.")
+	Redirect(w, r, base)
+}
+
+// ResourceUpdate PUT/PATCH -> update + flash + redirect.
+func (a *Adapter) ResourceUpdate(w http.ResponseWriter, r *http.Request) {
+	res, ok := a.resource(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	data := readBody(r)
+	if errs := ValidateForm(res.Form, data); len(errs) > 0 {
+		a.respondValidationErrors(w, r, errs)
+		return
+	}
+	if a.Repo != nil {
+		if err := a.Repo.Update(r.Context(), res, id, data); err != nil {
+			http.Error(w, "update error", http.StatusInternalServerError)
+			return
+		}
+	}
+	base := a.baseURL() + "/" + res.Resource
+	SetFlash(w, "success", res.Label+": сохранено.")
+	Redirect(w, r, base)
+}
+
+// ResourceDestroy DELETE -> delete + flash + redirect.
+func (a *Adapter) ResourceDestroy(w http.ResponseWriter, r *http.Request) {
+	res, ok := a.resource(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	if a.Repo != nil {
+		if err := a.Repo.Delete(r.Context(), res, id); err != nil {
+			http.Error(w, "delete error", http.StatusInternalServerError)
+			return
+		}
+	}
+	base := a.baseURL() + "/" + res.Resource
+	SetFlash(w, "success", res.Label+": удалено.")
+	Redirect(w, r, base)
+}
+
+// ResourceBulkDelete POST ids[] -> bulk delete + flash + redirect.
+func (a *Adapter) ResourceBulkDelete(w http.ResponseWriter, r *http.Request) {
+	res, ok := a.resource(w, r)
+	if !ok {
+		return
+	}
+	body := readBody(r)
+	var ids []string
+	switch v := body["ids"].(type) {
+	case []any:
+		for _, x := range v {
+			ids = append(ids, toString(x))
+		}
+	case []string:
+		ids = v
+	case string:
+		ids = strings.Split(v, ",")
+	}
+	if a.Repo != nil && len(ids) > 0 {
+		if err := a.Repo.BulkDelete(r.Context(), res, ids); err != nil {
+			http.Error(w, "bulk delete error", http.StatusInternalServerError)
+			return
+		}
+	}
+	base := a.baseURL() + "/" + res.Resource
+	SetFlash(w, "success", "Удалено выбранное.")
+	Redirect(w, r, base)
+}
+
+// Builder renders the dev-only Builder page.
+func (a *Adapter) Builder(w http.ResponseWriter, r *http.Request) {
+	if !a.devMode() {
+		http.NotFound(w, r)
+		return
+	}
+	props := a.sharedProps(w, r)
+	var tables []TableInfo
+	if a.Introspector != nil {
+		if t, err := a.Introspector.Tables(r.Context()); err == nil {
+			tables = t
+		}
+	}
+	mergeProps(props, map[string]any{
+		"environment": a.Env,
+		"resources":   a.Loader.Resources(),
+		"navigation":  a.navigation(r),
+		"tables":      tables,
+		"permissionKeys": []any{},
+		"pendingChanges": []any{},
+		"tab":         r.URL.Query().Get("tab"),
+	})
+	render(w, r, "Builder", props, a.assetURL())
+}
+
+func (a *Adapter) respondValidationErrors(w http.ResponseWriter, r *http.Request, errs map[string][]string) {
+	if IsInertia(r) {
+		// Inertia expects 422 + {errors} OR 303 redirect with errors in session.
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		flat := map[string]string{}
+		for k, v := range errs {
+			if len(v) > 0 {
+				flat[k] = v[0]
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"errors": flat})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusUnprocessableEntity)
+	_ = json.NewEncoder(w).Encode(map[string]any{"errors": errs})
+}
+
+func (a *Adapter) loadRelationOptions(ctx context.Context, res *Resource) map[string][]Option {
+	out := map[string][]Option{}
+	if a.Repo == nil {
+		return out
+	}
+	for name, field := range FlattenFields(res.Form) {
+		if field.Type != "relation" {
+			continue
+		}
+		model := field.Model
+		if model == "" {
+			model = field.Relation
+		}
+		if model == "" {
+			continue
+		}
+		labelField := field.LabelField
+		if labelField == "" {
+			labelField = "name"
+		}
+		valueField := field.ValueField
+		if valueField == "" {
+			valueField = "id"
+		}
+		opts, err := a.Repo.RelationOptions(ctx, model, labelField, valueField, "", 50)
+		if err == nil {
+			out[name] = opts
+		}
+	}
+	return out
+}
+
+func mergeProps(dst, src map[string]any) {
+	for k, v := range src {
+		dst[k] = v
+	}
+}
+
+func readBody(r *http.Request) map[string]any {
+	out := map[string]any{}
+	ct := r.Header.Get("Content-Type")
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 8<<20))
+	if strings.Contains(ct, "application/json") {
+		_ = json.Unmarshal(body, &out)
+		return out
+	}
+	// form-encoded
+	_ = r.ParseForm()
+	for k, v := range r.Form {
+		if len(v) == 1 {
+			out[k] = v[0]
+		} else {
+			var arr []any
+			for _, x := range v {
+				arr = append(arr, x)
+			}
+			out[k] = arr
+		}
+	}
+	// form-encoded fallback if ParseForm empty but body has data
+	if len(out) == 0 && len(body) > 0 {
+		_ = json.Unmarshal(body, &out)
+	}
+	return out
+}
