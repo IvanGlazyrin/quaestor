@@ -7,14 +7,25 @@ import (
 )
 
 // Repository abstracts persistence. SQLRepository implements it; tests can fake.
-type Repository interface {
+// CRUDRepository is persistence for records (Interface Segregation).
+type CRUDRepository interface {
 	List(ctx context.Context, res *Resource, q ListQuery) (records []map[string]any, total int, err error)
 	Find(ctx context.Context, res *Resource, id string) (map[string]any, error)
 	Create(ctx context.Context, res *Resource, data map[string]any) (id any, err error)
 	Update(ctx context.Context, res *Resource, id string, data map[string]any) error
 	Delete(ctx context.Context, res *Resource, id string) error
 	BulkDelete(ctx context.Context, res *Resource, ids []string) error
+}
+
+// RelationRepository provides options for relation fields.
+type RelationRepository interface {
 	RelationOptions(ctx context.Context, model, labelField, valueField, search string, limit int) ([]Option, error)
+}
+
+// Repository combines CRUD + relations.
+type Repository interface {
+	CRUDRepository
+	RelationRepository
 }
 
 // SQLRepository is a database/sql-backed Repository with whitelisted SQL.

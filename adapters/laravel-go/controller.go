@@ -86,61 +86,6 @@ func (a *Adapter) RegisterRoutes(mux *http.ServeMux) {
 	}
 }
 
-// RequireView enforces permissions.view for a resource.
-func (a *Adapter) RequireView(next http.HandlerFunc) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		res, ok := a.Loader.Get(r.PathValue("resource"))
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		if !a.can(r, res.Permissions.View) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-// RequireManage enforces permissions.manage for a resource.
-func (a *Adapter) RequireManage(next http.HandlerFunc) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		res, ok := a.Loader.Get(r.PathValue("resource"))
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		if !a.can(r, res.Permissions.Manage) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-func (a *Adapter) resource(w http.ResponseWriter, r *http.Request) (*Resource, bool) {
-	res, ok := a.Loader.Get(r.PathValue("resource"))
-	if !ok {
-		http.NotFound(w, r)
-		return nil, false
-	}
-	return a.hooks().apply(res), true
-}
-
-func (a *Adapter) navigation(r *http.Request) []NavigationGroup {
-	return a.Loader.Navigation(a.baseURL(), func(perm string) bool { return a.can(r, perm) })
-}
-
-func (a *Adapter) sharedProps(w http.ResponseWriter, r *http.Request) map[string]any {
-	props := map[string]any{
-		"navigation": a.navigation(r),
-	}
-	if flash := takeFlash(w, r); flash != nil {
-		props["flash"] = flash
-	}
-	return props
-}
-
 // ResourceIndex -> ResourceIndex page.
 func (a *Adapter) ResourceIndex(w http.ResponseWriter, r *http.Request) {
 	res, ok := a.resource(w, r)
