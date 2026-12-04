@@ -19,7 +19,7 @@
 /* ------------------------------------------------------------------ */
 
 /** Horizontal placement of a form field inside the 12-column grid. */
-export type FieldSpan = "left" | "right" | "full";
+export type FieldSpan = "left" | "right" | "full" | "adaptive";
 
 /** Sort direction. */
 export type SortDir = "asc" | "desc";
@@ -33,6 +33,7 @@ export type WidgetType =
   | "checkbox"
   | "radio"
   | "select"
+  | "dropdown"
   | "date"
   | "datetime"
   | "time"
@@ -40,8 +41,28 @@ export type WidgetType =
   | "password"
   | "hidden"
   | "repeater"
+  | "nestedform"
   | "relation"
+  | "richtext"
+  | "markdown"
+  | "codeeditor"
+  | "colorpicker"
+  | "taglist"
   | "fileupload"
+  | "section"
+  | "partial"
+  | "datepicker"
+  | "checkboxlist"
+  | "balloon-selector"
+  | "hint"
+  | "html"
+  | "button"
+  | "url"
+  | "attach"
+  | "attachOne"
+  | "attachMany"
+  | "media"
+  | "markup"
   | "custom"
   | (string & {});
 
@@ -56,6 +77,13 @@ export type ColumnType =
   | "relation"
   | "badge"
   | "link"
+  | "time"
+  | "partial"
+  | "image"
+  | "currency"
+  | "selectable"
+  | "timetense"
+  | "html"
   | "custom"
   | (string & {});
 
@@ -68,6 +96,8 @@ export type FilterType =
   | "text"
   | "date"
   | "daterange"
+  | "group"
+  | "number"
   | (string & {});
 
 /** A single selectable option for `select` / `radio` / relation widgets. */
@@ -133,7 +163,7 @@ export interface FieldSchema {
   trigger?: TriggerCondition;
 
   /* ---- select / radio ---- */
-  options?: Array<SelectOption | string | number>;
+  options?: Array<SelectOption | string | number> | Record<string, string | number | SelectOption>;
   /** Backend key to resolve options dynamically. */
   optionsSource?: string;
 
@@ -166,7 +196,7 @@ export interface FieldSchema {
 
   /* ---- fileupload ---- */
   /** Single or multiple files; "image" restricts to images. */
-  mode?: "single" | "multiple" | "image";
+  mode?: string;
   /** `accept` attribute for the file input. */
   accept?: string;
   /** Max size per file in kilobytes. */
@@ -181,6 +211,61 @@ export interface FieldSchema {
   widget?: string;
   /** Arbitrary extra props forwarded to the widget. */
   props?: Record<string, unknown>;
+
+  /* ---- October CMS v1.1.12 aliases + extended field attributes ---- */
+  /** October `readOnly` (canonical Quaestor uses `readonly`). */
+  readOnly?: boolean;
+  /** October `required` (canonical Quaestor also supports `rules: "required"`). */
+  required?: boolean;
+  /** October `commentAbove`. */
+  commentAbove?: string;
+  /** October `cssClass`. */
+  cssClass?: string;
+  /** October HTML `attributes`. */
+  attributes?: Record<string, unknown>;
+  /** October `size`. */
+  size?: number | string;
+  /** October codeeditor `language`. */
+  language?: string;
+  /** October partial `path` / `@vendor`. */
+  path?: string;
+  /** October `nameFrom`. */
+  nameFrom?: string;
+  /** October `emptyOption`. */
+  emptyOption?: string;
+  /** October repeater `prompt`. */
+  prompt?: string;
+  /** October `conditions`. Safe named scope or parameterized fragment; not raw HTTP SQL. */
+  conditions?: string | string[] | Record<string, unknown>;
+  /** October `orderBy`. */
+  orderBy?: string;
+  /** October `scope`. */
+  scope?: string;
+  /** October `format`. */
+  format?: string;
+  /** October `mode`; datepicker `date|datetime|time`, upload `single|multiple|image`, etc. */
+  /** October list `valueFrom`. */
+  valueFrom?: string;
+  /** October list `select`. */
+  select?: string;
+  /** October list `clickable`. */
+  clickable?: boolean;
+  /** October `nested`. */
+  nested?: boolean;
+  /** October repeater `useTabs`. */
+  useTabs?: boolean;
+  /** October repeater `style`. */
+  style?: string;
+  /** October repeater `placement`. */
+  placement?: string;
+  /** October repeater `groups`. */
+  groups?: Record<string, unknown>;
+  /** October deferred binding. */
+  deferredBinding?: boolean;
+  /** October pivot data. */
+  pivot?: Record<string, unknown>;
+  /** Preserve unknown October keys for adapters/custom widgets. */
+  [key: string]: unknown;
 
   /* ---- relation manager (hasMany / belongsToMany) ---- */
   /** When set, render a RelationManager affordance for this relation. */
@@ -204,7 +289,7 @@ export interface FormSchema {
 /* ------------------------------------------------------------------ */
 
 export interface ColumnSchema {
-  /** Column name; dot-notation for relations, e.g. "farm.name". */
+  /** Column name; dot-notation for relations, e.g. "project.name". */
   name: string;
   label?: string;
   type?: ColumnType;
@@ -214,6 +299,33 @@ export interface ColumnSchema {
   renderer?: string;
   /** Relation name when rendering a relation column. */
   relation?: string;
+  /** October `invisible`. */
+  invisible?: boolean;
+  /** October `cssClass`. */
+  cssClass?: string;
+  /** October `width`. */
+  width?: string;
+  /** October `format`. */
+  format?: string;
+  /** October `valueFrom`. */
+  valueFrom?: string;
+  /** October `select`. */
+  select?: string;
+  /** October `clickable`. */
+  clickable?: boolean;
+  /** October `conditions`. Safe named scope; not raw HTTP SQL. */
+  conditions?: string | string[] | Record<string, unknown>;
+  /** October `scope`. */
+  scope?: string;
+  /** October `orderBy`. */
+  orderBy?: string;
+  /** October `order`. */
+  order?: string;
+  /** October `nameFrom`. */
+  nameFrom?: string;
+  /** October partial `path`. */
+  path?: string;
+  [key: string]: unknown;
 }
 
 export interface FilterSchema {
@@ -229,25 +341,80 @@ export interface FilterSchema {
   scope?: string;
   /** Default value. */
   default?: unknown;
+  /** October `modelClass`. */
+  modelClass?: string;
+  /** October `nameFrom`. */
+  nameFrom?: string;
+  /** October `conditions`. Safe named scope; not raw HTTP SQL. */
+  conditions?: string | string[] | Record<string, unknown>;
+  /** October `orderBy`. */
+  orderBy?: string;
+  /** October `order`. */
+  order?: string;
+  [key: string]: unknown;
 }
 
 export interface ListSchema {
-  defaultSort?: { field: string; dir: SortDir };
-  /** Default page size. */
+  defaultSort?: { field: string; dir: SortDir; column?: string; direction?: string; [key: string]: unknown };
+  /** Default page size. October alias `recordsPerPage`. */
   perPage?: number;
+  /** October `recordsPerPage`. */
+  recordsPerPage?: number;
+  /** October `perPageOptions`. */
+  perPageOptions?: number[];
   /** Fields searched by the global search box. */
   searchable?: string[];
   columns?: ColumnSchema[];
   filters?: FilterSchema[];
   /** Bulk actions available on selected rows. Default: ["delete"]. */
   bulkActions?: Array<"delete" | (string & {})>;
+  /** October `noRecordsMessage`. */
+  noRecordsMessage?: string;
+  /** October `recordUrl`. */
+  recordUrl?: string;
+  /** October `recordOnClick`. */
+  recordOnClick?: string;
+  /** October `showCheckboxes`. */
+  showCheckboxes?: boolean;
+  /** October `showSorting`. */
+  showSorting?: boolean;
+  /** October `showSetup`. */
+  showSetup?: boolean;
+  /** October `showPageNumbers`. */
+  showPageNumbers?: boolean;
+  /** October `toolbar`. */
+  toolbar?: unknown;
+  /** October `filter`. */
+  filter?: unknown;
+  /** October `modelClass`. */
+  modelClass?: string;
+  /** October `name`. */
+  name?: string;
+  /** October `title`. */
+  title?: string;
+  /** October `context`. */
+  context?: string;
+  [key: string]: unknown;
 }
 
 /* ------------------------------------------------------------------ */
 /* Relation manager                                                    */
 /* ------------------------------------------------------------------ */
 
-export type RelationKind = "hasMany" | "belongsToMany" | "hasOne" | "belongsTo";
+export type RelationKind =
+  | "hasMany"
+  | "belongsToMany"
+  | "hasOne"
+  | "belongsTo"
+  | "morphOne"
+  | "morphMany"
+  | "morphTo"
+  | "morphToMany"
+  | "morphedByMany"
+  | "attachOne"
+  | "attachMany"
+  | "hasOneThrough"
+  | "hasManyThrough";
 
 export interface RelationManagerSchema {
   kind: RelationKind;
@@ -274,13 +441,76 @@ export interface ResourcePermissions {
   view?: string;
   /** String permission key required to create/update/delete. */
   manage?: string;
+  /** October-style: view records. */
+  modelView?: string;
+  /** October-style: create records. */
+  modelCreate?: string;
+  /** October-style: update records. */
+  modelUpdate?: string;
+  /** October-style: delete records. */
+  modelDelete?: string;
+}
+
+/** Flash/not-found message overrides (October `customMessages`). */
+export interface CustomMessages {
+  notFound?: string;
+  /** October `flashSave`. */
+  flashSave?: string;
+  /** October `flashDelete`. */
+  flashDelete?: string;
+  /** Quaestor/October `flashCreate`. */
+  flashCreate?: string;
+  /** Quaestor/October `flashUpdate`. */
+  flashUpdate?: string;
+  [key: string]: unknown;
+}
+
+/** Form display design (October `FormController` `design`). */
+export interface FormDesign {
+  displayMode?: "custom" | "basic" | "survey" | "sidebar" | "popup" | "document" | (string & {});
+  horizontalMode?: boolean;
+  surveyMode?: boolean;
+  /** container/popup size. */
+  size?: number | "auto";
+  sidebarSize?: number;
+  secondaryLabel?: string;
+  /** warn on unsaved changes. */
+  changeMonitor?: boolean;
+}
+
+/** Create/Update/Preview per-page overrides. */
+export interface FormPageConfig {
+  title?: string;
+  redirect?: string;
+  redirectClose?: string;
+  /** override form fields for this page only. */
+  form?: FormSchema;
+  customMessages?: CustomMessages;
+  design?: FormDesign;
+  /** October `flashSave`. */
+  flashSave?: string;
+  /** October `flashDelete`. */
+  flashDelete?: string;
+  /** October `notFound`. */
+  notFound?: string;
+  /** October `close`. */
+  close?: boolean;
+  /** October `refresh`. */
+  refresh?: boolean;
+  /** October `context`. */
+  context?: string;
+  [key: string]: unknown;
 }
 
 export interface ResourceSchema {
   /** Unique resource key (URL segment). */
   resource: string;
+  /** October `name`. */
+  name?: string;
   /** Database table name. */
   table: string;
+  /** October `modelClass`. */
+  modelClass?: string;
   /** Human label. */
   label: string;
   /** Icon name (lucide). */
@@ -288,6 +518,18 @@ export interface ResourceSchema {
   permissions?: ResourcePermissions;
   list?: ListSchema;
   form?: FormSchema;
+  /** per-page overrides. */
+  create?: FormPageConfig;
+  update?: FormPageConfig;
+  preview?: FormPageConfig;
+  /** October `defaultRedirect`. */
+  defaultRedirect?: string;
+  customMessages?: CustomMessages;
+  design?: FormDesign;
+  /** October `requiredPermissions`. */
+  requiredPermissions?: string[];
+  /** Preserve unknown October keys for adapters. */
+  [key: string]: unknown;
   /** Navigation placement. */
   navigation?: {
     group?: string;
@@ -371,7 +613,7 @@ export interface ListProps extends SharedProps {
   query: ListQuery;
   /** Optional breadcrumb trail. */
   breadcrumbs?: Breadcrumb[];
-  /** URL base, e.g. `/admin/sensors`. */
+  /** URL base, e.g. `/admin/todos`. */
   baseUrl: string;
   /** Whether the current user may manage (create/edit/delete). */
   canManage?: boolean;
@@ -384,7 +626,7 @@ export interface FormProps extends SharedProps {
   resource: ResourceSchema;
   /** Current record for edit; `null`/omitted for create. */
   record?: ResourceRecord | null;
-  mode: "create" | "edit";
+  mode: "create" | "edit" | "preview";
   /** Inertia validation errors keyed by field. */
   errors?: Record<string, string | string[]>;
   /** Preloaded options for relation fields, keyed by field name. */
@@ -393,7 +635,7 @@ export interface FormProps extends SharedProps {
   submitUrl: string;
   /** HTTP method for submission. */
   method: "post" | "put" | "patch";
-  /** URL base, e.g. `/admin/sensors`. */
+  /** URL base, e.g. `/admin/todos`. */
   baseUrl: string;
   breadcrumbs?: Breadcrumb[];
   canManage?: boolean;
@@ -463,7 +705,7 @@ export interface SchemaChange {
 
 /** Generated migration artifact returned by the backend. */
 export interface MigrationArtifact {
-  /** Migration name, e.g. `2026_12_03_000000_create_sensors_table`. */
+  /** Migration name, e.g. `2026_12_03_000000_create_todos_table`. */
   name: string;
   /** Migration source code. */
   source: string;

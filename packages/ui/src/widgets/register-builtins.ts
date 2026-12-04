@@ -17,6 +17,9 @@ import { DateWidget, DateTimeWidget, TimeWidget } from "./date-widgets";
 import { RelationWidget } from "./relation-widget";
 import { FileUploadWidget } from "./fileupload-widget";
 import { RepeaterWidget } from "./repeater-widget";
+import { NestedFormWidget } from "./nested-form-widget";
+import { RichTextWidget, MarkdownWidget, CodeEditorWidget, ColorPickerWidget, TagListWidget } from "./extra-widgets";
+import { SectionWidget, PartialWidget, CheckboxListWidget, BalloonSelectorWidget, HintWidget, HtmlWidget, ButtonWidget, AttachWidget } from "./october-widgets";
 
 let registered = false;
 
@@ -34,13 +37,34 @@ export function registerBuiltinWidgets(): void {
     .register("checkbox", CheckboxWidget)
     .register("hidden", HiddenWidget)
     .register("select", SelectWidget)
+    .register("dropdown", SelectWidget)
     .register("radio", RadioWidget)
     .register("date", DateWidget)
     .register("datetime", DateTimeWidget)
     .register("time", TimeWidget)
+    .register("datepicker", DateWidget)
     .register("relation", RelationWidget)
     .register("fileupload", FileUploadWidget)
     .register("repeater", RepeaterWidget)
+    .register("nestedform", NestedFormWidget)
+    .register("richtext", RichTextWidget)
+    .register("markdown", MarkdownWidget)
+    .register("codeeditor", CodeEditorWidget)
+    .register("colorpicker", ColorPickerWidget)
+    .register("taglist", TagListWidget)
+    .register("section", SectionWidget)
+    .register("partial", PartialWidget)
+    .register("checkboxlist", CheckboxListWidget)
+    .register("balloon-selector", BalloonSelectorWidget)
+    .register("hint", HintWidget)
+    .register("html", HtmlWidget)
+    .register("button", ButtonWidget)
+    .register("url", TextWidget)
+    .register("attach", AttachWidget)
+    .register("attachOne", AttachWidget)
+    .register("attachMany", AttachWidget)
+    .register("media", AttachWidget)
+    .register("markup", HtmlWidget)
     .register("custom", CustomFallbackWidget);
 }
 

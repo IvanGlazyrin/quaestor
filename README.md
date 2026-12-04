@@ -9,7 +9,7 @@ from backend language.
 1. **Contract** — [`spec/`](./spec)
    - `spec/inertia-contract.ts` — shared TypeScript types: `ResourceSchema`, `ListProps`, `FormProps`, `BuilderProps`, `Paginated`, `NavigationGroup`, …
    - `spec/resource.schema.json` — JSON Schema (draft 2020-12) validating `admin/resources/*.yaml`
-   - `spec/examples/sensors.yaml` — reference resource
+   - `spec/examples/todos.yaml` — reference resource
 2. **UI core** — [`packages/ui/`](./packages/ui) (`@quaestor/ui`)
    - React + TypeScript + Tailwind + **shadcn/ui** + Inertia.js + TanStack Table + React Hook Form
    - Depends **only** on `@quaestor/spec`. No Eloquent / Go-struct / Rust-macro coupling.
@@ -26,35 +26,36 @@ from backend language.
 ## Resource schema (`admin/resources/*.yaml`)
 
 ```yaml
-resource: sensors
-table: sensors
-label: Датчики
-icon: cpu
-permissions: { view: telemetry.sensors.view, manage: telemetry.sensors.manage }
+resource: todos
+table: todos
+label: Todos
+icon: check-square
+permissions: { view: todos.todos.view, manage: todos.todos.manage }
 
 list:
   defaultSort: { field: created_at, dir: desc }
-  searchable: [serial, location]
+  searchable: [title, description]
   columns:
     - { name: id, label: ID, type: number, sortable: true }
-    - { name: serial, label: Серийный номер, type: text, sortable: true }
-    - { name: farm.name, label: Ферма, type: relation }
-    - { name: is_active, label: Активен, type: switch }
+    - { name: title, label: Title, type: text, sortable: true }
+    - { name: project.name, label: Project, type: relation }
+    - { name: is_done, label: Done, type: switch }
   filters:
-    - { name: is_active, label: Только активные, type: checkbox }
-    - { name: farm_id, label: Ферма, type: relation, model: farms, labelField: name }
+    - { name: is_done, label: Only done, type: checkbox }
+    - { name: project_id, label: Project, type: relation, model: projects, labelField: name }
 
 form:
   fields:
-    serial: { label: Серийный номер, type: text, span: left, rules: "required|max:64" }
-    farm_id: { label: Ферма, type: relation, relation: farm, labelField: name, span: right }
+    title: { label: Title, type: text, span: left, rules: "required|max:255" }
+    project_id: { label: Project, type: relation, relation: project, labelField: name, span: right }
   tabs:
-    Настройки:
-      calibration: { label: Калибровка, type: repeater, form: { key: text, value: number } }
+    Details:
+      description: { label: Description, type: textarea }
+      tags: { label: Tags, type: repeater, form: { name: { type: text } } }
   secondaryTabs:
-    Статус:
-      is_active: { label: Активен, type: switch, default: true }
-      created_at: { label: Создан, type: datetime, readonly: true }
+    Status:
+      is_done: { label: Done, type: switch, default: false }
+      created_at: { label: Created at, type: datetime, readonly: true }
 ```
 
 ## Guardrails
@@ -85,8 +86,8 @@ a := &laravelgo.Adapter{
 }
 
 // extension hooks
-a.Hooks.ExtendForm("sensors", func(f *laravelgo.FormSchema) { /* add fields */ })
-a.Hooks.ExtendList("sensors", func(l *laravelgo.ListSchema) { /* add columns */ })
+a.Hooks.ExtendForm("todos", func(f *laravelgo.FormSchema) { /* add fields */ })
+a.Hooks.ExtendList("todos", func(l *laravelgo.ListSchema) { /* add columns */ })
 
 mux := http.NewServeMux()
 a.RegisterRoutes(mux)

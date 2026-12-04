@@ -5,9 +5,9 @@ import { FormEngine } from "./FormEngine";
 import type { ResourceSchema } from "@quaestor/spec";
 
 const resource: ResourceSchema = {
-  resource: "sensors",
-  table: "sensors",
-  label: "Датчики",
+  resource: "todos",
+  table: "todos",
+  label: "Todos",
   form: {
     fields: {
       serial: { label: "Серийный номер", type: "text", rules: "required|max:64" },

@@ -52,7 +52,7 @@ func (f *fakeRepo) RelationOptions(ctx context.Context, model, labelField, value
 func newTestAdapter(t *testing.T, repo Repository, perms PermissionChecker) (*Adapter, *http.ServeMux) {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "sensors.yaml"), []byte(sensorsYAML), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "todos.yaml"), []byte(todosYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	l := NewSchemaLoader(dir, false)
@@ -70,7 +70,7 @@ func TestUniversalCRUD(t *testing.T) {
 	_, mux := newTestAdapter(t, repo, nil)
 
 	// GET index
-	r := httptest.NewRequest("GET", "/admin/sensors", nil)
+	r := httptest.NewRequest("GET", "/admin/todos", nil)
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
 	if w.Code != 200 {
@@ -79,7 +79,7 @@ func TestUniversalCRUD(t *testing.T) {
 	var page InertiaPage
 	_ = json.Unmarshal(w.Body.Bytes(), &page) // may be HTML shell; check via inertia header
 	// re-request as inertia
-	r = httptest.NewRequest("GET", "/admin/sensors", nil)
+	r = httptest.NewRequest("GET", "/admin/todos", nil)
 	r.Header.Set("X-Inertia", "true")
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -97,7 +97,7 @@ func TestUniversalCRUD(t *testing.T) {
 	}
 
 	// GET create
-	r = httptest.NewRequest("GET", "/admin/sensors/create", nil)
+	r = httptest.NewRequest("GET", "/admin/todos/create", nil)
 	r.Header.Set("X-Inertia", "true")
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -107,7 +107,7 @@ func TestUniversalCRUD(t *testing.T) {
 	}
 
 	// GET edit
-	r = httptest.NewRequest("GET", "/admin/sensors/1/edit", nil)
+	r = httptest.NewRequest("GET", "/admin/todos/1/edit", nil)
 	r.Header.Set("X-Inertia", "true")
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -118,7 +118,7 @@ func TestUniversalCRUD(t *testing.T) {
 
 	// POST create
 	body := `{"serial":"SN-9"}`
-	r = httptest.NewRequest("POST", "/admin/sensors", strings.NewReader(body))
+	r = httptest.NewRequest("POST", "/admin/todos", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -128,12 +128,12 @@ func TestUniversalCRUD(t *testing.T) {
 	if repo.created["serial"] != "SN-9" {
 		t.Fatalf("created %+v", repo.created)
 	}
-	if w.Header().Get("Location") != "/admin/sensors" {
+	if w.Header().Get("Location") != "/admin/todos" {
 		t.Fatalf("redirect %q", w.Header().Get("Location"))
 	}
 
 	// PUT update
-	r = httptest.NewRequest("PUT", "/admin/sensors/1", strings.NewReader(`{"serial":"SN-2"}`))
+	r = httptest.NewRequest("PUT", "/admin/todos/1", strings.NewReader(`{"serial":"SN-2"}`))
 	r.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -142,7 +142,7 @@ func TestUniversalCRUD(t *testing.T) {
 	}
 
 	// DELETE
-	r = httptest.NewRequest("DELETE", "/admin/sensors/1", nil)
+	r = httptest.NewRequest("DELETE", "/admin/todos/1", nil)
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
 	if w.Code != http.StatusSeeOther || repo.deleted != "1" {
@@ -150,7 +150,7 @@ func TestUniversalCRUD(t *testing.T) {
 	}
 
 	// bulk delete
-	r = httptest.NewRequest("POST", "/admin/sensors/bulk-delete", strings.NewReader(`{"ids":[1,2,3]}`))
+	r = httptest.NewRequest("POST", "/admin/todos/bulk-delete", strings.NewReader(`{"ids":[1,2,3]}`))
 	r.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -163,7 +163,7 @@ func TestValidationRejected(t *testing.T) {
 	repo := &fakeRepo{}
 	_, mux := newTestAdapter(t, repo, nil)
 	// serial required -> 422
-	r := httptest.NewRequest("POST", "/admin/sensors", strings.NewReader(`{"location":"x"}`))
+	r := httptest.NewRequest("POST", "/admin/todos", strings.NewReader(`{"location":"x"}`))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -179,7 +179,7 @@ func TestPermissionsMiddleware(t *testing.T) {
 	repo := &fakeRepo{list: nil, total: 0}
 	// deny all
 	_, mux := newTestAdapter(t, repo, func(r *http.Request, key string) bool { return false })
-	r := httptest.NewRequest("GET", "/admin/sensors", nil)
+	r := httptest.NewRequest("GET", "/admin/todos", nil)
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
 	if w.Code != http.StatusForbidden {
@@ -188,16 +188,16 @@ func TestPermissionsMiddleware(t *testing.T) {
 
 	// allow view key only
 	_, mux = newTestAdapter(t, repo, func(r *http.Request, key string) bool {
-		return key == "telemetry.sensors.view"
+		return key == "todos.todos.view"
 	})
-	r = httptest.NewRequest("GET", "/admin/sensors", nil)
+	r = httptest.NewRequest("GET", "/admin/todos", nil)
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
 	if w.Code != 200 {
 		t.Fatalf("view should pass, got %d", w.Code)
 	}
 	// manage forbidden
-	r = httptest.NewRequest("POST", "/admin/sensors", strings.NewReader(`{"serial":"x"}`))
+	r = httptest.NewRequest("POST", "/admin/todos", strings.NewReader(`{"serial":"x"}`))
 	r.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -210,15 +210,15 @@ func TestExtendFormAndListHooks(t *testing.T) {
 	repo := &fakeRepo{list: nil, total: 0}
 	a, mux := newTestAdapter(t, repo, nil)
 
-	a.Hooks.ExtendForm("sensors", func(form *FormSchema) {
+	a.Hooks.ExtendForm("todos", func(form *FormSchema) {
 		form.Fields["extra_field"] = FieldSchema{Type: "text", Label: "Extra"}
 	})
-	a.Hooks.ExtendList("sensors", func(list *ListSchema) {
+	a.Hooks.ExtendList("todos", func(list *ListSchema) {
 		list.Columns = append(list.Columns, Column{Name: "extra_col", Label: "Extra Col"})
 	})
 
 	// form extended
-	r := httptest.NewRequest("GET", "/admin/sensors/create", nil)
+	r := httptest.NewRequest("GET", "/admin/todos/create", nil)
 	r.Header.Set("X-Inertia", "true")
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -232,7 +232,7 @@ func TestExtendFormAndListHooks(t *testing.T) {
 	}
 
 	// list extended
-	r = httptest.NewRequest("GET", "/admin/sensors", nil)
+	r = httptest.NewRequest("GET", "/admin/todos", nil)
 	r.Header.Set("X-Inertia", "true")
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -249,7 +249,7 @@ func TestBuilderOnlyInDev(t *testing.T) {
 	repo := &fakeRepo{}
 	// production -> not registered
 	dir := t.TempDir()
-	_ = os.WriteFile(filepath.Join(dir, "sensors.yaml"), []byte(sensorsYAML), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "todos.yaml"), []byte(todosYAML), 0o644)
 	l := NewSchemaLoader(dir, false)
 	_ = l.Load()
 	a := &Adapter{Loader: l, Repo: repo, BaseURL: "/admin", Env: "production"}

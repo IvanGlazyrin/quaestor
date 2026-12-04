@@ -7,16 +7,20 @@ package laravelgo
 type ExtendFormFn func(form *FormSchema)
 
 // ExtendListFn mutates a resource's list schema.
+
+// FormSaveFn is called around persistence; `data` is mutable save values.
+type FormSaveFn func(res *Resource, data map[string]any)
 type ExtendListFn func(list *ListSchema)
 
 // Hooks holds registered extensions keyed by resource name (or "*" for all).
 type Hooks struct {
 	formHooks map[string][]ExtendFormFn
 	listHooks map[string][]ExtendListFn
+	saveHooks map[string][]FormSaveFn
 }
 
 func NewHooks() *Hooks {
-	return &Hooks{formHooks: map[string][]ExtendFormFn{}, listHooks: map[string][]ExtendListFn{}}
+	return &Hooks{formHooks: map[string][]ExtendFormFn{}, listHooks: map[string][]ExtendListFn{}, saveHooks: map[string][]FormSaveFn{}}
 }
 
 // ExtendForm registers a form-schema extension for a resource ("*" = all).
@@ -78,4 +82,46 @@ func cloneTabMap(in map[string]map[string]FieldSchema) map[string]map[string]Fie
 		out[k] = cloneFieldMap(v)
 	}
 	return out
+}
+
+
+// FormBeforeSave registers a hook called before persistence; can mutate `data`
+// (equivalent of October `formBeforeSave` + `formSetSaveValue`).
+func (h *Hooks) FormBeforeSave(resource string, fn FormSaveFn) {
+	if h.saveHooks == nil { h.saveHooks = map[string][]FormSaveFn{} }
+	h.saveHooks[resource] = append(h.saveHooks[resource], fn)
+}
+
+// RunFormBeforeSave invokes formBeforeSave hooks.
+func (h *Hooks) RunFormBeforeSave(res *Resource, data map[string]any) {
+	for _, fn := range append(append([]FormSaveFn{}, h.saveHooks["*"]...), h.saveHooks[res.Resource]...) {
+		fn(res, data)
+	}
+}
+
+// AddTabFields adds fields to a tab (October `addTabFields`).
+func (h *Hooks) AddTabFields(resource, tab string, fields map[string]FieldSchema) {
+	h.ExtendForm(resource, func(form *FormSchema) {
+		if form.Tabs == nil { form.Tabs = map[string]map[string]FieldSchema{} }
+		if form.Tabs[tab] == nil { form.Tabs[tab] = map[string]FieldSchema{} }
+		for k, v := range fields { form.Tabs[tab][k] = v }
+	})
+}
+
+// AddSecondaryTabFields adds fields to a secondary tab.
+func (h *Hooks) AddSecondaryTabFields(resource, tab string, fields map[string]FieldSchema) {
+	h.ExtendForm(resource, func(form *FormSchema) {
+		if form.SecondaryTabs == nil { form.SecondaryTabs = map[string]map[string]FieldSchema{} }
+		if form.SecondaryTabs[tab] == nil { form.SecondaryTabs[tab] = map[string]FieldSchema{} }
+		for k, v := range fields { form.SecondaryTabs[tab][k] = v }
+	})
+}
+
+// RemoveField removes a field from any area (October `removeField`).
+func (h *Hooks) RemoveField(resource, name string) {
+	h.ExtendForm(resource, func(form *FormSchema) {
+		delete(form.Fields, name)
+		for _, tab := range form.Tabs { delete(tab, name) }
+		for _, tab := range form.SecondaryTabs { delete(tab, name) }
+	})
 }

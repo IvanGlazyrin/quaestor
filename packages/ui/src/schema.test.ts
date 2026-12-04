@@ -5,14 +5,14 @@ import Ajv2020 from "ajv/dist/2020.js";
 import { parse as parseYaml } from "yaml";
 
 const schemaPath = resolve(process.cwd(), "../../spec/resource.schema.json");
-const examplePath = resolve(process.cwd(), "../../spec/examples/sensors.yaml");
+const examplePath = resolve(process.cwd(), "../../spec/examples/todos.yaml");
 
 const schema = JSON.parse(readFileSync(schemaPath, "utf8"));
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 const validate = ajv.compile(schema);
 
 describe("resource.schema.json", () => {
-  it("accepts the reference sensors resource (YAML -> parsed)", () => {
+  it("accepts the reference TODO resource (YAML -> parsed)", () => {
     const doc = parseYaml(readFileSync(examplePath, "utf8"));
     const ok = validate(doc);
     expect(validate.errors ?? []).toEqual([]);
@@ -47,6 +47,43 @@ describe("resource.schema.json", () => {
       list: { defaultSort: { field: "id", dir: "sideways" }, columns: [{ name: "id", nope: 1 }] },
     };
     expect(validate(doc)).toBe(false);
+  });
+
+  it("accepts October CMS v1.1.12 aliases", () => {
+    const doc = {
+      resource: "activators",
+      table: "todos",
+      label: "Activators",
+      modelClass: "Todos\\Models\\Todo",
+      requiredPermissions: ["todos.todos.*"],
+      customMessages: { flashSave: "Saved", flashDelete: "Deleted", notFound: "Missing" },
+      create: { title: "Create", redirect: "todos/feedactivator/update/:id", redirectClose: "todos/feedactivator", flashSave: "Saved" },
+      list: {
+        recordsPerPage: 20,
+        perPageOptions: [10, 20, 50],
+        noRecordsMessage: "No records",
+        recordUrl: "todos/feedactivator/update/:id",
+        showCheckboxes: true,
+        showSorting: true,
+        showSetup: true,
+        showPageNumbers: true,
+        defaultSort: { column: "created_at", direction: "desc" },
+        columns: [{ name: "created_at", type: "datetime", format: "M j, Y H:i", invisible: false, width: "140px" }],
+        filter: "config_filter.yaml",
+      },
+      form: {
+        fields: {
+          "name@update": { type: "dropdown", span: "auto", readOnly: false, required: true, options: { feed: "Feed", relax: "Relax" } },
+          when: { type: "datepicker", mode: "time", format: "H:i" },
+          section: { type: "section", label: "Details" },
+          body: { type: "partial", path: "$/todos/models/activator/_body.htm" },
+          numbers: { type: "repeater", form: { fields: { value: { type: "number" } } }, prompt: "Add" },
+        },
+      },
+    };
+    const ok = validate(doc);
+    expect(validate.errors ?? []).toEqual([]);
+    expect(ok).toBe(true);
   });
 
   it("accepts repeater nested form + trigger/dependsOn", () => {

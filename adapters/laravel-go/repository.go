@@ -185,7 +185,7 @@ func (r *SQLRepository) preloadRelations(ctx context.Context, res *Resource, rec
 		if len(ids) == 0 {
 			continue
 		}
-		// query related; try singular table name then naive plural (farm -> farms)
+		// query related; try singular table name then naive plural (project -> projects)
 		var idList []string
 		for id := range ids {
 			idList = append(idList, id)

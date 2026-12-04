@@ -4,9 +4,9 @@ import { FormEngine } from "./FormEngine";
 import type { ResourceSchema } from "@quaestor/spec";
 
 const resource: ResourceSchema = {
-  resource: "sensors",
-  table: "sensors",
-  label: "Датчики",
+  resource: "todos",
+  table: "todos",
+  label: "Todos",
   form: {
     fields: {
       serial: { label: "Серийный номер", type: "text", span: "left", rules: "required|max:64" },
@@ -27,7 +27,7 @@ const resource: ResourceSchema = {
 describe("FormEngine (mock data)", () => {
   it("renders fields, tabs, secondaryTabs, repeater + submit", () => {
     render(
-      <FormEngine resource={resource} mode="create" submitUrl="/admin/sensors" baseUrl="/admin/sensors" onSubmit={() => {}} />,
+      <FormEngine resource={resource} mode="create" submitUrl="/admin/todos" baseUrl="/admin/todos" onSubmit={() => {}} />,
     );
     expect(screen.getByText("Серийный номер")).toBeInTheDocument();
     expect(screen.getByText("Настройки")).toBeInTheDocument();

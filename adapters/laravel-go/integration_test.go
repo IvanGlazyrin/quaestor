@@ -17,7 +17,7 @@ func openTestDB(t *testing.T) *sql.DB {
 	}
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { db.Close() })
-	_, err = db.Exec(`CREATE TABLE sensors (
+	_, err = db.Exec(`CREATE TABLE todos (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		serial TEXT NOT NULL,
 		location TEXT,
@@ -31,7 +31,7 @@ func openTestDB(t *testing.T) *sql.DB {
 
 func intResource() *Resource {
 	return &Resource{
-		Resource: "sensors", Table: "sensors", Label: "Датчики",
+		Resource: "todos", Table: "todos", Label: "Todos",
 		List: &ListSchema{
 			Searchable: []string{"serial", "location"},
 			Columns: []Column{
@@ -69,7 +69,7 @@ func TestIntegrationCRUD(t *testing.T) {
 
 	// evil column not inserted
 	var n int
-	_ = db.QueryRow(`SELECT COUNT(*) FROM sensors`).Scan(&n)
+	_ = db.QueryRow(`SELECT COUNT(*) FROM todos`).Scan(&n)
 	if n != 2 {
 		t.Fatalf("rows %d", n)
 	}
@@ -120,7 +120,7 @@ func TestIntegrationFiltersSearchSortPagination(t *testing.T) {
 	for _, s := range []struct{ serial, location string; active int }{
 		{"A-1", "north", 1}, {"A-2", "south", 0}, {"B-1", "north", 1},
 	} {
-		_, _ = db.Exec(`INSERT INTO sensors (serial, location, is_active) VALUES (?, ?, ?)`, s.serial, s.location, s.active)
+		_, _ = db.Exec(`INSERT INTO todos (serial, location, is_active) VALUES (?, ?, ?)`, s.serial, s.location, s.active)
 	}
 
 	// search
@@ -158,14 +158,14 @@ func TestIntegrationSQLInjectionSafe(t *testing.T) {
 	ctx := context.Background()
 	res := intResource()
 
-	_, _ = db.Exec(`INSERT INTO sensors (serial, location, is_active) VALUES ('SN-1','x',1)`)
+	_, _ = db.Exec(`INSERT INTO todos (serial, location, is_active) VALUES ('SN-1','x',1)`)
 
 	// injection in search + filter + sort + value
 	_, total, err := repo.List(ctx, res, ListQuery{
 		Page: 1, PerPage: 15,
 		Search:  "x' OR '1'='1",
-		Sort:    "serial; DROP TABLE sensors",
-		Dir:     "asc; DROP TABLE sensors",
+		Sort:    "serial; DROP TABLE todos",
+		Dir:     "asc; DROP TABLE todos",
 		Filters: map[string]string{"is_active": "1' OR '1'='1", "evil": "x"},
 	})
 	if err != nil {
@@ -173,7 +173,7 @@ func TestIntegrationSQLInjectionSafe(t *testing.T) {
 	}
 	// table still exists, no extra rows
 	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM sensors`).Scan(&n); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM todos`).Scan(&n); err != nil {
 		t.Fatalf("table dropped? %v", err)
 	}
 	if n != 1 {

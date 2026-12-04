@@ -17,10 +17,10 @@ describe("buildListParams", () => {
     const p = buildListParams({
       page: 1,
       perPage: 15,
-      filters: { is_active: true, farm_id: 3, q: "", skip: null, list: [1, 2] },
+      filters: { is_active: true, project_id: 3, q: "", skip: null, list: [1, 2] },
     });
     expect(p["filters[is_active]"]).toBe("1");
-    expect(p["filters[farm_id]"]).toBe("3");
+    expect(p["filters[project_id]"]).toBe("3");
     expect(p["filters[list]"]).toBe("1,2");
     expect(p["filters[q]"]).toBeUndefined();
     expect(p["filters[skip]"]).toBeUndefined();
@@ -42,7 +42,7 @@ describe("toggleSort", () => {
 
 describe("withParams", () => {
   it("appends to existing query", () => {
-    expect(withParams("/admin/sensors?page=1", { sort: "id" })).toBe("/admin/sensors?page=1&sort=id");
+    expect(withParams("/admin/todos?page=1", { sort: "id" })).toBe("/admin/todos?page=1&sort=id");
   });
   it("overwrites duplicates", () => {
     expect(withParams("/x?a=1", { a: "2" })).toBe("/x?a=2");

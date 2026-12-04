@@ -29,7 +29,7 @@ func AdminInstall(resourceDir, uiDistDir, uiSource string) (AdminInstallResult, 
 	}
 
 	// example resource (only if empty)
-	examplePath := filepath.Join(resourceDir, "sensors.yaml")
+	examplePath := filepath.Join(resourceDir, "todos.yaml")
 	if _, err := os.Stat(examplePath); os.IsNotExist(err) {
 		if _, err := WriteResource(resourceDir, exampleResource()); err != nil {
 			return res, err
@@ -41,21 +41,21 @@ func AdminInstall(resourceDir, uiDistDir, uiSource string) (AdminInstallResult, 
 
 func exampleResource() *Resource {
 	return &Resource{
-		Resource: "sensors",
-		Table:    "sensors",
-		Label:    "Датчики",
-		Icon:     "cpu",
+		Resource: "todos",
+		Table:    "todos",
+		Label:    "Todos",
+		Icon:     "check-square",
 		List: &ListSchema{
-			Searchable: []string{"serial"},
+			Searchable: []string{"title"},
 			Columns: []Column{
 				{Name: "id", Label: "ID", Type: "number", Sortable: true},
-				{Name: "serial", Label: "Серийный номер", Type: "text", Sortable: true},
-				{Name: "is_active", Label: "Активен", Type: "switch"},
+				{Name: "title", Label: "Title", Type: "text", Sortable: true},
+				{Name: "is_done", Label: "Done", Type: "switch"},
 			},
 		},
 		Form: &FormSchema{Fields: map[string]FieldSchema{
-			"serial":    {Label: "Серийный номер", Type: "text", Span: "left", Rules: "required|max:64"},
-			"is_active": {Label: "Активен", Type: "switch", Span: "right"},
+			"title":   {Label: "Title", Type: "text", Span: "left", Rules: "required|max:255"},
+			"is_done": {Label: "Done", Type: "switch", Span: "right"},
 		}},
 	}
 }

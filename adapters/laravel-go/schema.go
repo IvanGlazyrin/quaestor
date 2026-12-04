@@ -14,11 +14,24 @@ type Resource struct {
 	List        *ListSchema       `yaml:"list,omitempty" json:"list,omitempty"`
 	Form        *FormSchema       `yaml:"form,omitempty" json:"form,omitempty"`
 	Navigation  *Navigation       `yaml:"navigation,omitempty" json:"navigation,omitempty"`
+
+	Name            string          `yaml:"name,omitempty" json:"name,omitempty"`
+	ModelClass      string          `yaml:"modelClass,omitempty" json:"modelClass,omitempty"`
+	Create          *FormPage       `yaml:"create,omitempty" json:"create,omitempty"`
+	Update          *FormPage       `yaml:"update,omitempty" json:"update,omitempty"`
+	Preview         *FormPage       `yaml:"preview,omitempty" json:"preview,omitempty"`
+	DefaultRedirect string          `yaml:"defaultRedirect,omitempty" json:"defaultRedirect,omitempty"`
+	CustomMessages  *CustomMessages `yaml:"customMessages,omitempty" json:"customMessages,omitempty"`
+	Design          *FormDesign     `yaml:"design,omitempty" json:"design,omitempty"`
 }
 
 type Permissions struct {
-	View   string `yaml:"view,omitempty" json:"view,omitempty"`
-	Manage string `yaml:"manage,omitempty" json:"manage,omitempty"`
+	View        string `yaml:"view,omitempty" json:"view,omitempty"`
+	Manage      string `yaml:"manage,omitempty" json:"manage,omitempty"`
+	ModelView   string `yaml:"modelView,omitempty" json:"modelView,omitempty"`
+	ModelCreate string `yaml:"modelCreate,omitempty" json:"modelCreate,omitempty"`
+	ModelUpdate string `yaml:"modelUpdate,omitempty" json:"modelUpdate,omitempty"`
+	ModelDelete string `yaml:"modelDelete,omitempty" json:"modelDelete,omitempty"`
 }
 
 type Navigation struct {
@@ -184,4 +197,34 @@ func sprint(v any) string {
 	default:
 		return jsonString(v)
 	}
+}
+
+
+// FormPage per-page overrides (October create/update/preview).
+type FormPage struct {
+	Title          string          `yaml:"title,omitempty" json:"title,omitempty"`
+	Redirect       string          `yaml:"redirect,omitempty" json:"redirect,omitempty"`
+	RedirectClose  string          `yaml:"redirectClose,omitempty" json:"redirectClose,omitempty"`
+	Form           *FormSchema     `yaml:"form,omitempty" json:"form,omitempty"`
+	CustomMessages *CustomMessages `yaml:"customMessages,omitempty" json:"customMessages,omitempty"`
+	Design         *FormDesign     `yaml:"design,omitempty" json:"design,omitempty"`
+}
+
+// CustomMessages (October `customMessages`).
+type CustomMessages struct {
+	NotFound    string `yaml:"notFound,omitempty" json:"notFound,omitempty"`
+	FlashCreate string `yaml:"flashCreate,omitempty" json:"flashCreate,omitempty"`
+	FlashUpdate string `yaml:"flashUpdate,omitempty" json:"flashUpdate,omitempty"`
+	FlashDelete string `yaml:"flashDelete,omitempty" json:"flashDelete,omitempty"`
+}
+
+// FormDesign (October `design`).
+type FormDesign struct {
+	DisplayMode    string `yaml:"displayMode,omitempty" json:"displayMode,omitempty"`
+	HorizontalMode bool   `yaml:"horizontalMode,omitempty" json:"horizontalMode,omitempty"`
+	SurveyMode     bool   `yaml:"surveyMode,omitempty" json:"surveyMode,omitempty"`
+	Size           any    `yaml:"size,omitempty" json:"size,omitempty"`
+	SidebarSize    int    `yaml:"sidebarSize,omitempty" json:"sidebarSize,omitempty"`
+	SecondaryLabel string `yaml:"secondaryLabel,omitempty" json:"secondaryLabel,omitempty"`
+	ChangeMonitor  bool   `yaml:"changeMonitor,omitempty" json:"changeMonitor,omitempty"`
 }

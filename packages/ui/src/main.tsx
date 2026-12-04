@@ -9,25 +9,26 @@ import "./styles/globals.css";
 
 registerBuiltinWidgets();
 
-const sensors: ResourceSchema = {
-  resource: "sensors",
-  table: "sensors",
-  label: "Датчики",
-  icon: "cpu",
+const todos: ResourceSchema = {
+  resource: "todos",
+  table: "todos",
+  label: "Todos",
+  icon: "check-square",
   form: {
     fields: {
-      serial: { label: "Серийный номер", type: "text", span: "left", rules: "required|max:64" },
-      location: { label: "Местоположение", type: "text", span: "right" },
+      title: { label: "Title", type: "text", span: "left", rules: "required|max:255" },
+      project_id: { label: "Project", type: "relation", relation: "project", labelField: "name", span: "right" },
     },
     tabs: {
-      Настройки: {
-        calibration: { label: "Калибровка", type: "repeater", form: { key: { type: "text" }, value: { type: "number" } } },
+      Details: {
+        description: { label: "Description", type: "textarea" },
+        tags: { label: "Tags", type: "repeater", form: { name: { type: "text" } } },
       },
     },
     secondaryTabs: {
-      Статус: {
-        is_active: { label: "Активен", type: "switch", default: true },
-        created_at: { label: "Создан", type: "datetime", readonly: true },
+      Status: {
+        is_done: { label: "Done", type: "switch", default: false },
+        created_at: { label: "Created at", type: "datetime", readonly: true },
       },
     },
   },
@@ -35,14 +36,14 @@ const sensors: ResourceSchema = {
 
 function MockApp() {
   return (
-    <AppLayout title="Quaestor" navigation={[{ label: "Telemetry", items: [{ resource: "sensors", label: "Датчики", icon: "cpu", url: "/admin/sensors" }] }]}>
+    <AppLayout title="Quaestor" navigation={[{ label: "Todos", items: [{ resource: "todos", label: "Todos", icon: "check-square", url: "/admin/todos" }] }]}>
       <h1 className="mb-4 text-2xl font-semibold">Mock FormEngine</h1>
       <FormEngine
-        resource={sensors}
+        resource={todos}
         mode="create"
-        submitUrl="/admin/sensors"
+        submitUrl="/admin/todos"
         method="post"
-        baseUrl="/admin/sensors"
+        baseUrl="/admin/todos"
         onSubmit={() => {}}
       />
     </AppLayout>

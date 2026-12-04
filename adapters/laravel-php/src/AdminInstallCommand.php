@@ -19,24 +19,24 @@ class AdminInstallCommand extends Command
             mkdir($dir, 0755, true);
         }
 
-        $example = $dir . '/sensors.yaml';
+        $example = $dir . '/todos.yaml';
         if (!file_exists($example)) {
             file_put_contents($example, <<<'YAML'
-resource: sensors
-table: sensors
-label: Датчики
-icon: cpu
+resource: todos
+table: todos
+label: Todos
+icon: check-square
 list:
   defaultSort: { field: id, dir: desc }
-  searchable: [serial]
+  searchable: [title]
   columns:
     - { name: id, label: ID, type: number, sortable: true }
-    - { name: serial, label: Серийный номер, type: text, sortable: true }
-    - { name: is_active, label: Активен, type: switch }
+    - { name: title, label: Title, type: text, sortable: true }
+    - { name: is_done, label: Done, type: switch }
 form:
   fields:
-    serial: { label: Серийный номер, type: text, span: left, rules: "required|max:64" }
-    is_active: { label: Активен, type: switch, span: right }
+    title: { label: Title, type: text, span: left, rules: "required|max:255" }
+    is_done: { label: Done, type: switch, span: right }
 YAML);
         }
 

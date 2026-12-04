@@ -47,14 +47,32 @@ func ValidateForm(form *FormSchema, data map[string]any) map[string][]string {
 				errs[name] = append(errs[name], msg)
 			}
 		}
-		// repeater min/max items
-		if schema.Type == "repeater" {
+		// nested validation (nestedform + repeater, incl. nested repeater)
+		switch schema.Type {
+		case "nestedform":
+			for n, s := range schema.Form {
+				key := name + "." + n
+				v := nestedValue(value, n)
+				if msg := validateOne(v, s, humanizeOr(n, s)); msg != "" {
+					errs[key] = append(errs[key], msg)
+				}
+			}
+		case "repeater":
 			if arr, ok := value.([]any); ok {
 				if schema.MinItems > 0 && len(arr) < schema.MinItems {
 					errs[name] = append(errs[name], fmt.Sprintf("%s: минимум %d элементов.", label, schema.MinItems))
 				}
 				if schema.MaxItems > 0 && len(arr) > schema.MaxItems {
 					errs[name] = append(errs[name], fmt.Sprintf("%s: максимум %d элементов.", label, schema.MaxItems))
+				}
+				for i := range arr {
+					for n, s := range schema.Form {
+						key := fmt.Sprintf("%s.%d.%s", name, i, n)
+						v := nestedValue(arr[i], n)
+						if msg := validateOne(v, s, humanizeOr(n, s)); msg != "" {
+							errs[key] = append(errs[key], msg)
+						}
+					}
 				}
 			}
 		}
@@ -302,4 +320,30 @@ func humanize(name string) string {
 		return name
 	}
 	return strings.ToUpper(name[:1]) + name[1:]
+}
+
+func validateOne(value any, schema FieldSchema, label string) string {
+	if schema.Readonly || schema.Hidden {
+		return ""
+	}
+	for _, rule := range ParseRules(schema.Rules) {
+		if msg := checkRule(value, value != nil, rule, label); msg != "" {
+			return msg
+		}
+	}
+	return ""
+}
+
+func nestedValue(v any, key string) any {
+	if m, ok := v.(map[string]any); ok {
+		return m[key]
+	}
+	return nil
+}
+
+func humanizeOr(name string, schema FieldSchema) string {
+	if schema.Label != "" {
+		return schema.Label
+	}
+	return humanize(name)
 }

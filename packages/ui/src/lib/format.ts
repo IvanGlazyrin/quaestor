@@ -1,6 +1,6 @@
 /** Label + value formatting helpers. Pure; no backend coupling. */
 
-/** "farm_id" -> "Farm", "is_active" -> "Is active". */
+/** "project_id" -> "Project", "is_active" -> "Is active". */
 export function humanize(name: string): string {
   const last = name.split(".").pop() ?? name;
   return last
@@ -12,7 +12,7 @@ export function humanize(name: string): string {
     .replace(/\bid\b/i, "ID");
 }
 
-/** Resolve a dot-path ("farm.name") against a record. */
+/** Resolve a dot-path ("project.name") against a record. */
 export function getPath(record: unknown, path: string): unknown {
   if (record == null) return undefined;
   const parts = path.split(".");

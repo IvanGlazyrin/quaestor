@@ -33,12 +33,12 @@ func TestNormalizeDBType(t *testing.T) {
 }
 
 func TestDiffSchema(t *testing.T) {
-	current := TableInfo{Name: "sensors", Columns: []DbColumnInfo{
+	current := TableInfo{Name: "todos", Columns: []DbColumnInfo{
 		{Name: "id", DBType: "integer", Nullable: false},
 		{Name: "serial", DBType: "varchar", Nullable: false},
 		{Name: "old", DBType: "text", Nullable: true},
 	}}
-	desired := TableInfo{Name: "sensors", Columns: []DbColumnInfo{
+	desired := TableInfo{Name: "todos", Columns: []DbColumnInfo{
 		{Name: "id", DBType: "integer", Nullable: false},
 		{Name: "serial", DBType: "varchar", Nullable: true}, // nullable changed
 		{Name: "location", DBType: "text", Nullable: true},   // added
@@ -77,15 +77,15 @@ func TestDiffSchemaCreateTable(t *testing.T) {
 func TestGenerateMigrationSafe(t *testing.T) {
 	length := 64
 	changes := []SchemaChange{
-		{Type: "add_column", Table: "sensors", Column: &DbColumnInfo{Name: "serial", DBType: "varchar", Nullable: false, Length: &length}},
-		{Type: "drop_column", Table: "sensors", Column: &DbColumnInfo{Name: "old"}},
+		{Type: "add_column", Table: "todos", Column: &DbColumnInfo{Name: "serial", DBType: "varchar", Nullable: false, Length: &length}},
+		{Type: "drop_column", Table: "todos", Column: &DbColumnInfo{Name: "old"}},
 		// injection attempts
-		{Type: "add_column", Table: "sensors; drop table x", Column: &DbColumnInfo{Name: "x", DBType: "text"}},
-		{Type: "add_column", Table: "sensors", Column: &DbColumnInfo{Name: "x; drop table y", DBType: "text"}},
-		{Type: "drop_table", Table: "sensors; drop table y"},
+		{Type: "add_column", Table: "todos; drop table x", Column: &DbColumnInfo{Name: "x", DBType: "text"}},
+		{Type: "add_column", Table: "todos", Column: &DbColumnInfo{Name: "x; drop table y", DBType: "text"}},
+		{Type: "drop_table", Table: "todos; drop table y"},
 	}
 	sql := GenerateMigration(DialectPostgres, changes)
-	if !strings.Contains(sql, `ALTER TABLE "sensors" ADD COLUMN "serial" varchar NOT NULL`) {
+	if !strings.Contains(sql, `ALTER TABLE "todos" ADD COLUMN "serial" varchar NOT NULL`) {
 		t.Fatalf("add_column sql: %s", sql)
 	}
 	if !strings.Contains(sql, `DROP COLUMN "old"`) {
@@ -101,23 +101,23 @@ func TestGenerateMigrationSafe(t *testing.T) {
 
 func TestCreateTableSQLSafe(t *testing.T) {
 	table := TableInfo{
-		Name:       "sensors",
+		Name:       "todos",
 		PrimaryKey: []string{"id"},
 		Columns: []DbColumnInfo{
 			{Name: "id", DBType: "integer", Nullable: false},
 			{Name: "serial", Type: "text", Nullable: false},
 			{Name: "bad;name", DBType: "text", Nullable: true}, // dropped
 		},
-		ForeignKeys: []ForeignKeyInfo{{Column: "farm_id", ReferencedTable: "farms", ReferencedColumn: "id"}},
+		ForeignKeys: []ForeignKeyInfo{{Column: "project_id", ReferencedTable: "projects", ReferencedColumn: "id"}},
 	}
 	sql := CreateTableSQL(DialectPostgres, table)
-	if !strings.Contains(sql, `CREATE TABLE "sensors"`) {
+	if !strings.Contains(sql, `CREATE TABLE "todos"`) {
 		t.Fatalf("create table: %s", sql)
 	}
 	if strings.Contains(sql, "bad;name") || strings.Contains(sql, "bad;") {
 		t.Fatalf("unsafe column name: %s", sql)
 	}
-	if !strings.Contains(sql, `FOREIGN KEY ("farm_id") REFERENCES "farms" ("id")`) {
+	if !strings.Contains(sql, `FOREIGN KEY ("project_id") REFERENCES "projects" ("id")`) {
 		t.Fatalf("fk: %s", sql)
 	}
 	if !strings.Contains(sql, `PRIMARY KEY ("id")`) {
@@ -132,20 +132,20 @@ func TestCreateTableSQLSafe(t *testing.T) {
 func TestWriteResourceYAMLSourceOfTruth(t *testing.T) {
 	dir := t.TempDir()
 	res := &Resource{
-		Resource: "sensors", Table: "sensors", Label: "Датчики",
+		Resource: "todos", Table: "todos", Label: "Todos",
 		List: &ListSchema{Columns: []Column{{Name: "id", Sortable: true}}},
-		Form: &FormSchema{Fields: map[string]FieldSchema{"serial": {Type: "text", Rules: "required|max:64"}}},
+		Form: &FormSchema{Fields: map[string]FieldSchema{"title": {Type: "text", Rules: "required|max:255"}}},
 	}
 	path, err := WriteResource(dir, res)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if filepath.Base(path) != "sensors.yaml" {
+	if filepath.Base(path) != "todos.yaml" {
 		t.Fatalf("path %s", path)
 	}
 	data, _ := os.ReadFile(path)
 	content := string(data)
-	if !strings.Contains(content, "resource: sensors") || !strings.Contains(content, "required|max:64") {
+	if !strings.Contains(content, "resource: todos") || !strings.Contains(content, "required|max:255") {
 		t.Fatalf("yaml content: %s", content)
 	}
 	// reloadable + valid
@@ -153,7 +153,7 @@ func TestWriteResourceYAMLSourceOfTruth(t *testing.T) {
 	if err := l.Load(); err != nil {
 		t.Fatalf("reload written yaml: %v", err)
 	}
-	if _, ok := l.Get("sensors"); !ok {
+	if _, ok := l.Get("todos"); !ok {
 		t.Fatal("written resource not loadable")
 	}
 	// invalid rejected, nothing written
@@ -163,18 +163,18 @@ func TestWriteResourceYAMLSourceOfTruth(t *testing.T) {
 }
 
 func TestPermissionKeys(t *testing.T) {
-	res := &Resource{Resource: "sensors", Label: "Датчики"}
+	res := &Resource{Resource: "todos", Label: "Todos"}
 	keys := PermissionKeys(res)
 	if len(keys) != 2 {
 		t.Fatalf("keys %+v", keys)
 	}
-	if keys[0].Key != "sensors.view" || keys[1].Key != "sensors.manage" {
+	if keys[0].Key != "todos.view" || keys[1].Key != "todos.manage" {
 		t.Fatalf("keys %+v", keys)
 	}
 	// explicit permissions preserved
-	res.Permissions = Permissions{View: "telemetry.sensors.view", Manage: "telemetry.sensors.manage"}
+	res.Permissions = Permissions{View: "todos.todos.view", Manage: "todos.todos.manage"}
 	keys = PermissionKeys(res)
-	if keys[0].Key != "telemetry.sensors.view" || keys[1].Key != "telemetry.sensors.manage" {
+	if keys[0].Key != "todos.todos.view" || keys[1].Key != "todos.todos.manage" {
 		t.Fatalf("explicit perms %+v", keys)
 	}
 }

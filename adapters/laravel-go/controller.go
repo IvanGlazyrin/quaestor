@@ -68,6 +68,7 @@ func (a *Adapter) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("GET "+base+"/{resource}", a.RequireView(a.ResourceIndex))
 	mux.Handle("GET "+base+"/{resource}/create", a.RequireManage(a.ResourceCreate))
 	mux.Handle("GET "+base+"/{resource}/{id}/edit", a.RequireManage(a.ResourceEdit))
+	mux.Handle("GET "+base+"/{resource}/{id}/preview", a.RequireView(a.ResourcePreview))
 	mux.Handle("POST "+base+"/{resource}", a.RequireManage(a.ResourceStore))
 	mux.Handle("PUT "+base+"/{resource}/{id}", a.RequireManage(a.ResourceUpdate))
 	mux.Handle("PATCH "+base+"/{resource}/{id}", a.RequireManage(a.ResourceUpdate))
@@ -184,6 +185,39 @@ func (a *Adapter) ResourceEdit(w http.ResponseWriter, r *http.Request) {
 	render(w, r, "ResourceForm", props, a.assetURL())
 }
 
+
+// ResourcePreview -> ResourceForm (mode=preview, read-only).
+func (a *Adapter) ResourcePreview(w http.ResponseWriter, r *http.Request) {
+	res, ok := a.resource(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	var record map[string]any
+	if a.Repo != nil {
+		var err error
+		record, err = a.Repo.Find(r.Context(), res, id)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	previewRes := *res
+	if res.Preview != nil && res.Preview.Form != nil {
+		previewRes.Form = res.Preview.Form
+	}
+	props := a.sharedProps(w, r)
+	base := a.baseURL() + "/" + res.Resource
+	mergeProps(props, map[string]any{
+		"resource": &previewRes, "mode": "preview", "record": record,
+		"submitUrl": "", "method": "post", "baseUrl": base,
+		"relationOptions": a.loadRelationOptions(r.Context(), res),
+		"canManage": false,
+		"breadcrumbs": []map[string]any{{"label": res.Label, "url": base}, {"label": "Просмотр"}},
+	})
+	render(w, r, "ResourceForm", props, a.assetURL())
+}
+
 // ResourceStore POST -> create + flash + redirect.
 func (a *Adapter) ResourceStore(w http.ResponseWriter, r *http.Request) {
 	res, ok := a.resource(w, r)
@@ -195,6 +229,7 @@ func (a *Adapter) ResourceStore(w http.ResponseWriter, r *http.Request) {
 		a.respondValidationErrors(w, r, errs)
 		return
 	}
+	a.hooks().RunFormBeforeSave(res, data) // October `formBeforeSave` + `formSetSaveValue`
 	if a.Repo != nil {
 		if _, err := a.Repo.Create(r.Context(), res, data); err != nil {
 			http.Error(w, "create error", http.StatusInternalServerError)
@@ -202,8 +237,8 @@ func (a *Adapter) ResourceStore(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	base := a.baseURL() + "/" + res.Resource
-	SetFlash(w, "success", res.Label+": создано.")
-	Redirect(w, r, base)
+	SetFlash(w, "success", a.message(res, "flashCreate", res.Label+": создано."))
+	Redirect(w, r, a.redirectURL(res, res.Create, base, data, r, "redirect", base))
 }
 
 // ResourceUpdate PUT/PATCH -> update + flash + redirect.
@@ -218,6 +253,7 @@ func (a *Adapter) ResourceUpdate(w http.ResponseWriter, r *http.Request) {
 		a.respondValidationErrors(w, r, errs)
 		return
 	}
+	a.hooks().RunFormBeforeSave(res, data) // October `formBeforeSave` + `formSetSaveValue`
 	if a.Repo != nil {
 		if err := a.Repo.Update(r.Context(), res, id, data); err != nil {
 			http.Error(w, "update error", http.StatusInternalServerError)
@@ -225,8 +261,8 @@ func (a *Adapter) ResourceUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	base := a.baseURL() + "/" + res.Resource
-	SetFlash(w, "success", res.Label+": сохранено.")
-	Redirect(w, r, base)
+	SetFlash(w, "success", a.message(res, "flashUpdate", res.Label+": сохранено."))
+	Redirect(w, r, a.redirectURL(res, res.Update, base, data, r, "redirect", base))
 }
 
 // ResourceDestroy DELETE -> delete + flash + redirect.
@@ -243,7 +279,7 @@ func (a *Adapter) ResourceDestroy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	base := a.baseURL() + "/" + res.Resource
-	SetFlash(w, "success", res.Label+": удалено.")
+	SetFlash(w, "success", a.message(res, "flashDelete", res.Label+": удалено."))
 	Redirect(w, r, base)
 }
 
@@ -384,4 +420,41 @@ func readBody(r *http.Request) map[string]any {
 		_ = json.Unmarshal(body, &out)
 	}
 	return out
+}
+
+
+// message returns a customMessage or default (October `customMessages`).
+func (a *Adapter) message(res *Resource, key, def string) string {
+	if res.CustomMessages != nil {
+		switch key {
+		case "notFound":
+			if res.CustomMessages.NotFound != "" { return res.CustomMessages.NotFound }
+		case "flashCreate":
+			if res.CustomMessages.FlashCreate != "" { return res.CustomMessages.FlashCreate }
+		case "flashUpdate":
+			if res.CustomMessages.FlashUpdate != "" { return res.CustomMessages.FlashUpdate }
+		case "flashDelete":
+			if res.CustomMessages.FlashDelete != "" { return res.CustomMessages.FlashDelete }
+		}
+	}
+	return def
+}
+
+// redirectURL resolves October `redirect`/`redirectClose`/`defaultRedirect` + `close`.
+// `close` post var selects redirectClose (save-and-close).
+func (a *Adapter) redirectURL(res *Resource, page *FormPage, def string, data map[string]any, r *http.Request, field, fallback string) string {
+	closeReq := false
+	if v, ok := data["close"]; ok {
+		closeReq = toString(v) == "1" || toString(v) == "true"
+	} else if r != nil {
+		closeReq = r.URL.Query().Get("close") == "1" || r.URL.Query().Get("close") == "true"
+	}
+	if closeReq && page != nil && page.RedirectClose != "" {
+		return page.RedirectClose
+	}
+	if page != nil {
+		if field == "redirect" && page.Redirect != "" { return page.Redirect }
+	}
+	if res.DefaultRedirect != "" { return res.DefaultRedirect }
+	return fallback
 }

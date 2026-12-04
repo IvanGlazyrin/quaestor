@@ -11,10 +11,15 @@
       "types": "./inertia-contract.ts",
       "default": "./inertia-contract.ts"
     },
+    "./normalize-resource": {
+      "types": "./normalize-resource.ts",
+      "default": "./normalize-resource.ts"
+    },
     "./resource.schema.json": "./resource.schema.json"
   },
   "files": [
     "inertia-contract.ts",
+    "normalize-resource.ts",
     "resource.schema.json"
   ]
 }

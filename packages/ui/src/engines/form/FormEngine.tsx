@@ -50,9 +50,10 @@ export function FormEngine(props: FormEngineProps) {
     );
   };
 
+  const isPreview = mode === "preview";
   const fieldProps = (name: string): FieldRenderProps => ({
     control,
-    disabled: processing,
+    disabled: processing || isPreview,
     uploadUrl: "/admin/upload",
     relationOptions: relationOptions?.[name],
     renderRelationManager,
@@ -70,7 +71,7 @@ export function FormEngine(props: FormEngineProps) {
         <div className="space-y-6 lg:col-span-2">
           {Object.keys(mainFields).length > 0 && <FormFieldsGrid fields={mainFields} fieldProps={fieldProps} />}
           <FormTabs tabs={tabs} fieldProps={fieldProps} />
-          <SubmitBar processing={processing} mode={mode} submitLabel={submitLabel} cancelUrl={cancelUrl} baseUrl={baseUrl} />
+          {!isPreview && <SubmitBar processing={processing} mode={mode} submitLabel={submitLabel} cancelUrl={cancelUrl} baseUrl={baseUrl} />}
         </div>
 
         {hasSecondary && (

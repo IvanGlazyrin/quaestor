@@ -73,8 +73,8 @@ describe("isFieldEnabled", () => {
 
 describe("getterFrom", () => {
   it("resolves dot paths", () => {
-    const get = getterFrom({ farm: { name: "A" }, x: 1 });
-    expect(get("farm.name")).toBe("A");
+    const get = getterFrom({ project: { name: "A" }, x: 1 });
+    expect(get("project.name")).toBe("A");
     expect(get("x")).toBe(1);
   });
 });

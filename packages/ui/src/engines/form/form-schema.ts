@@ -25,26 +25,66 @@ export function buildDefaults(form: FormSchema | undefined, record?: Record<stri
     if (fromRecord !== undefined) defaults[name] = fromRecord;
     else if (schema.default !== undefined) defaults[name] = schema.default;
     else if (schema.type === "repeater") defaults[name] = [];
+    else if (schema.type === "nestedform") defaults[name] = schema.default ?? {};
     else if (schema.type === "switch" || schema.type === "checkbox") defaults[name] = false;
     else defaults[name] = "";
   }
   return defaults;
 }
 
-/** RHF resolver applying Laravel-style rules from schema. */
+/** RHF resolver applying Laravel-style rules from schema (incl. nested fields). */
 export function makeResolver(form: FormSchema | undefined): Resolver {
   const fields = flattenFields(form);
   return async (values) => {
     const errors: FieldErrors = {};
     for (const [name, schema] of fields) {
       if (schema.hidden) continue;
-      const value = getPath(values as Record<string, unknown>, name);
-      const label = schema.label ?? humanize(name);
-      const msg = validateValue(value, schema.rules, label);
-      if (msg) setNested(errors as Record<string, unknown>, name, { type: "validate", message: msg });
+      validateField(name, schema, values as Record<string, unknown>, errors as Record<string, unknown>);
     }
     return { values, errors } as never;
   };
+}
+
+function validateField(name: string, schema: FieldSchema, values: Record<string, unknown>, errors: Record<string, unknown>): void {
+  const value = getPath(values, name);
+  const label = schema.label ?? humanize(name);
+
+  // top-level rules
+  const msg = validateValue(value, schema.rules, label);
+  if (msg) setNested(errors, name, { type: "validate", message: msg });
+
+  if (schema.type === "nestedform") {
+    // nested fields under name.*
+    for (const [n, s] of nestedEntries(schema)) validateField(`${name}.${n}`, s, values, errors);
+    return;
+  }
+
+  if (schema.type === "repeater") {
+    const arr = Array.isArray(value) ? value : [];
+    // min/max items
+    if (schema.minItems != null && arr.length < schema.minItems) {
+      setNested(errors, name, { type: "validate", message: `${label}: минимум ${schema.minItems} элементов.` });
+    }
+    if (schema.maxItems != null && arr.length > schema.maxItems) {
+      setNested(errors, name, { type: "validate", message: `${label}: максимум ${schema.maxItems} элементов.` });
+    }
+    // validate nested field `rules` for each item (recursive -> nested repeater)
+    const nested = nestedEntries(schema);
+    arr.forEach((_item, i) => {
+      for (const [n, s] of nested) validateField(`${name}.${i}.${n}`, s, values, errors);
+    });
+  }
+}
+
+function nestedEntries(schema: FieldSchema): Array<[string, FieldSchema]> {
+  const form = schema.form;
+  if (!form) return [];
+  if (Array.isArray(form)) return form.map((f, i) => [f.label ? slugLabel(f.label) : `field_${i}`, f]);
+  return Object.entries(form);
+}
+
+function slugLabel(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
 }
 
 export function setNested(obj: Record<string, unknown>, path: string, val: unknown): void {

@@ -6,7 +6,7 @@ import (
 )
 
 func TestNewTableMigrationOrdering(t *testing.T) {
-	desired := TableInfo{Name: "sensors", Columns: []DbColumnInfo{
+	desired := TableInfo{Name: "todos", Columns: []DbColumnInfo{
 		{Name: "id", DBType: "integer", Primary: true, AutoIncrement: true},
 		{Name: "serial", DBType: "varchar", Nullable: false},
 	}}

@@ -6,29 +6,29 @@ import (
 	"testing"
 )
 
-const sensorsYAML = `
-resource: sensors
-table: sensors
-label: Датчики
+const todosYAML = `
+resource: todos
+table: todos
+label: Todos
 icon: cpu
 permissions:
-  view: telemetry.sensors.view
-  manage: telemetry.sensors.manage
+  view: todos.todos.view
+  manage: todos.todos.manage
 list:
   defaultSort: { field: created_at, dir: desc }
   searchable: [serial, location]
   columns:
     - { name: id, label: ID, type: number, sortable: true }
     - { name: serial, label: Серийный номер, type: text, sortable: true }
-    - { name: farm.name, label: Ферма, type: relation }
+    - { name: project.name, label: Project, type: relation }
     - { name: is_active, label: Активен, type: switch }
   filters:
     - { name: is_active, label: Только активные, type: checkbox }
-    - { name: farm_id, label: Ферма, type: relation, model: farms, labelField: name }
+    - { name: project_id, label: Project, type: relation, model: projects, labelField: name }
 form:
   fields:
     serial: { label: Серийный номер, type: text, span: left, rules: "required|max:64" }
-    farm_id: { label: Ферма, type: relation, relation: farm, labelField: name, span: right }
+    project_id: { label: Project, type: relation, relation: project, labelField: name, span: right }
   tabs:
     Настройки:
       calibration:
@@ -52,19 +52,19 @@ func writeTemp(t *testing.T, name, content string) string {
 }
 
 func TestSchemaLoaderLoadsAndValidates(t *testing.T) {
-	dir := writeTemp(t, "sensors.yaml", sensorsYAML)
+	dir := writeTemp(t, "todos.yaml", todosYAML)
 	l := NewSchemaLoader(dir, false)
 	if err := l.Load(); err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	res, ok := l.Get("sensors")
+	res, ok := l.Get("todos")
 	if !ok {
-		t.Fatal("sensors not loaded")
+		t.Fatal("todos not loaded")
 	}
-	if res.Table != "sensors" || res.Label != "Датчики" {
+	if res.Table != "todos" || res.Label != "Todos" {
 		t.Fatalf("bad resource: %+v", res)
 	}
-	if res.Permissions.View != "telemetry.sensors.view" {
+	if res.Permissions.View != "todos.todos.view" {
 		t.Fatalf("permissions: %+v", res.Permissions)
 	}
 	if res.List == nil || len(res.List.Columns) != 4 {
@@ -96,7 +96,7 @@ func TestSchemaLoaderRejectsInvalid(t *testing.T) {
 }
 
 func TestSchemaLoaderNavigation(t *testing.T) {
-	dir := writeTemp(t, "sensors.yaml", sensorsYAML)
+	dir := writeTemp(t, "todos.yaml", todosYAML)
 	l := NewSchemaLoader(dir, false)
 	if err := l.Load(); err != nil {
 		t.Fatal(err)

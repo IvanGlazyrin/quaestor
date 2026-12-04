@@ -93,6 +93,9 @@ function spanToClass(span?: string): string {
     case "right":
       return "md:col-span-1";
     case "full":
+      return "md:col-span-2";
+    case "adaptive":
+      return "md:col-span-2"; // injects toolbar buttons in document mode; safe fallback
     default:
       return "md:col-span-2";
   }

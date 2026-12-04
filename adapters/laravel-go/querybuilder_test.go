@@ -8,9 +8,9 @@ import (
 
 func testResource() *Resource {
 	return &Resource{
-		Resource: "sensors",
-		Table:    "sensors",
-		Label:    "Датчики",
+		Resource: "todos",
+		Table:    "todos",
+		Label:    "Todos",
 		List: &ListSchema{
 			DefaultSort: &Sort{Field: "created_at", Dir: "desc"},
 			Searchable:  []string{"serial", "location"},
@@ -21,7 +21,7 @@ func testResource() *Resource {
 			},
 			Filters: []Filter{
 				{Name: "is_active", Type: "checkbox"},
-				{Name: "farm_id", Type: "relation"},
+				{Name: "project_id", Type: "relation"},
 				{Name: "serial", Type: "text"},
 			},
 		},
@@ -35,31 +35,31 @@ func testResource() *Resource {
 func TestWhitelistSort(t *testing.T) {
 	res := testResource()
 	// safe sortable passes
-	r := httptest.NewRequest("GET", "/admin/sensors?sort=serial&dir=desc", nil)
+	r := httptest.NewRequest("GET", "/admin/todos?sort=serial&dir=desc", nil)
 	q := ParseListQuery(r, res)
 	if q.Sort != "serial" || q.Dir != "desc" {
 		t.Fatalf("sort not applied: %+v", q)
 	}
 	// SQL injection attempt ignored
-	r = httptest.NewRequest("GET", "/admin/sensors?sort=serial;DROP%20TABLE%20sensors", nil)
+	r = httptest.NewRequest("GET", "/admin/todos?sort=serial;DROP%20TABLE%20todos", nil)
 	q = ParseListQuery(r, res)
 	if strings.Contains(q.Sort, ";") || strings.Contains(strings.ToUpper(q.Sort), "DROP") {
 		t.Fatalf("unsafe sort accepted: %q", q.Sort)
 	}
 	// unknown column dropped
-	r = httptest.NewRequest("GET", "/admin/sensors?sort=password", nil)
+	r = httptest.NewRequest("GET", "/admin/todos?sort=password", nil)
 	q = ParseListQuery(r, res)
 	if q.Sort == "password" {
 		t.Fatalf("unsafe sort field accepted: %q", q.Sort)
 	}
 	// non-sortable column dropped
-	r = httptest.NewRequest("GET", "/admin/sensors?sort=is_active", nil)
+	r = httptest.NewRequest("GET", "/admin/todos?sort=is_active", nil)
 	q = ParseListQuery(r, res)
 	if q.Sort == "is_active" {
 		t.Fatalf("non-sortable column accepted: %q", q.Sort)
 	}
 	// dir whitelist
-	r = httptest.NewRequest("GET", "/admin/sensors?sort=serial&dir=evil", nil)
+	r = httptest.NewRequest("GET", "/admin/todos?sort=serial&dir=evil", nil)
 	q = ParseListQuery(r, res)
 	if q.Dir != "desc" && q.Dir != "asc" {
 		t.Fatalf("bad dir: %q", q.Dir)
@@ -68,9 +68,9 @@ func TestWhitelistSort(t *testing.T) {
 
 func TestWhitelistFilters(t *testing.T) {
 	res := testResource()
-	r := httptest.NewRequest("GET", "/admin/sensors?filters[is_active]=1&filters[farm_id]=3&filters[evil]=x&filters[serial]=A", nil)
+	r := httptest.NewRequest("GET", "/admin/todos?filters[is_active]=1&filters[project_id]=3&filters[evil]=x&filters[serial]=A", nil)
 	q := ParseListQuery(r, res)
-	if q.Filters["is_active"] != "1" || q.Filters["farm_id"] != "3" || q.Filters["serial"] != "A" {
+	if q.Filters["is_active"] != "1" || q.Filters["project_id"] != "3" || q.Filters["serial"] != "A" {
 		t.Fatalf("filters not applied: %+v", q.Filters)
 	}
 	if _, ok := q.Filters["evil"]; ok {
@@ -83,10 +83,10 @@ func TestBuildSelectParameterizedSafe(t *testing.T) {
 	q := ListQuery{Page: 1, PerPage: 15, Sort: "serial", Dir: "asc", Search: "x' OR '1'='1", Filters: map[string]string{"is_active": "1"}}
 	sql, countSQL, args, _ := BuildSelect(res, q, DialectPostgres)
 
-	if !strings.Contains(sql, `"sensors".* FROM "sensors"`) {
+	if !strings.Contains(sql, `"todos".* FROM "todos"`) {
 		t.Fatalf("table quoting: %s", sql)
 	}
-	if !strings.Contains(sql, `ORDER BY "sensors"."serial" ASC`) {
+	if !strings.Contains(sql, `ORDER BY "todos"."serial" ASC`) {
 		t.Fatalf("order: %s", sql)
 	}
 	if !strings.Contains(sql, "LIMIT $") || !strings.Contains(sql, "OFFSET $") {
@@ -148,7 +148,7 @@ func TestInvalidIdentifierRejected(t *testing.T) {
 	if IsValidIdentifier("1x") || IsValidIdentifier("a b") || IsValidIdentifier("a.b") {
 		t.Fatal("invalid identifier accepted")
 	}
-	if !IsValidIdentifier("sensors") || !IsValidIdentifier("_x1") {
+	if !IsValidIdentifier("todos") || !IsValidIdentifier("_x1") {
 		t.Fatal("valid identifier rejected")
 	}
 }

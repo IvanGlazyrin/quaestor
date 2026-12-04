@@ -1,0 +1,36 @@
+resource: todos
+table: todos
+label: Todos
+icon: check-square
+permissions:
+  view: todos.todos.view
+  manage: todos.todos.manage
+
+list:
+  defaultSort: { field: created_at, dir: desc }
+  searchable: [title, description]
+  columns:
+    - { name: id, label: ID, type: number, sortable: true }
+    - { name: title, label: Title, type: text, sortable: true }
+    - { name: project.name, label: Project, type: relation }
+    - { name: is_done, label: Done, type: switch }
+  filters:
+    - { name: is_done, label: Only done, type: checkbox }
+    - { name: project_id, label: Project, type: relation, model: projects, labelField: name }
+
+form:
+  fields:
+    title: { label: Title, type: text, span: left, rules: "required|max:255" }
+    project_id: { label: Project, type: relation, relation: project, labelField: name, span: right }
+  tabs:
+    Details:
+      description: { label: Description, type: textarea }
+      tags:
+        label: Tags
+        type: repeater
+        form:
+          name: { type: text }
+  secondaryTabs:
+    Status:
+      is_done: { label: Done, type: switch, default: false }
+      created_at: { label: Created at, type: datetime, readonly: true }

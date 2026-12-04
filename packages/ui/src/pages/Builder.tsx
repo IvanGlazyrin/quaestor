@@ -304,8 +304,8 @@ function NavigationTab({ initial, initialKeys, navigation }: { initial?: Resourc
       <Card>
         <CardHeader className="flex-row items-center justify-between space-y-0"><CardTitle>Ключи прав</CardTitle><Button size="sm" onClick={generateKeys}>Сгенерировать</Button></CardHeader>
         <CardContent className="space-y-3">
-          <div><Label>view</Label><Input value={view} onChange={(e) => setView(e.target.value)} placeholder="telemetry.sensors.view" /></div>
-          <div><Label>manage</Label><Input value={manage} onChange={(e) => setManage(e.target.value)} placeholder="telemetry.sensors.manage" /></div>
+          <div><Label>view</Label><Input value={view} onChange={(e) => setView(e.target.value)} placeholder="todos.todos.view" /></div>
+          <div><Label>manage</Label><Input value={manage} onChange={(e) => setManage(e.target.value)} placeholder="todos.todos.manage" /></div>
           <div className="flex flex-wrap gap-1">{keys.map((k) => <Badge key={k.key} variant="secondary">{k.key}</Badge>)}</div>
         </CardContent>
       </Card>
