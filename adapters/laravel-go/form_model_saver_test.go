@@ -52,6 +52,70 @@ func TestSaveFormLifecycleOrder(t *testing.T) {
 	}
 }
 
+func TestSaveFormSyncsBelongsToMany(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`CREATE TABLE todo_shed (todo_id INTEGER, shed_id INTEGER, amount INTEGER)`,
+		`INSERT INTO sheds (id, name) VALUES (1, 'North'), (2, 'South')`,
+		`INSERT INTO todo_shed (todo_id, shed_id, amount) VALUES (1, 1, 5)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"serial": {Type: "text"},
+		"sheds": {Type: "relation", RelationManager: &RelationManager{
+			Kind: "belongsToMany", RelatedTable: "sheds", LabelField: "name", ValueField: "id",
+			PivotTable: "todo_shed", PivotForeignKey: "todo_id", PivotRelatedKey: "shed_id",
+			PivotFields: []FieldSchema{{Name: "amount", Type: "number"}},
+		}},
+	}}}
+	repo := NewSQLRepository(db, DialectMySQL)
+	id, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
+		"serial": "First",
+		"sheds":  []any{"2", map[string]any{"id": "1", "amount": 9}},
+	}, SaveCreate, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var amount int
+	if err := db.QueryRow(`SELECT amount FROM todo_shed WHERE todo_id = ? AND shed_id = 1`, id).Scan(&amount); err != nil || amount != 9 {
+		t.Fatalf("pivot amount=%d err=%v", amount, err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM todo_shed WHERE todo_id = ?`, id).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("pivot rows=%d err=%v", n, err)
+	}
+}
+
+func TestSaveFormRollsBackParentOnRelationError(t *testing.T) {
+	db := openTestDB(t)
+	if _, err := db.Exec(`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"serial": {Type: "text"},
+		"sheds": {Type: "relation", RelationManager: &RelationManager{
+			Kind: "belongsToMany", RelatedTable: "sheds", LabelField: "name", ValueField: "id",
+			PivotTable: "missing_todo_shed", PivotForeignKey: "todo_id", PivotRelatedKey: "shed_id",
+		}},
+	}}}
+	repo := NewSQLRepository(db, DialectMySQL)
+	id, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
+		"serial": "First",
+		"sheds":  []any{"1"},
+	}, SaveCreate, "")
+	if err == nil {
+		t.Fatalf("want relation sync error, id=%v", id)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM todos`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("parent not rolled back: rows=%d err=%v", n, err)
+	}
+}
+
 func TestDeleteFormCallsFormAfterDelete(t *testing.T) {
 	repo := &fakeRepo{}
 	hooks := NewHooks()

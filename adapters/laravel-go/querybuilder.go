@@ -262,6 +262,9 @@ func boolFromStr(s string) bool {
 func SafeColumns(res *Resource) map[string]bool {
 	out := map[string]bool{}
 	for name, field := range FlattenFields(res.Form) {
+		if field.RelationManager != nil {
+			continue // relation data is saved by saveRelations, not as a column
+		}
 		if !isDataField(field) {
 			continue
 		}

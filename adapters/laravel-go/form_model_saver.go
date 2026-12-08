@@ -41,7 +41,7 @@ func SaveForm(ctx context.Context, repo Repository, hooks *Hooks, res *Resource,
 
 		// `clean` is computed once; `savedClean` snapshots it before persistence/hooks
 		// so afterSave sees pristine data (mirrors original recompute semantics).
-		clean := NormalizeSaveData(filterSaveDataForMode(res, saveData, mode))
+		clean, relData := splitRelationData(res, NormalizeSaveData(filterSaveDataForMode(res, saveData, mode)))
 		savedClean = cloneMap(clean)
 		if tx != nil {
 			if mode == SaveCreate {
@@ -57,6 +57,10 @@ func SaveForm(ctx context.Context, repo Repository, hooks *Hooks, res *Resource,
 			}
 		}
 
+		// The parent row exists by now, so relation ids can be bound in the same transaction.
+		if err := saveRelations(ctx, tx, res, savedID, relData); err != nil {
+			return err
+		}
 		runFormAfterHooks(hooks.afterSaveRelationsHooks, res, savedID, clean)
 		return nil
 	}
@@ -78,6 +82,102 @@ func SaveForm(ctx context.Context, repo Repository, hooks *Hooks, res *Resource,
 		runFormAfterHooks(hooks.afterUpdateHooks, res, savedID, savedClean)
 	}
 	return savedID, nil
+}
+
+// splitRelationData removes RelationManager keys from column data.
+func splitRelationData(res *Resource, in map[string]any) (map[string]any, map[string]any) {
+	fields := FlattenFields(res.Form)
+	clean := map[string]any{}
+	rel := map[string]any{}
+	for k, v := range in {
+		if f, ok := fields[k]; ok && f.RelationManager != nil {
+			rel[k] = v
+			continue
+		}
+		clean[k] = v
+	}
+	return clean, rel
+}
+
+// saveRelations syncs declared relations after the parent record exists.
+func saveRelations(ctx context.Context, repo Repository, res *Resource, ownerID any, relData map[string]any) error {
+	rr, ok := repo.(RelationRepository)
+	if !ok || len(relData) == 0 {
+		return nil
+	}
+	fields := FlattenFields(res.Form)
+	for name, raw := range relData {
+		m := fields[name].RelationManager
+		if m == nil {
+			continue
+		}
+		rc := RelationContext{Manager: m, Owner: res, OwnerID: toString(ownerID)}
+		switch m.Kind {
+		case "belongsToMany", "morphToMany":
+			ids, pivot := parseRelationItems(raw)
+			if err := rr.Sync(ctx, rc, ids, pivot); err != nil {
+				return err
+			}
+		case "hasMany", "morphMany":
+			if err := saveRelationChildren(ctx, rr, rc, raw); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// parseRelationItems accepts ["2", {id: 1, amount: 9}] -> ids + pivot by id.
+func parseRelationItems(raw any) ([]string, map[string]map[string]any) {
+	ids := []string{}
+	pivot := map[string]map[string]any{}
+	items, ok := raw.([]any)
+	if !ok {
+		return ids, pivot
+	}
+	for _, item := range items {
+		switch v := item.(type) {
+		case map[string]any:
+			id := toString(v["id"])
+			if id == "" {
+				continue
+			}
+			ids = append(ids, id)
+			p := map[string]any{}
+			for k, val := range v {
+				if k != "id" {
+					p[k] = val
+				}
+			}
+			pivot[id] = p
+		default:
+			ids = append(ids, toString(v))
+		}
+	}
+	return ids, pivot
+}
+
+func saveRelationChildren(ctx context.Context, rr RelationRepository, rc RelationContext, raw any) error {
+	items, ok := raw.([]any)
+	if !ok {
+		return nil
+	}
+	for _, item := range items {
+		values, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if id := toString(values["id"]); id != "" {
+			if err := rr.UpdateRelated(ctx, rc, id, values); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := rr.CreateRelated(ctx, rc, values); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // DeleteForm wraps delete + formAfterDelete.
