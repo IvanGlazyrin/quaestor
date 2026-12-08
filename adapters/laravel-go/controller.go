@@ -10,16 +10,18 @@ import (
 
 // Adapter wires SchemaLoader + Repository + hooks + permissions + embedded UI.
 type Adapter struct {
-	Loader   *SchemaLoader
-	Repo     Repository
-	Hooks    *Hooks
-	Perms    PermissionChecker
-	Dialect  Dialect
-	AssetURL string // base URL serving embedded UI (default "/_quaestor/assets")
-	BaseURL  string // default "/admin"
-	UploadDir string
-	MaxUploadBytes int64
-	Env      string // local|development|production; Builder only in local/development
+	Loader           *SchemaLoader
+	Repo             Repository
+	Hooks            *Hooks
+	Perms            PermissionChecker
+	Dialect          Dialect
+	AssetURL         string // base URL serving embedded UI (default "/_quaestor/assets")
+	BaseURL          string // default "/admin"
+	UploadDir        string
+	UploadURL        string // base URL serving uploaded files (default "/_quaestor/uploads")
+	UploadPermission string // optional permission key checked on POST /admin/upload
+	MaxUploadBytes   int64
+	Env              string // local|development|production; Builder only in local/development
 
 	// Phase 3 Builder
 	Introspector Introspector // DB introspection; nil disables Database tab data
@@ -38,6 +40,13 @@ func (a *Adapter) assetURL() string {
 		return "/_quaestor/assets"
 	}
 	return strings.TrimRight(a.AssetURL, "/")
+}
+
+func (a *Adapter) uploadURL() string {
+	if a.UploadURL == "" {
+		return "/_quaestor/uploads"
+	}
+	return strings.TrimRight(a.UploadURL, "/")
 }
 
 func (a *Adapter) can(r *http.Request, key string) bool {
@@ -75,6 +84,11 @@ func (a *Adapter) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("DELETE "+base+"/{resource}/{id}", a.RequireManage(a.ResourceDestroy))
 	mux.Handle("POST "+base+"/{resource}/bulk-delete", a.RequireManage(a.ResourceBulkDelete))
 	mux.Handle("POST "+base+"/upload", http.HandlerFunc(a.Upload))
+	// Only register the local serve route for path-based URLs; an absolute
+	// UploadURL (CDN/domain) is served elsewhere and would panic ServeMux.
+	if up := a.uploadURL(); strings.HasPrefix(up, "/") {
+		mux.Handle("GET "+up+"/{file}", http.HandlerFunc(a.ServeUpload))
+	}
 
 	// static embedded UI assets
 	assetBase := a.assetURL()
@@ -131,10 +145,11 @@ func (a *Adapter) ResourceIndex(w http.ResponseWriter, r *http.Request) {
 			"page": q.Page, "perPage": perPage, "sort": q.Sort, "dir": q.Dir,
 			"search": q.Search, "filters": q.Filters,
 		},
-		"baseUrl":   base,
-		"canManage": a.can(r, res.Permissions.Manage),
-		"canView":   a.can(r, res.Permissions.View),
-		"breadcrumbs": []map[string]any{{"label": res.Label, "url": base}},
+		"baseUrl":         base,
+		"relationOptions": a.loadFilterRelationOptions(r.Context(), res),
+		"canManage":       a.can(r, res.Permissions.Manage),
+		"canView":         a.can(r, res.Permissions.View),
+		"breadcrumbs":     []map[string]any{{"label": res.Label, "url": base}},
 	})
 	render(w, r, "ResourceIndex", props, a.assetURL())
 }
@@ -151,8 +166,8 @@ func (a *Adapter) ResourceCreate(w http.ResponseWriter, r *http.Request) {
 		"resource": res, "mode": "create", "record": nil,
 		"submitUrl": base, "method": "post", "baseUrl": base,
 		"relationOptions": a.loadRelationOptions(r.Context(), res),
-		"canManage": a.can(r, res.Permissions.Manage),
-		"breadcrumbs": []map[string]any{{"label": res.Label, "url": base}, {"label": "Создание"}},
+		"canManage":       a.can(r, res.Permissions.Manage),
+		"breadcrumbs":     []map[string]any{{"label": res.Label, "url": base}, {"label": "Создание"}},
 	})
 	render(w, r, "ResourceForm", props, a.assetURL())
 }
@@ -179,12 +194,11 @@ func (a *Adapter) ResourceEdit(w http.ResponseWriter, r *http.Request) {
 		"resource": res, "mode": "edit", "record": record,
 		"submitUrl": base + "/" + id, "method": "put", "baseUrl": base,
 		"relationOptions": a.loadRelationOptions(r.Context(), res),
-		"canManage": a.can(r, res.Permissions.Manage),
-		"breadcrumbs": []map[string]any{{"label": res.Label, "url": base}, {"label": "Редактирование"}},
+		"canManage":       a.can(r, res.Permissions.Manage),
+		"breadcrumbs":     []map[string]any{{"label": res.Label, "url": base}, {"label": "Редактирование"}},
 	})
 	render(w, r, "ResourceForm", props, a.assetURL())
 }
-
 
 // ResourcePreview -> ResourceForm (mode=preview, read-only).
 func (a *Adapter) ResourcePreview(w http.ResponseWriter, r *http.Request) {
@@ -212,8 +226,8 @@ func (a *Adapter) ResourcePreview(w http.ResponseWriter, r *http.Request) {
 		"resource": &previewRes, "mode": "preview", "record": record,
 		"submitUrl": "", "method": "post", "baseUrl": base,
 		"relationOptions": a.loadRelationOptions(r.Context(), res),
-		"canManage": false,
-		"breadcrumbs": []map[string]any{{"label": res.Label, "url": base}, {"label": "Просмотр"}},
+		"canManage":       false,
+		"breadcrumbs":     []map[string]any{{"label": res.Label, "url": base}, {"label": "Просмотр"}},
 	})
 	render(w, r, "ResourceForm", props, a.assetURL())
 }
@@ -225,16 +239,13 @@ func (a *Adapter) ResourceStore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := readBody(r)
-	if errs := ValidateForm(res.Form, data); len(errs) > 0 {
+	if errs := ValidateFormCreate(res.Form, data); len(errs) > 0 {
 		a.respondValidationErrors(w, r, errs)
 		return
 	}
-	a.hooks().RunFormBeforeSave(res, data) // October `formBeforeSave` + `formSetSaveValue`
-	if a.Repo != nil {
-		if _, err := a.Repo.Create(r.Context(), res, data); err != nil {
-			http.Error(w, "create error", http.StatusInternalServerError)
-			return
-		}
+	if _, err := SaveForm(r.Context(), a.Repo, a.hooks(), res, data, SaveCreate, ""); err != nil {
+		http.Error(w, "create error", http.StatusInternalServerError)
+		return
 	}
 	base := a.baseURL() + "/" + res.Resource
 	SetFlash(w, "success", a.message(res, "flashCreate", res.Label+": создано."))
@@ -249,16 +260,13 @@ func (a *Adapter) ResourceUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	data := readBody(r)
-	if errs := ValidateForm(res.Form, data); len(errs) > 0 {
+	if errs := ValidateFormUpdate(res.Form, data); len(errs) > 0 {
 		a.respondValidationErrors(w, r, errs)
 		return
 	}
-	a.hooks().RunFormBeforeSave(res, data) // October `formBeforeSave` + `formSetSaveValue`
-	if a.Repo != nil {
-		if err := a.Repo.Update(r.Context(), res, id, data); err != nil {
-			http.Error(w, "update error", http.StatusInternalServerError)
-			return
-		}
+	if _, err := SaveForm(r.Context(), a.Repo, a.hooks(), res, data, SaveUpdate, id); err != nil {
+		http.Error(w, "update error", http.StatusInternalServerError)
+		return
 	}
 	base := a.baseURL() + "/" + res.Resource
 	SetFlash(w, "success", a.message(res, "flashUpdate", res.Label+": сохранено."))
@@ -272,11 +280,9 @@ func (a *Adapter) ResourceDestroy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if a.Repo != nil {
-		if err := a.Repo.Delete(r.Context(), res, id); err != nil {
-			http.Error(w, "delete error", http.StatusInternalServerError)
-			return
-		}
+	if err := DeleteForm(r.Context(), a.Repo, a.hooks(), res, id); err != nil {
+		http.Error(w, "delete error", http.StatusInternalServerError)
+		return
 	}
 	base := a.baseURL() + "/" + res.Resource
 	SetFlash(w, "success", a.message(res, "flashDelete", res.Label+": удалено."))
@@ -326,13 +332,14 @@ func (a *Adapter) Builder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	mergeProps(props, map[string]any{
-		"environment": a.Env,
-		"resources":   a.Loader.Resources(),
-		"navigation":  a.navigation(r),
-		"tables":      tables,
+		"environment":    a.Env,
+		"baseUrl":        a.baseURL(),
+		"resources":      a.Loader.Resources(),
+		"navigation":     a.navigation(r),
+		"tables":         tables,
 		"permissionKeys": []any{},
 		"pendingChanges": []any{},
-		"tab":         r.URL.Query().Get("tab"),
+		"tab":            r.URL.Query().Get("tab"),
 	})
 	render(w, r, "Builder", props, a.assetURL())
 }
@@ -356,6 +363,23 @@ func (a *Adapter) respondValidationErrors(w http.ResponseWriter, r *http.Request
 	_ = json.NewEncoder(w).Encode(map[string]any{"errors": errs})
 }
 
+func (a *Adapter) fetchRelationOptions(ctx context.Context, model, labelField, valueField string) ([]Option, bool) {
+	if a.Repo == nil || model == "" {
+		return nil, false
+	}
+	if labelField == "" {
+		labelField = "name"
+	}
+	if valueField == "" {
+		valueField = "id"
+	}
+	opts, err := a.Repo.RelationOptions(ctx, model, labelField, valueField, "", 50)
+	if err != nil {
+		return nil, false
+	}
+	return opts, true
+}
+
 func (a *Adapter) loadRelationOptions(ctx context.Context, res *Resource) map[string][]Option {
 	out := map[string][]Option{}
 	if a.Repo == nil {
@@ -369,20 +393,24 @@ func (a *Adapter) loadRelationOptions(ctx context.Context, res *Resource) map[st
 		if model == "" {
 			model = field.Relation
 		}
-		if model == "" {
+		if opts, ok := a.fetchRelationOptions(ctx, model, field.LabelField, field.ValueField); ok {
+			out[name] = opts
+		}
+	}
+	return out
+}
+
+func (a *Adapter) loadFilterRelationOptions(ctx context.Context, res *Resource) map[string][]Option {
+	out := map[string][]Option{}
+	if a.Repo == nil || res.List == nil {
+		return out
+	}
+	for _, f := range res.List.Filters {
+		if f.Type != "relation" || f.Model == "" {
 			continue
 		}
-		labelField := field.LabelField
-		if labelField == "" {
-			labelField = "name"
-		}
-		valueField := field.ValueField
-		if valueField == "" {
-			valueField = "id"
-		}
-		opts, err := a.Repo.RelationOptions(ctx, model, labelField, valueField, "", 50)
-		if err == nil {
-			out[name] = opts
+		if opts, ok := a.fetchRelationOptions(ctx, f.Model, f.LabelField, f.ValueField); ok {
+			out[f.Name] = opts
 		}
 	}
 	return out
@@ -422,19 +450,26 @@ func readBody(r *http.Request) map[string]any {
 	return out
 }
 
-
 // message returns a customMessage or default (October `customMessages`).
 func (a *Adapter) message(res *Resource, key, def string) string {
 	if res.CustomMessages != nil {
 		switch key {
 		case "notFound":
-			if res.CustomMessages.NotFound != "" { return res.CustomMessages.NotFound }
+			if res.CustomMessages.NotFound != "" {
+				return res.CustomMessages.NotFound
+			}
 		case "flashCreate":
-			if res.CustomMessages.FlashCreate != "" { return res.CustomMessages.FlashCreate }
+			if res.CustomMessages.FlashCreate != "" {
+				return res.CustomMessages.FlashCreate
+			}
 		case "flashUpdate":
-			if res.CustomMessages.FlashUpdate != "" { return res.CustomMessages.FlashUpdate }
+			if res.CustomMessages.FlashUpdate != "" {
+				return res.CustomMessages.FlashUpdate
+			}
 		case "flashDelete":
-			if res.CustomMessages.FlashDelete != "" { return res.CustomMessages.FlashDelete }
+			if res.CustomMessages.FlashDelete != "" {
+				return res.CustomMessages.FlashDelete
+			}
 		}
 	}
 	return def
@@ -453,8 +488,12 @@ func (a *Adapter) redirectURL(res *Resource, page *FormPage, def string, data ma
 		return page.RedirectClose
 	}
 	if page != nil {
-		if field == "redirect" && page.Redirect != "" { return page.Redirect }
+		if field == "redirect" && page.Redirect != "" {
+			return page.Redirect
+		}
 	}
-	if res.DefaultRedirect != "" { return res.DefaultRedirect }
+	if res.DefaultRedirect != "" {
+		return res.DefaultRedirect
+	}
 	return fallback
 }

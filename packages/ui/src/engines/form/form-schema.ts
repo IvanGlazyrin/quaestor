@@ -1,8 +1,10 @@
 /** Pure schema helpers for FormEngine (SOLID: separate from rendering + transport). */
 import type { FieldErrors, Resolver } from "react-hook-form";
-import type { FieldSchema, FormSchema } from "@quaestor/spec";
+import type { FieldSchema, FormFields, FormProps, FormSchema } from "@quaestor/spec";
+import { addRequiredRule } from "@quaestor/spec/normalize-resource";
 import { validateValue } from "@/lib/rules";
 import { getPath, humanize } from "@/lib/format";
+import { getterFrom, isFieldVisible } from "@/lib/conditional";
 
 /** Flatten every field across fields + tabs + secondaryTabs. */
 export function flattenFields(form?: FormSchema): Array<[string, FieldSchema]> {
@@ -32,13 +34,33 @@ export function buildDefaults(form: FormSchema | undefined, record?: Record<stri
   return defaults;
 }
 
-/** RHF resolver applying Laravel-style rules from schema (incl. nested fields). */
-export function makeResolver(form: FormSchema | undefined): Resolver {
+/** Whether a field carries submittable data (not hidden/read-only/disabled, not a non-data section/partial). */
+export function isDataField(schema: FieldSchema): boolean {
+  return !schema.hidden && !schema.readOnly && !schema.readonly && !schema.disabled && schema.type !== "section" && schema.type !== "partial";
+}
+
+/** Whether a field renders (and validates) in the given form mode. */
+export function fieldVisibleForMode(schema: FieldSchema, mode: FormProps["mode"]): boolean {
+  if (mode === "create" && (schema.hiddenOnCreate || schema.updateOnly)) return false;
+  // `@create` only renders on create; `@update` renders on edit/preview.
+  if ((mode === "edit" || mode === "preview") && (schema.hiddenOnUpdate || schema.createOnly)) return false;
+  return true;
+}
+
+/** Drop fields that don't render in this mode (used by both rendering and validation). */
+export function filterFieldsForMode(fields: FormFields, mode: FormProps["mode"]): FormFields {
+  return Object.fromEntries(Object.entries(fields).filter(([, schema]) => fieldVisibleForMode(schema, mode)));
+}
+
+/** RHF resolver applying Laravel-style rules from schema (incl. nested fields).
+ * Skips fields that are hidden by mode or by `dependsOn`/`trigger` conditions. */
+export function makeResolver(form: FormSchema | undefined, mode: FormProps["mode"] = "create"): Resolver {
   const fields = flattenFields(form);
   return async (values) => {
     const errors: FieldErrors = {};
+    const getValue = getterFrom(values as Record<string, unknown>);
     for (const [name, schema] of fields) {
-      if (schema.hidden) continue;
+      if (!isDataField(schema) || !fieldVisibleForMode(schema, mode) || !isFieldVisible(schema, getValue)) continue;
       validateField(name, schema, values as Record<string, unknown>, errors as Record<string, unknown>);
     }
     return { values, errors } as never;
@@ -50,7 +72,8 @@ function validateField(name: string, schema: FieldSchema, values: Record<string,
   const label = schema.label ?? humanize(name);
 
   // top-level rules
-  const msg = validateValue(value, schema.rules, label);
+  const rules = addRequiredRule(schema.rules ?? "", schema.required === true);
+  const msg = validateValue(value, rules, label);
   if (msg) setNested(errors, name, { type: "validate", message: msg });
 
   if (schema.type === "nestedform") {

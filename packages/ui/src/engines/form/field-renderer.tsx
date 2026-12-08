@@ -54,7 +54,7 @@ export function FieldRenderer(props: FieldRendererProps) {
           onBlur={field.onBlur}
           schema={schema}
           disabled={!enabled}
-          readonly={schema.readonly}
+          readonly={schema.readonly || schema.readOnly}
           error={message}
           control={control}
           options={relationOptions ?? schemaOptions(schema)}
@@ -76,7 +76,7 @@ export function FieldRenderer(props: FieldRendererProps) {
       {schema.type !== "hidden" && (
         <FieldLabel htmlFor={name}>
           {label}
-          {isRequired(schema.rules) && <span className="text-destructive"> *</span>}
+          {(schema.required || isRequired(schema.rules)) && <span className="text-destructive"> *</span>}
         </FieldLabel>
       )}
       {renderedControl}
@@ -94,6 +94,7 @@ function spanToClass(span?: string): string {
       return "md:col-span-1";
     case "full":
       return "md:col-span-2";
+    case "auto":
     case "adaptive":
       return "md:col-span-2"; // injects toolbar buttons in document mode; safe fallback
     default:

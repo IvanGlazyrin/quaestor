@@ -53,7 +53,7 @@ export function normalizeFields(input: unknown): Record<string, FieldSchema> {
 
 export function normalizeField(inputName: string, input: unknown): [string | null, FieldSchema] {
   const raw = asRecord(input);
-  const name = stripFieldSuffix(inputName);
+  const { name, suffix } = splitFieldSuffix(inputName);
   const type = normalizeWidgetType(stringValue(raw.type) || "text", raw);
   const span = normalizeSpan(raw.span);
   const readonly = raw.readOnly ?? raw.readonly ?? raw.readonly === true;
@@ -72,6 +72,14 @@ export function normalizeField(inputName: string, input: unknown): [string | nul
     required,
     disabled: raw.disabled === true,
     hidden: raw.hidden === true || stringValue(raw.cssClass).split(/\s+/).includes("hidden"),
+    hiddenOnCreate: raw.hiddenOnCreate === true || suffix === "@update" || raw.updateOnly === true,
+    hiddenOnUpdate: raw.hiddenOnUpdate === true || suffix === "@create" || raw.createOnly === true,
+    createOnly: raw.createOnly === true || suffix === "@create",
+    updateOnly: raw.updateOnly === true || suffix === "@update",
+    tabSuffix: raw.tabSuffix === true || suffix === "@tab",
+    tab: stringValue(raw.tab) || (suffix === "@tab" ? name : ""),
+    vendor: raw.vendor === true || suffix === "@vendor",
+    customSuffix: stringValue(raw.customSuffix) || (suffix && !["@update", "@create", "@tab", "@vendor"].includes(suffix) ? suffix.slice(1) : ""),
     placeholder: stringValue(raw.placeholder),
     hint: stringValue(raw.hint),
     comment: stringValue(raw.comment),
@@ -275,8 +283,8 @@ function normalizeWidgetType(type: string, raw: Record<string, unknown>): FieldS
 
 function normalizeSpan(input: unknown): FieldSchema["span"] {
   const value = stringValue(input);
-  if (value === "auto") return "adaptive";
-  if (value === "left" || value === "right" || value === "full" || value === "adaptive") return value;
+  // `auto` is a valid contract span; keep it lossless (UI maps auto/adaptive).
+  if (value === "left" || value === "right" || value === "full" || value === "adaptive" || value === "auto") return value;
   return undefined;
 }
 
@@ -293,16 +301,18 @@ function normalizeOptions(input: unknown): Array<SelectOption | string | number>
   }) as Array<SelectOption | string | number>;
 }
 
-function stripFieldSuffix(name: string): string {
+function splitFieldSuffix(name: string): { name: string; suffix: string } {
   const at = name.indexOf("@");
-  if (at <= 0) return name;
-  const suffix = name.slice(at + 1);
-  if (["update", "create", "tab", "vendor"].includes(suffix) || suffix.startsWith("@")) return name.slice(0, at);
-  // October `@...` custom field suffixes are stripped; value preserved on field.
-  return name.slice(0, at);
+  if (at <= 0) return { name, suffix: "" };
+  // October `@update`, `@create`, `@tab`, `@vendor`, `@...` suffixes are stripped; semantics preserved.
+  return { name: name.slice(0, at), suffix: name.slice(at) };
 }
 
-function addRequiredRule(rules: string, required: boolean): string {
+function stripFieldSuffix(name: string): string {
+  return splitFieldSuffix(name).name;
+}
+
+export function addRequiredRule(rules: string, required: boolean): string {
   if (!required) return rules;
   if (hasRule(rules, "required")) return rules;
   return rules ? `required|${rules}` : "required";

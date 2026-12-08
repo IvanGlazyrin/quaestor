@@ -32,9 +32,19 @@ func FlattenFields(form *FormSchema) map[string]FieldSchema {
 // ValidateForm applies Laravel-style `rules` from schema to submitted data.
 // Returns map field -> messages. Only scalar + top-level repeater count checks.
 func ValidateForm(form *FormSchema, data map[string]any) map[string][]string {
+	return validateForm(form, data, "")
+}
+func ValidateFormCreate(form *FormSchema, data map[string]any) map[string][]string {
+	return validateForm(form, data, SaveCreate)
+}
+func ValidateFormUpdate(form *FormSchema, data map[string]any) map[string][]string {
+	return validateForm(form, data, SaveUpdate)
+}
+
+func validateForm(form *FormSchema, data map[string]any, mode SaveMode) map[string][]string {
 	errs := map[string][]string{}
 	for name, schema := range FlattenFields(form) {
-		if schema.Readonly || schema.Hidden {
+		if !isDataField(schema) || schema.Hidden || !fieldVisibleForMode(schema, mode) {
 			continue
 		}
 		value, present := data[name]
@@ -42,7 +52,7 @@ func ValidateForm(form *FormSchema, data map[string]any) map[string][]string {
 		if label == "" {
 			label = humanize(name)
 		}
-		for _, rule := range ParseRules(schema.Rules) {
+		for _, rule := range ParseRules(effectiveRules(schema)) {
 			if msg := checkRule(value, present, rule, label); msg != "" {
 				errs[name] = append(errs[name], msg)
 			}
@@ -79,6 +89,29 @@ func ValidateForm(form *FormSchema, data map[string]any) map[string][]string {
 	}
 	return errs
 }
+
+// fieldVisibleForMode reports whether a field renders/validates/saves in the given mode.
+func fieldVisibleForMode(schema FieldSchema, mode SaveMode) bool {
+	if mode == SaveCreate {
+		if schema.HiddenOnCreate || schema.UpdateOnly {
+			return false
+		}
+	}
+	if mode == SaveUpdate {
+		if schema.HiddenOnUpdate || schema.CreateOnly {
+			return false
+		}
+	}
+	return true
+}
+
+// isDataField reports whether a field carries submittable/persistable data
+// (not a read-only/disabled field and not a non-data `section`/`partial`).
+func isDataField(schema FieldSchema) bool {
+	return !schema.Readonly && !schema.ReadOnly && !schema.Disabled && schema.Type != "section" && schema.Type != "partial"
+}
+
+func effectiveRules(schema FieldSchema) string { return addRequiredRule(schema.Rules, schema.Required) }
 
 type Rule struct {
 	Name   string
@@ -180,12 +213,18 @@ func checkRule(value any, present bool, rule Rule, label string) string {
 			return label + " должно быть корректным URL."
 		}
 	case "max":
+		if len(rule.Params) == 0 {
+			return ""
+		}
 		if n, err := strconv.ParseFloat(rule.Params[0], 64); err == nil {
 			if measureLength(value) > n {
 				return fmt.Sprintf("%s не должно превышать %v.", label, n)
 			}
 		}
 	case "min":
+		if len(rule.Params) == 0 {
+			return ""
+		}
 		if n, err := strconv.ParseFloat(rule.Params[0], 64); err == nil {
 			if measureLength(value) < n {
 				return fmt.Sprintf("%s должно быть не менее %v.", label, n)
@@ -323,10 +362,10 @@ func humanize(name string) string {
 }
 
 func validateOne(value any, schema FieldSchema, label string) string {
-	if schema.Readonly || schema.Hidden {
+	if !isDataField(schema) || schema.Hidden {
 		return ""
 	}
-	for _, rule := range ParseRules(schema.Rules) {
+	for _, rule := range ParseRules(effectiveRules(schema)) {
 		if msg := checkRule(value, value != nil, rule, label); msg != "" {
 			return msg
 		}

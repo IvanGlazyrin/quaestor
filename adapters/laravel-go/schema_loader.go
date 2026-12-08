@@ -18,8 +18,8 @@ func IsValidIdentifier(s string) bool { return identifierRe.MatchString(s) }
 
 // SchemaLoader reads + validates admin/resources/*.yaml.
 type SchemaLoader struct {
-	Dir      string // e.g. "admin/resources"
-	Dev      bool   // hot-reload: re-scan on each access
+	Dir       string // e.g. "admin/resources"
+	Dev       bool   // hot-reload: re-scan on each access
 	resources map[string]*Resource
 }
 
@@ -47,8 +47,16 @@ func (l *SchemaLoader) Load() error {
 		if err != nil {
 			return fmt.Errorf("schema loader: read %s: %w", path, err)
 		}
+		var raw map[string]any
+		if err := yaml.Unmarshal(data, &raw); err != nil {
+			return fmt.Errorf("schema loader: parse %s: %w", path, err)
+		}
+		normalizedData, err := yaml.Marshal(NormalizeRawResource(raw))
+		if err != nil {
+			return fmt.Errorf("schema loader: normalize %s: %w", path, err)
+		}
 		var res Resource
-		if err := yaml.Unmarshal(data, &res); err != nil {
+		if err := yaml.Unmarshal(normalizedData, &res); err != nil {
 			return fmt.Errorf("schema loader: parse %s: %w", path, err)
 		}
 		if err := ValidateResource(&res); err != nil {
@@ -197,7 +205,7 @@ func validateFields(fields map[string]FieldSchema) error {
 		if f.Type == "" {
 			return fmt.Errorf("field %q: type required", name)
 		}
-		if f.Span != "" && f.Span != "left" && f.Span != "right" && f.Span != "full" {
+		if f.Span != "" && f.Span != "left" && f.Span != "right" && f.Span != "full" && f.Span != "adaptive" && f.Span != "auto" {
 			return fmt.Errorf("field %q: invalid span %q", name, f.Span)
 		}
 	}

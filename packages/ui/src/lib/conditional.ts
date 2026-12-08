@@ -28,7 +28,7 @@ export function isFieldVisible(schema: FieldSchema, getValue: ValueGetter): bool
 
 /** Is a field editable? */
 export function isFieldEnabled(schema: FieldSchema, getValue: ValueGetter): boolean {
-  if (schema.disabled || schema.readonly) return false;
+  if (schema.disabled || schema.readonly || schema.readOnly) return false;
   if (schema.trigger) {
     return applyTrigger(schema.trigger, "enable", "disable", getValue, true);
   }

@@ -1,0 +1,300 @@
+package laravelgo
+
+import (
+	"sort"
+	"strings"
+)
+
+// NormalizeRawResource applies October CMS aliases before typed YAML unmarshal.
+func NormalizeRawResource(in map[string]any) map[string]any {
+	if in == nil {
+		return in
+	}
+	if form, ok := in["form"].(map[string]any); ok {
+		form["fields"] = normalizeRawFields(asMap(form["fields"]))
+		form["tabs"] = normalizeRawTabMap(form["tabs"])
+		form["secondaryTabs"] = normalizeRawTabMap(form["secondaryTabs"])
+		in["form"] = form
+	}
+	if list, ok := in["list"].(map[string]any); ok {
+		if list["recordsPerPage"] != nil && list["perPage"] == nil {
+			list["perPage"] = list["recordsPerPage"]
+		}
+		if sort, ok := list["defaultSort"].(map[string]any); ok {
+			if sort["field"] == nil && sort["column"] != nil {
+				sort["field"] = sort["column"]
+			}
+			if sort["dir"] == nil && sort["direction"] != nil {
+				sort["dir"] = sort["direction"]
+			}
+		}
+		// October filter options may be a map; normalize like form field options.
+		if filters, ok := list["filters"].([]any); ok {
+			for _, f := range filters {
+				if fm, ok := f.(map[string]any); ok && fm["options"] != nil {
+					fm["options"] = normalizeRawOptions(fm["options"])
+				}
+			}
+		}
+		in["list"] = list
+	}
+	return in
+}
+
+func normalizeRawTabMap(in any) any {
+	m := asMap(in)
+	out := map[string]any{}
+	for tab, fields := range m {
+		out[tab] = normalizeRawFields(asMap(fields))
+	}
+	return out
+}
+
+func normalizeRawFields(in map[string]any) map[string]any {
+	names := make([]string, 0, len(in))
+	for name := range in {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := map[string]any{}
+	for _, name := range names {
+		normalized := normalizeRawField(name, in[name])
+		for key, val := range normalized {
+			if prev, exists := out[key]; exists {
+				// e.g. `title` + `title@update`: keep the base field and merge
+				// suffix-only flags instead of letting one overwrite the other.
+				out[key] = mergeRawField(asMap(prev), asMap(val))
+				continue
+			}
+			out[key] = val
+		}
+	}
+	return out
+}
+
+// mergeRawField fills keys missing from base with extra's values.
+func mergeRawField(base, extra map[string]any) map[string]any {
+	for k, v := range extra {
+		if _, ok := base[k]; !ok {
+			base[k] = v
+		}
+	}
+	return base
+}
+
+func normalizeRawField(name string, in any) map[string]any {
+	field, ok := in.(map[string]any)
+	if !ok {
+		field = map[string]any{"type": scalarType(in)}
+	}
+	field = cloneMap(field)
+
+	clean, suffix := splitFieldSuffix(name)
+	field["name"] = clean
+	fieldType := stringValue(field["type"])
+
+	switch suffix {
+	case "@update":
+		field["hiddenOnCreate"] = true
+		field["updateOnly"] = true
+	case "@create":
+		field["hiddenOnUpdate"] = true
+		field["createOnly"] = true
+	case "@tab":
+		field["tabSuffix"] = true
+		if field["tab"] == nil {
+			field["tab"] = clean
+		}
+	case "@vendor":
+		field["vendor"] = true
+	default:
+		if strings.HasPrefix(suffix, "@") && suffix != "" {
+			field["customSuffix"] = strings.TrimPrefix(suffix, "@")
+		}
+	}
+
+	if fieldType == "dropdown" {
+		fieldType = "select"
+	}
+	if fieldType == "datepicker" {
+		mode := stringValue(field["mode"])
+		if mode == "time" {
+			fieldType = "time"
+		} else if mode == "datetime" {
+			fieldType = "datetime"
+		} else {
+			fieldType = "date"
+		}
+	}
+	field["type"] = fieldType
+
+	if field["span"] == "auto" {
+		field["span"] = "adaptive"
+	}
+
+	readOnly := boolValue(field["readOnly"]) || boolValue(field["readonly"])
+	field["readOnly"] = readOnly
+	field["readonly"] = readOnly
+
+	required := boolValue(field["required"])
+	field["required"] = required
+	field["rules"] = addRequiredRule(rulesString(field["rules"]), required)
+	if hidden, ok := field["cssClass"].(string); ok && containsWord(hidden, "hidden") {
+		field["hidden"] = true
+	}
+
+	if nested, ok := field["form"].(map[string]any); ok {
+		if inner, ok := nested["fields"].(map[string]any); ok {
+			field["form"] = normalizeRawFields(inner)
+		} else {
+			field["form"] = normalizeRawFields(nested)
+		}
+	}
+	if fieldType == "repeater" || fieldType == "nestedform" {
+		if inner, ok := field["form"].(map[string]any); ok {
+			field["form"] = normalizeRawFields(inner)
+		}
+	}
+
+	if fieldType == "partial" || field["vendor"] == true {
+		field["path"] = stringValue(field["path"])
+	}
+	if field["nameFrom"] != nil && field["labelField"] == nil {
+		field["labelField"] = field["nameFrom"]
+	}
+	field["options"] = normalizeRawOptions(field["options"])
+
+	return map[string]any{clean: field}
+}
+
+func normalizeRawOptions(in any) any {
+	switch v := in.(type) {
+	case map[string]any:
+		keys := make([]string, 0, len(v))
+		for key := range v {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		out := []any{}
+		for _, value := range keys {
+			label := v[value]
+			switch l := label.(type) {
+			case map[string]any:
+				if l["value"] == nil {
+					l["value"] = value
+				}
+				out = append(out, l)
+			default:
+				out = append(out, map[string]any{"value": value, "label": toString(label)})
+			}
+		}
+		return out
+	case map[any]any:
+		keys := make([]string, 0, len(v))
+		values := map[string]any{}
+		for value, label := range v {
+			// keys may be ints (YAML `1: One`); toString preserves them.
+			key := toString(value)
+			keys = append(keys, key)
+			values[key] = label
+		}
+		sort.Strings(keys)
+		out := []any{}
+		for _, value := range keys {
+			out = append(out, map[string]any{"value": value, "label": toString(values[value])})
+		}
+		return out
+	default:
+		return in
+	}
+}
+
+func splitFieldSuffix(name string) (string, string) {
+	idx := strings.Index(name, "@")
+	if idx <= 0 {
+		return name, ""
+	}
+	return name[:idx], name[idx:]
+}
+
+func addRequiredRule(rules string, required bool) string {
+	if !required || hasRule(rules, "required") {
+		return rules
+	}
+	if rules == "" {
+		return "required"
+	}
+	return "required|" + rules
+}
+
+func hasRule(rules, rule string) bool {
+	for _, r := range strings.Split(rules, "|") {
+		if strings.TrimSpace(strings.ToLower(r)) == rule {
+			return true
+		}
+	}
+	return false
+}
+
+func rulesString(in any) string {
+	switch v := in.(type) {
+	case string:
+		return v
+	case []any:
+		parts := []string{}
+		for _, r := range v {
+			parts = append(parts, stringValue(r))
+		}
+		return strings.Join(parts, "|")
+	default:
+		return ""
+	}
+}
+
+func scalarType(in any) string {
+	if s, ok := in.(string); ok {
+		return s
+	}
+	return "text"
+}
+
+func boolValue(in any) bool {
+	switch v := in.(type) {
+	case bool:
+		return v
+	case string:
+		return strings.EqualFold(v, "true") || v == "1"
+	case int:
+		return v != 0
+	case int64:
+		return v != 0
+	default:
+		return false
+	}
+}
+
+func stringValue(in any) string {
+	if in == nil {
+		return ""
+	}
+	if s, ok := in.(string); ok {
+		return s
+	}
+	return ""
+}
+
+func containsWord(s, word string) bool {
+	for _, part := range strings.Fields(s) {
+		if part == word {
+			return true
+		}
+	}
+	return false
+}
+
+func asMap(in any) map[string]any {
+	if m, ok := in.(map[string]any); ok {
+		return m
+	}
+	return map[string]any{}
+}

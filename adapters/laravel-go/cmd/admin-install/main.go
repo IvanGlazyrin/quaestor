@@ -2,8 +2,9 @@
 // No registry; everything local.
 //
 // Usage:
-//   go run github.com/quaestor/laravel-go/cmd/admin-install \
-//       -resource-dir admin/resources -ui-dist <pkg>/ui/dist -ui-source packages/ui/dist
+//
+//	go run github.com/quaestor/laravel-go/cmd/admin-install \
+//	    -resource-dir admin/resources -ui-dist <pkg>/ui/dist -ui-source packages/ui/dist
 package main
 
 import (

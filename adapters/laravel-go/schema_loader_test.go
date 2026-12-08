@@ -80,10 +80,10 @@ func TestSchemaLoaderLoadsAndValidates(t *testing.T) {
 
 func TestSchemaLoaderRejectsInvalid(t *testing.T) {
 	cases := map[string]string{
-		"missing label":     "resource: x\ntable: x\n",
-		"missing table":     "resource: x\nlabel: X\n",
-		"bad table name":    "resource: x\ntable: 'x; drop table y'\nlabel: X\n",
-		"bad field span":    "resource: x\ntable: x\nlabel: X\nform:\n  fields:\n    a: { type: text, span: middle }\n",
+		"missing label":      "resource: x\ntable: x\n",
+		"missing table":      "resource: x\nlabel: X\n",
+		"bad table name":     "resource: x\ntable: 'x; drop table y'\nlabel: X\n",
+		"bad field span":     "resource: x\ntable: x\nlabel: X\nform:\n  fields:\n    a: { type: text, span: middle }\n",
 		"missing field type": "resource: x\ntable: x\nlabel: X\nform:\n  fields:\n    a: { label: A }\n",
 	}
 	for name, yaml := range cases {

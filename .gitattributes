@@ -1,0 +1,2 @@
+# Keep Go sources LF so Windows checkouts don't produce CRLF-only diffs.
+*.go text eol=lf

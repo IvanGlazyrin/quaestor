@@ -95,11 +95,58 @@ func TestBuilderApplyRequiresDevAndSQLRepo(t *testing.T) {
 	mux := newMux()
 	a := &Adapter{Loader: NewSchemaLoader(t.TempDir(), false), Repo: &fakeRepo{}, BaseURL: "/admin", Env: "local"}
 	a.RegisterRoutes(mux)
-	r := httptest.NewRequest("POST", "/admin/builder/apply", strings.NewReader(`{"sql":"SELECT 1"}`))
+	r := httptest.NewRequest("POST", "/admin/builder/apply", strings.NewReader(`{"changes":[{"type":"add_column","table":"probe","column":{"name":"x","dbType":"TEXT"}}]}`))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
 	if w.Code != 503 {
 		t.Fatalf("apply without SQL repo -> %d, want 503", w.Code)
+	}
+}
+
+func TestBuilderCreateTableApplyAndModel(t *testing.T) {
+	db := openTestDB(t)
+	mux := newMux()
+	a := &Adapter{
+		Loader:  NewSchemaLoader(t.TempDir(), true),
+		Repo:    NewSQLRepository(db, DialectMySQL),
+		Dialect: DialectMySQL,
+		BaseURL: "/admin",
+		Env:     "local",
+	}
+	a.RegisterRoutes(mux)
+
+	body := `{"table":{"name":"sensors","columns":[{"name":"serial","dbType":"TEXT","type":"text","nullable":false}]},"apply":true}`
+	r := httptest.NewRequest("POST", "/admin/builder/table", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"applied":true`) {
+		t.Fatalf("create table -> %d %s", w.Code, w.Body.String())
+	}
+
+	var cnt int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sensors`).Scan(&cnt); err != nil {
+		t.Fatalf("table sensors not created: %v", err)
+	}
+
+	// model stub generation
+	r = httptest.NewRequest("POST", "/admin/builder/model", strings.NewReader(`{"resource":"sensors","table":"sensors","label":"Sensors"}`))
+	r.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "type Sensors struct") {
+		t.Fatalf("model -> %d %s", w.Code, w.Body.String())
+	}
+
+	// production blocks model endpoint too (404 or 405 from /{resource}/{id} method mismatch)
+	prodMux := newMux()
+	a.Env = "production"
+	a.RegisterRoutes(prodMux)
+	r = httptest.NewRequest("POST", "/admin/builder/model", strings.NewReader(`{"resource":"sensors","table":"sensors","label":"Sensors"}`))
+	w = httptest.NewRecorder()
+	prodMux.ServeHTTP(w, r)
+	if w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("prod /model -> %d, want 404 or 405", w.Code)
 	}
 }

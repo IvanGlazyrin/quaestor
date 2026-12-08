@@ -1,8 +1,10 @@
 package laravelgo
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,6 +48,9 @@ func (f *fakeRepo) BulkDelete(ctx context.Context, res *Resource, ids []string) 
 	return nil
 }
 func (f *fakeRepo) RelationOptions(ctx context.Context, model, labelField, valueField, search string, limit int) ([]Option, error) {
+	if model == "projects" {
+		return []Option{{Value: 1, Label: "Alpha"}}, nil
+	}
 	return nil, nil
 }
 
@@ -272,5 +277,92 @@ func TestBuilderOnlyInDev(t *testing.T) {
 	mux.ServeHTTP(w, r)
 	if w.Code != 200 {
 		t.Fatalf("builder should register in local, got %d", w.Code)
+	}
+}
+
+func TestResourceIndexRelationOptions(t *testing.T) {
+	repo := &fakeRepo{list: []map[string]any{}, total: 0}
+	dir := t.TempDir()
+	yamlDoc := `resource: todos
+table: todos
+label: Todos
+list:
+  columns:
+    - { name: id, type: number }
+  filters:
+    - { name: project_id, label: Project, type: relation, model: projects, labelField: name }
+`
+	if err := os.WriteFile(filepath.Join(dir, "todos.yaml"), []byte(yamlDoc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l := NewSchemaLoader(dir, false)
+	if err := l.Load(); err != nil {
+		t.Fatal(err)
+	}
+	a := &Adapter{Loader: l, Repo: repo, BaseURL: "/admin", Env: "local"}
+	mux := http.NewServeMux()
+	a.RegisterRoutes(mux)
+
+	r := httptest.NewRequest("GET", "/admin/todos", nil)
+	r.Header.Set("X-Inertia", "true")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != 200 {
+		t.Fatalf("code %d", w.Code)
+	}
+	var page InertiaPage
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	relOpts, ok := page.Props["relationOptions"].(map[string]any)
+	if !ok || relOpts["project_id"] == nil {
+		t.Fatalf("expected filter relationOptions, got %+v", page.Props["relationOptions"])
+	}
+}
+
+func TestUploadAndServeUpload(t *testing.T) {
+	uploadDir := t.TempDir()
+	a, mux := newTestAdapter(t, &fakeRepo{}, nil)
+	a.UploadDir = uploadDir
+
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, err := mw.CreateFormFile("file", "hello.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = fw.Write([]byte("hello quaestor"))
+	_ = mw.Close()
+
+	r := httptest.NewRequest("POST", "/admin/upload", &buf)
+	r.Header.Set("Content-Type", mw.FormDataContentType())
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != 200 {
+		t.Fatalf("upload %d: %s", w.Code, w.Body.String())
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	urlPath, _ := resp["url"].(string)
+	if !strings.HasPrefix(urlPath, "/_quaestor/uploads/") {
+		t.Fatalf("unexpected url %q", urlPath)
+	}
+
+	// GET uploaded file
+	r = httptest.NewRequest("GET", urlPath, nil)
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != 200 || w.Body.String() != "hello quaestor" {
+		t.Fatalf("serve upload %d %q", w.Code, w.Body.String())
+	}
+
+	// Path traversal / missing blocked
+	r = httptest.NewRequest("GET", "/_quaestor/uploads/..%2fetc%2fpasswd", nil)
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("traversal should be 404, got %d", w.Code)
 	}
 }

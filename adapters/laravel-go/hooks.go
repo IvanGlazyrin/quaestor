@@ -12,26 +12,63 @@ type ExtendFormFn func(form *FormSchema)
 type FormSaveFn func(res *Resource, data map[string]any)
 type ExtendListFn func(list *ListSchema)
 
+// FormAfterSaveFn is called after persistence.
+type FormAfterSaveFn func(res *Resource, id any, data map[string]any)
+
+// FormAfterDeleteFn is called after deletion.
+type FormAfterDeleteFn func(res *Resource, id any)
+
 // Hooks holds registered extensions keyed by resource name (or "*" for all).
 type Hooks struct {
-	formHooks map[string][]ExtendFormFn
-	listHooks map[string][]ExtendListFn
-	saveHooks map[string][]FormSaveFn
+	formHooks               map[string][]ExtendFormFn
+	listHooks               map[string][]ExtendListFn
+	saveHooks               map[string][]FormSaveFn
+	beforeCreateHooks       map[string][]FormSaveFn
+	beforeUpdateHooks       map[string][]FormSaveFn
+	afterSaveHooks          map[string][]FormAfterSaveFn
+	afterCreateHooks        map[string][]FormAfterSaveFn
+	afterUpdateHooks        map[string][]FormAfterSaveFn
+	afterDeleteHooks        map[string][]FormAfterDeleteFn
+	afterSaveRelationsHooks map[string][]FormAfterSaveFn
+}
+
+// register appends fn to the resource-keyed slice in m, lazily initializing m.
+func register[T any](m *map[string][]T, resource string, fn T) {
+	if *m == nil {
+		*m = map[string][]T{}
+	}
+	(*m)[resource] = append((*m)[resource], fn)
+}
+
+// merged returns wildcard ("*") hooks followed by resource-specific hooks.
+func merged[T any](m map[string][]T, resource string) []T {
+	return append(append([]T{}, m["*"]...), m[resource]...)
+}
+
+// cloneMap returns a shallow copy of in.
+func cloneMap[V any](in map[string]V) map[string]V {
+	out := make(map[string]V, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }
 
 func NewHooks() *Hooks {
-	return &Hooks{formHooks: map[string][]ExtendFormFn{}, listHooks: map[string][]ExtendListFn{}, saveHooks: map[string][]FormSaveFn{}}
+	return &Hooks{
+		formHooks: map[string][]ExtendFormFn{}, listHooks: map[string][]ExtendListFn{}, saveHooks: map[string][]FormSaveFn{},
+		beforeCreateHooks: map[string][]FormSaveFn{}, beforeUpdateHooks: map[string][]FormSaveFn{},
+		afterSaveHooks: map[string][]FormAfterSaveFn{}, afterCreateHooks: map[string][]FormAfterSaveFn{},
+		afterUpdateHooks: map[string][]FormAfterSaveFn{}, afterDeleteHooks: map[string][]FormAfterDeleteFn{},
+		afterSaveRelationsHooks: map[string][]FormAfterSaveFn{},
+	}
 }
 
 // ExtendForm registers a form-schema extension for a resource ("*" = all).
-func (h *Hooks) ExtendForm(resource string, fn ExtendFormFn) {
-	h.formHooks[resource] = append(h.formHooks[resource], fn)
-}
+func (h *Hooks) ExtendForm(resource string, fn ExtendFormFn) { register(&h.formHooks, resource, fn) }
 
 // ExtendList registers a list-schema extension for a resource ("*" = all).
-func (h *Hooks) ExtendList(resource string, fn ExtendListFn) {
-	h.listHooks[resource] = append(h.listHooks[resource], fn)
-}
+func (h *Hooks) ExtendList(resource string, fn ExtendListFn) { register(&h.listHooks, resource, fn) }
 
 // apply returns a shallow-cloned resource with hooks applied.
 func (h *Hooks) apply(res *Resource) *Resource {
@@ -42,7 +79,7 @@ func (h *Hooks) apply(res *Resource) *Resource {
 	// clone form
 	if res.Form != nil {
 		f := *res.Form
-		f.Fields = cloneFieldMap(res.Form.Fields)
+		f.Fields = cloneMap(res.Form.Fields)
 		f.Tabs = cloneTabMap(res.Form.Tabs)
 		f.SecondaryTabs = cloneTabMap(res.Form.SecondaryTabs)
 		clone.Form = &f
@@ -59,61 +96,102 @@ func (h *Hooks) apply(res *Resource) *Resource {
 		clone.List = &ListSchema{}
 	}
 
-	for _, fn := range append(append([]ExtendFormFn{}, h.formHooks["*"]...), h.formHooks[res.Resource]...) {
+	for _, fn := range merged(h.formHooks, res.Resource) {
 		fn(clone.Form)
 	}
-	for _, fn := range append(append([]ExtendListFn{}, h.listHooks["*"]...), h.listHooks[res.Resource]...) {
+	for _, fn := range merged(h.listHooks, res.Resource) {
 		fn(clone.List)
 	}
 	return &clone
 }
 
-func cloneFieldMap(in map[string]FieldSchema) map[string]FieldSchema {
-	out := map[string]FieldSchema{}
-	for k, v := range in {
-		out[k] = v
-	}
-	return out
-}
-
 func cloneTabMap(in map[string]map[string]FieldSchema) map[string]map[string]FieldSchema {
 	out := map[string]map[string]FieldSchema{}
 	for k, v := range in {
-		out[k] = cloneFieldMap(v)
+		out[k] = cloneMap(v)
 	}
 	return out
 }
 
-
 // FormBeforeSave registers a hook called before persistence; can mutate `data`
 // (equivalent of October `formBeforeSave` + `formSetSaveValue`).
-func (h *Hooks) FormBeforeSave(resource string, fn FormSaveFn) {
-	if h.saveHooks == nil { h.saveHooks = map[string][]FormSaveFn{} }
-	h.saveHooks[resource] = append(h.saveHooks[resource], fn)
-}
+func (h *Hooks) FormBeforeSave(resource string, fn FormSaveFn) { register(&h.saveHooks, resource, fn) }
 
 // RunFormBeforeSave invokes formBeforeSave hooks.
 func (h *Hooks) RunFormBeforeSave(res *Resource, data map[string]any) {
-	for _, fn := range append(append([]FormSaveFn{}, h.saveHooks["*"]...), h.saveHooks[res.Resource]...) {
+	for _, fn := range merged(h.saveHooks, res.Resource) {
 		fn(res, data)
 	}
 }
 
+// FormBeforeCreate registers October `formBeforeCreate`.
+func (h *Hooks) FormBeforeCreate(resource string, fn FormSaveFn) {
+	register(&h.beforeCreateHooks, resource, fn)
+}
+
+// FormBeforeUpdate registers October `formBeforeUpdate`.
+func (h *Hooks) FormBeforeUpdate(resource string, fn FormSaveFn) {
+	register(&h.beforeUpdateHooks, resource, fn)
+}
+
+// FormAfterSave registers October `formAfterSave`.
+func (h *Hooks) FormAfterSave(resource string, fn FormAfterSaveFn) {
+	register(&h.afterSaveHooks, resource, fn)
+}
+
+// FormAfterCreate registers October `formAfterCreate`.
+func (h *Hooks) FormAfterCreate(resource string, fn FormAfterSaveFn) {
+	register(&h.afterCreateHooks, resource, fn)
+}
+
+// FormAfterUpdate registers October `formAfterUpdate`.
+func (h *Hooks) FormAfterUpdate(resource string, fn FormAfterSaveFn) {
+	register(&h.afterUpdateHooks, resource, fn)
+}
+
+// FormAfterDelete registers October `formAfterDelete`.
+func (h *Hooks) FormAfterDelete(resource string, fn FormAfterDeleteFn) {
+	register(&h.afterDeleteHooks, resource, fn)
+}
+
+// FormAfterSaveRelations registers October `backend.form.afterSaveRelations` / `formAfterSaveRelations`.
+func (h *Hooks) FormAfterSaveRelations(resource string, fn FormAfterSaveFn) {
+	register(&h.afterSaveRelationsHooks, resource, fn)
+}
+
+// FormExtendFields registers October `formExtendFields`.
+func (h *Hooks) FormExtendFields(resource string, fn ExtendFormFn) { h.ExtendForm(resource, fn) }
+
+// FormExtendFieldsBefore registers October `formExtendFieldsBefore`.
+func (h *Hooks) FormExtendFieldsBefore(resource string, fn ExtendFormFn) { h.ExtendForm(resource, fn) }
+
 // AddTabFields adds fields to a tab (October `addTabFields`).
 func (h *Hooks) AddTabFields(resource, tab string, fields map[string]FieldSchema) {
 	h.ExtendForm(resource, func(form *FormSchema) {
-		if form.Tabs == nil { form.Tabs = map[string]map[string]FieldSchema{} }
-		if form.Tabs[tab] == nil { form.Tabs[tab] = map[string]FieldSchema{} }
-		for k, v := range fields { form.Tabs[tab][k] = v }
+		if form.Tabs == nil {
+			form.Tabs = map[string]map[string]FieldSchema{}
+		}
+		if form.Tabs[tab] == nil {
+			form.Tabs[tab] = map[string]FieldSchema{}
+		}
+		for k, v := range fields {
+			form.Tabs[tab][k] = v
+		}
 	})
 }
 
 // AddSecondaryTabFields adds fields to a secondary tab.
 func (h *Hooks) AddSecondaryTabFields(resource, tab string, fields map[string]FieldSchema) {
 	h.ExtendForm(resource, func(form *FormSchema) {
-		if form.SecondaryTabs == nil { form.SecondaryTabs = map[string]map[string]FieldSchema{} }
-		if form.SecondaryTabs[tab] == nil { form.SecondaryTabs[tab] = map[string]FieldSchema{} }
-		for k, v := range fields { form.SecondaryTabs[tab][k] = v }
+		if form.SecondaryTabs == nil {
+			form.SecondaryTabs = map[string]map[string]FieldSchema{}
+		}
+		if form.SecondaryTabs[tab] == nil {
+			form.SecondaryTabs[tab] = map[string]FieldSchema{}
+		}
+		for k, v := range fields {
+			form.SecondaryTabs[tab][k] = v
+		}
 	})
 }
 
@@ -121,7 +199,11 @@ func (h *Hooks) AddSecondaryTabFields(resource, tab string, fields map[string]Fi
 func (h *Hooks) RemoveField(resource, name string) {
 	h.ExtendForm(resource, func(form *FormSchema) {
 		delete(form.Fields, name)
-		for _, tab := range form.Tabs { delete(tab, name) }
-		for _, tab := range form.SecondaryTabs { delete(tab, name) }
+		for _, tab := range form.Tabs {
+			delete(tab, name)
+		}
+		for _, tab := range form.SecondaryTabs {
+			delete(tab, name)
+		}
 	})
 }

@@ -26,7 +26,7 @@ func testResource() *Resource {
 			},
 		},
 		Form: &FormSchema{Fields: map[string]FieldSchema{
-			"serial": {Type: "text"},
+			"serial":   {Type: "text"},
 			"location": {Type: "text"},
 		}},
 	}
@@ -117,11 +117,11 @@ func TestBuildSelectParameterizedSafe(t *testing.T) {
 func TestBuildInsertUpdateWhitelist(t *testing.T) {
 	res := testResource()
 	data := map[string]any{
-		"serial":     "SN-1",
-		"location":   "x",
-		"evil":       "drop",       // not in schema -> dropped
-		"id":         999,          // id not inserted
-		"is_active":  true,         // not a form field -> dropped
+		"serial":    "SN-1",
+		"location":  "x",
+		"evil":      "drop", // not in schema -> dropped
+		"id":        999,    // id not inserted
+		"is_active": true,   // not a form field -> dropped
 	}
 	sql, args := BuildInsert(res, data, DialectPostgres)
 	if strings.Contains(sql, "evil") || strings.Contains(sql, "is_active") {

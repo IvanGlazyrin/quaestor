@@ -6,14 +6,14 @@ package laravelgo
 
 // Resource mirrors @quaestor/spec ResourceSchema.
 type Resource struct {
-	Resource    string            `yaml:"resource" json:"resource"`
-	Table       string            `yaml:"table" json:"table"`
-	Label       string            `yaml:"label" json:"label"`
-	Icon        string            `yaml:"icon,omitempty" json:"icon,omitempty"`
-	Permissions Permissions       `yaml:"permissions,omitempty" json:"permissions,omitempty"`
-	List        *ListSchema       `yaml:"list,omitempty" json:"list,omitempty"`
-	Form        *FormSchema       `yaml:"form,omitempty" json:"form,omitempty"`
-	Navigation  *Navigation       `yaml:"navigation,omitempty" json:"navigation,omitempty"`
+	Resource    string      `yaml:"resource" json:"resource"`
+	Table       string      `yaml:"table" json:"table"`
+	Label       string      `yaml:"label" json:"label"`
+	Icon        string      `yaml:"icon,omitempty" json:"icon,omitempty"`
+	Permissions Permissions `yaml:"permissions,omitempty" json:"permissions,omitempty"`
+	List        *ListSchema `yaml:"list,omitempty" json:"list,omitempty"`
+	Form        *FormSchema `yaml:"form,omitempty" json:"form,omitempty"`
+	Navigation  *Navigation `yaml:"navigation,omitempty" json:"navigation,omitempty"`
 
 	Name            string          `yaml:"name,omitempty" json:"name,omitempty"`
 	ModelClass      string          `yaml:"modelClass,omitempty" json:"modelClass,omitempty"`
@@ -42,12 +42,12 @@ type Navigation struct {
 }
 
 type ListSchema struct {
-	DefaultSort *Sort     `yaml:"defaultSort,omitempty" json:"defaultSort,omitempty"`
-	PerPage     int       `yaml:"perPage,omitempty" json:"perPage,omitempty"`
-	Searchable  []string  `yaml:"searchable,omitempty" json:"searchable,omitempty"`
-	Columns     []Column  `yaml:"columns,omitempty" json:"columns,omitempty"`
-	Filters     []Filter  `yaml:"filters,omitempty" json:"filters,omitempty"`
-	BulkActions []string  `yaml:"bulkActions,omitempty" json:"bulkActions,omitempty"`
+	DefaultSort *Sort    `yaml:"defaultSort,omitempty" json:"defaultSort,omitempty"`
+	PerPage     int      `yaml:"perPage,omitempty" json:"perPage,omitempty"`
+	Searchable  []string `yaml:"searchable,omitempty" json:"searchable,omitempty"`
+	Columns     []Column `yaml:"columns,omitempty" json:"columns,omitempty"`
+	Filters     []Filter `yaml:"filters,omitempty" json:"filters,omitempty"`
+	BulkActions []string `yaml:"bulkActions,omitempty" json:"bulkActions,omitempty"`
 }
 
 type Sort struct {
@@ -56,13 +56,13 @@ type Sort struct {
 }
 
 type Column struct {
-	Name     string `yaml:"name" json:"name"`
-	Label    string `yaml:"label,omitempty" json:"label,omitempty"`
-	Type     string `yaml:"type,omitempty" json:"type,omitempty"`
-	Sortable bool   `yaml:"sortable,omitempty" json:"sortable,omitempty"`
-	Searchable bool `yaml:"searchable,omitempty" json:"searchable,omitempty"`
-	Renderer string `yaml:"renderer,omitempty" json:"renderer,omitempty"`
-	Relation string `yaml:"relation,omitempty" json:"relation,omitempty"`
+	Name       string `yaml:"name" json:"name"`
+	Label      string `yaml:"label,omitempty" json:"label,omitempty"`
+	Type       string `yaml:"type,omitempty" json:"type,omitempty"`
+	Sortable   bool   `yaml:"sortable,omitempty" json:"sortable,omitempty"`
+	Searchable bool   `yaml:"searchable,omitempty" json:"searchable,omitempty"`
+	Renderer   string `yaml:"renderer,omitempty" json:"renderer,omitempty"`
+	Relation   string `yaml:"relation,omitempty" json:"relation,omitempty"`
 }
 
 type Filter struct {
@@ -110,28 +110,53 @@ func (o *Option) UnmarshalYAML(unmarshal func(any) error) error {
 }
 
 type FormSchema struct {
-	Fields        map[string]FieldSchema `yaml:"fields,omitempty" json:"fields,omitempty"`
+	Fields        map[string]FieldSchema            `yaml:"fields,omitempty" json:"fields,omitempty"`
 	Tabs          map[string]map[string]FieldSchema `yaml:"tabs,omitempty" json:"tabs,omitempty"`
 	SecondaryTabs map[string]map[string]FieldSchema `yaml:"secondaryTabs,omitempty" json:"secondaryTabs,omitempty"`
 }
 
 type FieldSchema struct {
-	Label     string `yaml:"label,omitempty" json:"label,omitempty"`
-	Type      string `yaml:"type" json:"type"`
-	Span      string `yaml:"span,omitempty" json:"span,omitempty"` // left|right|full
-	Rules     string `yaml:"rules,omitempty" json:"rules,omitempty"`
-	Default   any    `yaml:"default,omitempty" json:"default,omitempty"`
-	Readonly  bool   `yaml:"readonly,omitempty" json:"readonly,omitempty"`
-	Disabled  bool   `yaml:"disabled,omitempty" json:"disabled,omitempty"`
-	Hidden    bool   `yaml:"hidden,omitempty" json:"hidden,omitempty"`
+	Label       string `yaml:"label,omitempty" json:"label,omitempty"`
+	Type        string `yaml:"type" json:"type"`
+	Span        string `yaml:"span,omitempty" json:"span,omitempty"` // left|right|full
+	Rules       string `yaml:"rules,omitempty" json:"rules,omitempty"`
+	Default     any    `yaml:"default,omitempty" json:"default,omitempty"`
+	Readonly    bool   `yaml:"readonly,omitempty" json:"readonly,omitempty"`
+	Disabled    bool   `yaml:"disabled,omitempty" json:"disabled,omitempty"`
+	Hidden      bool   `yaml:"hidden,omitempty" json:"hidden,omitempty"`
 	Placeholder string `yaml:"placeholder,omitempty" json:"placeholder,omitempty"`
-	Hint      string `yaml:"hint,omitempty" json:"hint,omitempty"`
+	Hint        string `yaml:"hint,omitempty" json:"hint,omitempty"`
 
-	DependsOn any          `yaml:"dependsOn,omitempty" json:"dependsOn,omitempty"`
-	Trigger   *Trigger     `yaml:"trigger,omitempty" json:"trigger,omitempty"`
+	DependsOn any      `yaml:"dependsOn,omitempty" json:"dependsOn,omitempty"`
+	Trigger   *Trigger `yaml:"trigger,omitempty" json:"trigger,omitempty"`
 
-	Options      []Option `yaml:"options,omitempty" json:"options,omitempty"`
-	OptionsSource string  `yaml:"optionsSource,omitempty" json:"optionsSource,omitempty"`
+	// October CMS aliases + `@update/@create/@tab/@vendor/@...` field suffixes.
+	ReadOnly       bool           `yaml:"readOnly,omitempty" json:"readOnly,omitempty"`
+	Required       bool           `yaml:"required,omitempty" json:"required,omitempty"`
+	HiddenOnCreate bool           `yaml:"hiddenOnCreate,omitempty" json:"hiddenOnCreate,omitempty"`
+	HiddenOnUpdate bool           `yaml:"hiddenOnUpdate,omitempty" json:"hiddenOnUpdate,omitempty"`
+	CreateOnly     bool           `yaml:"createOnly,omitempty" json:"createOnly,omitempty"`
+	UpdateOnly     bool           `yaml:"updateOnly,omitempty" json:"updateOnly,omitempty"`
+	Tab            string         `yaml:"tab,omitempty" json:"tab,omitempty"`
+	TabSuffix      bool           `yaml:"tabSuffix,omitempty" json:"tabSuffix,omitempty"`
+	Vendor         bool           `yaml:"vendor,omitempty" json:"vendor,omitempty"`
+	CustomSuffix   string         `yaml:"customSuffix,omitempty" json:"customSuffix,omitempty"`
+	CommentAbove   string         `yaml:"commentAbove,omitempty" json:"commentAbove,omitempty"`
+	CssClass       string         `yaml:"cssClass,omitempty" json:"cssClass,omitempty"`
+	Path           string         `yaml:"path,omitempty" json:"path,omitempty"`
+	Prompt         string         `yaml:"prompt,omitempty" json:"prompt,omitempty"`
+	NameFrom       string         `yaml:"nameFrom,omitempty" json:"nameFrom,omitempty"`
+	EmptyOption    string         `yaml:"emptyOption,omitempty" json:"emptyOption,omitempty"`
+	OrderBy        string         `yaml:"orderBy,omitempty" json:"orderBy,omitempty"`
+	Scope          string         `yaml:"scope,omitempty" json:"scope,omitempty"`
+	Format         string         `yaml:"format,omitempty" json:"format,omitempty"`
+	Size           any            `yaml:"size,omitempty" json:"size,omitempty"`
+	Language       string         `yaml:"language,omitempty" json:"language,omitempty"`
+	ModelClass     string         `yaml:"modelClass,omitempty" json:"modelClass,omitempty"`
+	Attributes     map[string]any `yaml:"attributes,omitempty" json:"attributes,omitempty"`
+
+	Options       []Option `yaml:"options,omitempty" json:"options,omitempty"`
+	OptionsSource string   `yaml:"optionsSource,omitempty" json:"optionsSource,omitempty"`
 
 	Relation   string `yaml:"relation,omitempty" json:"relation,omitempty"`
 	Model      string `yaml:"model,omitempty" json:"model,omitempty"`
@@ -141,20 +166,20 @@ type FieldSchema struct {
 
 	// repeater nested form
 	Form     map[string]FieldSchema `yaml:"form,omitempty" json:"form,omitempty"`
-	MinItems int `yaml:"minItems,omitempty" json:"minItems,omitempty"`
-	MaxItems int `yaml:"maxItems,omitempty" json:"maxItems,omitempty"`
+	MinItems int                    `yaml:"minItems,omitempty" json:"minItems,omitempty"`
+	MaxItems int                    `yaml:"maxItems,omitempty" json:"maxItems,omitempty"`
 
 	Min  *float64 `yaml:"min,omitempty" json:"min,omitempty"`
 	Max  *float64 `yaml:"max,omitempty" json:"max,omitempty"`
 	Step *float64 `yaml:"step,omitempty" json:"step,omitempty"`
 
-	Mode     string `yaml:"mode,omitempty" json:"mode,omitempty"`
-	Accept   string `yaml:"accept,omitempty" json:"accept,omitempty"`
-	MaxSize  int    `yaml:"maxSize,omitempty" json:"maxSize,omitempty"`
-	Disk     string `yaml:"disk,omitempty" json:"disk,omitempty"`
+	Mode      string `yaml:"mode,omitempty" json:"mode,omitempty"`
+	Accept    string `yaml:"accept,omitempty" json:"accept,omitempty"`
+	MaxSize   int    `yaml:"maxSize,omitempty" json:"maxSize,omitempty"`
+	Disk      string `yaml:"disk,omitempty" json:"disk,omitempty"`
 	UploadURL string `yaml:"uploadUrl,omitempty" json:"uploadUrl,omitempty"`
 
-	Widget string `yaml:"widget,omitempty" json:"widget,omitempty"`
+	Widget string         `yaml:"widget,omitempty" json:"widget,omitempty"`
 	Props  map[string]any `yaml:"props,omitempty" json:"props,omitempty"`
 
 	RelationManager *RelationManager `yaml:"relationManager,omitempty" json:"relationManager,omitempty"`
@@ -167,11 +192,13 @@ type Trigger struct {
 }
 
 type RelationManager struct {
-	Kind        string   `yaml:"kind" json:"kind"`
-	Resource    string   `yaml:"resource,omitempty" json:"resource,omitempty"`
-	Model       string   `yaml:"model,omitempty" json:"model,omitempty"`
-	AllowCreate bool     `yaml:"allowCreate,omitempty" json:"allowCreate,omitempty"`
-	AllowDetach bool     `yaml:"allowDetach,omitempty" json:"allowDetach,omitempty"`
+	Kind     string `yaml:"kind" json:"kind"`
+	Resource string `yaml:"resource,omitempty" json:"resource,omitempty"`
+	Model    string `yaml:"model,omitempty" json:"model,omitempty"`
+	// Pointers so an explicit `false` survives JSON (`omitempty` on bool drops it,
+	// and the UI treats a missing flag as allowed).
+	AllowCreate *bool `yaml:"allowCreate,omitempty" json:"allowCreate,omitempty"`
+	AllowDetach *bool `yaml:"allowDetach,omitempty" json:"allowDetach,omitempty"`
 }
 
 // NavigationItem / NavigationGroup for the built nav tree (matches contract).
@@ -199,7 +226,6 @@ func sprint(v any) string {
 	}
 }
 
-
 // FormPage per-page overrides (October create/update/preview).
 type FormPage struct {
 	Title          string          `yaml:"title,omitempty" json:"title,omitempty"`
@@ -213,6 +239,7 @@ type FormPage struct {
 // CustomMessages (October `customMessages`).
 type CustomMessages struct {
 	NotFound    string `yaml:"notFound,omitempty" json:"notFound,omitempty"`
+	FlashSave   string `yaml:"flashSave,omitempty" json:"flashSave,omitempty"`
 	FlashCreate string `yaml:"flashCreate,omitempty" json:"flashCreate,omitempty"`
 	FlashUpdate string `yaml:"flashUpdate,omitempty" json:"flashUpdate,omitempty"`
 	FlashDelete string `yaml:"flashDelete,omitempty" json:"flashDelete,omitempty"`

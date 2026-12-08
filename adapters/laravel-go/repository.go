@@ -31,6 +31,7 @@ type Repository interface {
 // SQLRepository is a database/sql-backed Repository with whitelisted SQL.
 type SQLRepository struct {
 	DB      *sql.DB
+	Tx      *sql.Tx
 	Dialect Dialect
 }
 
@@ -45,15 +46,49 @@ func (r *SQLRepository) dialect() Dialect {
 	return r.Dialect
 }
 
+type sqlQueryer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func (r *SQLRepository) db() sqlQueryer {
+	if r.Tx != nil {
+		return r.Tx
+	}
+	return r.DB
+}
+
+// InTransaction implements TransactionalRepository.
+func (r *SQLRepository) InTransaction(ctx context.Context, fn func(Repository) error) error {
+	if r.Tx != nil {
+		return fn(r)
+	}
+	if r.DB == nil {
+		// No connection: fail instead of running fn against a nil *sql.DB (panic on Create/Update).
+		return fmt.Errorf("sql repository: no database connection")
+	}
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	txRepo := &SQLRepository{DB: r.DB, Tx: tx, Dialect: r.Dialect}
+	if err := fn(txRepo); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
 func (r *SQLRepository) List(ctx context.Context, res *Resource, q ListQuery) ([]map[string]any, int, error) {
 	sqlStr, countSQL, args, countArgs := BuildSelect(res, q, r.dialect())
 
 	var total int
-	if err := r.DB.QueryRowContext(ctx, countSQL, countArgs...).Scan(&total); err != nil {
+	if err := r.db().QueryRowContext(ctx, countSQL, countArgs...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
-	rows, err := r.DB.QueryContext(ctx, sqlStr, args...)
+	rows, err := r.db().QueryContext(ctx, sqlStr, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -73,7 +108,7 @@ func (r *SQLRepository) List(ctx context.Context, res *Resource, q ListQuery) ([
 func (r *SQLRepository) Find(ctx context.Context, res *Resource, id string) (map[string]any, error) {
 	table := quoteIdent(r.dialect(), res.Table)
 	sqlStr := fmt.Sprintf("SELECT * FROM %s WHERE id = %s LIMIT 1", table, placeholder(r.dialect(), 1))
-	rows, err := r.DB.QueryContext(ctx, sqlStr, id)
+	rows, err := r.db().QueryContext(ctx, sqlStr, id)
 	if err != nil {
 		return nil, err
 	}
@@ -90,12 +125,15 @@ func (r *SQLRepository) Find(ctx context.Context, res *Resource, id string) (map
 
 func (r *SQLRepository) Create(ctx context.Context, res *Resource, data map[string]any) (any, error) {
 	sqlStr, args := BuildInsert(res, data, r.dialect())
+	if sqlStr == "" {
+		return nil, fmt.Errorf("create: no whitelisted columns in data")
+	}
 	if r.dialect() == DialectPostgres {
 		var id any
-		err := r.DB.QueryRowContext(ctx, sqlStr+" RETURNING id", args...).Scan(&id)
+		err := r.db().QueryRowContext(ctx, sqlStr+" RETURNING id", args...).Scan(&id)
 		return id, err
 	}
-	res2, err := r.DB.ExecContext(ctx, sqlStr, args...)
+	res2, err := r.db().ExecContext(ctx, sqlStr, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -105,13 +143,16 @@ func (r *SQLRepository) Create(ctx context.Context, res *Resource, data map[stri
 
 func (r *SQLRepository) Update(ctx context.Context, res *Resource, id string, data map[string]any) error {
 	sqlStr, args := BuildUpdate(res, id, data, r.dialect())
-	_, err := r.DB.ExecContext(ctx, sqlStr, args...)
+	if sqlStr == "" {
+		return nil // nothing whitelisted: no-op instead of invalid SQL
+	}
+	_, err := r.db().ExecContext(ctx, sqlStr, args...)
 	return err
 }
 
 func (r *SQLRepository) Delete(ctx context.Context, res *Resource, id string) error {
 	sqlStr, args := BuildDelete(res, id, r.dialect())
-	_, err := r.DB.ExecContext(ctx, sqlStr, args...)
+	_, err := r.db().ExecContext(ctx, sqlStr, args...)
 	return err
 }
 
@@ -147,7 +188,7 @@ func (r *SQLRepository) RelationOptions(ctx context.Context, model, labelField, 
 		args = append(args, "%"+search+"%")
 	}
 	sqlStr := fmt.Sprintf("SELECT %s, %s FROM %s%s ORDER BY %s LIMIT %d", vf, lf, table, where, lf, limit)
-	rows, err := r.DB.QueryContext(ctx, sqlStr, args...)
+	rows, err := r.db().QueryContext(ctx, sqlStr, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +235,7 @@ func (r *SQLRepository) preloadRelations(ctx context.Context, res *Resource, rec
 		for _, tableName := range []string{rel, rel + "s"} {
 			table := quoteIdent(r.dialect(), tableName)
 			sqlStr, args := inQuery(table, idList, r.dialect())
-			r2, err := r.DB.QueryContext(ctx, sqlStr, args...)
+			r2, err := r.db().QueryContext(ctx, sqlStr, args...)
 			if err == nil {
 				rows = r2
 				break

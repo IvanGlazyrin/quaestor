@@ -19,7 +19,7 @@
 /* ------------------------------------------------------------------ */
 
 /** Horizontal placement of a form field inside the 12-column grid. */
-export type FieldSpan = "left" | "right" | "full" | "adaptive";
+export type FieldSpan = "left" | "right" | "full" | "adaptive" | "auto";
 
 /** Sort direction. */
 export type SortDir = "asc" | "desc";
@@ -264,6 +264,20 @@ export interface FieldSchema {
   deferredBinding?: boolean;
   /** October pivot data. */
   pivot?: Record<string, unknown>;
+  /** October `@update`. */
+  hiddenOnCreate?: boolean;
+  /** October `@create`. */
+  hiddenOnUpdate?: boolean;
+  /** October `@create`. */
+  createOnly?: boolean;
+  /** October `@update`. */
+  updateOnly?: boolean;
+  /** October `@tab`. */
+  tabSuffix?: boolean;
+  /** October `@vendor`. */
+  vendor?: boolean;
+  /** October `@...` custom suffix. */
+  customSuffix?: string;
   /** Preserve unknown October keys for adapters/custom widgets. */
   [key: string]: unknown;
 
@@ -611,6 +625,8 @@ export interface ListProps extends SharedProps {
   resource: ResourceSchema;
   records: Paginated<ResourceRecord>;
   query: ListQuery;
+  /** Preloaded options for relation filters, keyed by field name. */
+  relationOptions?: Record<string, SelectOption[]>;
   /** Optional breadcrumb trail. */
   breadcrumbs?: Breadcrumb[];
   /** URL base, e.g. `/admin/todos`. */
@@ -619,6 +635,11 @@ export interface ListProps extends SharedProps {
   canManage?: boolean;
   /** Whether the current user may view. */
   canView?: boolean;
+}
+
+export interface RelationManagerData {
+  attached?: ResourceRecord[];
+  available?: SelectOption[];
 }
 
 /** Props for the ResourceForm page (`GET .../create`, `GET .../{id}/edit`). */
@@ -631,6 +652,8 @@ export interface FormProps extends SharedProps {
   errors?: Record<string, string | string[]>;
   /** Preloaded options for relation fields, keyed by field name. */
   relationOptions?: Record<string, SelectOption[]>;
+  /** Preloaded data for RelationManager widgets, keyed by field/relation name. */
+  relationManagers?: Record<string, RelationManagerData>;
   /** Submit URL. */
   submitUrl: string;
   /** HTTP method for submission. */
@@ -725,6 +748,8 @@ export interface PermissionKey {
 export interface BuilderProps extends SharedProps {
   /** Which sub-tab to show. */
   tab?: "database" | "resource" | "navigation";
+  /** Admin base URL (Adapter.BaseURL); builder API lives at `${baseUrl}/builder`. */
+  baseUrl?: string;
   /** Introspected tables (Database tab). */
   tables?: TableInfo[];
   /** Currently selected table. */

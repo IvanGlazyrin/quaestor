@@ -3,6 +3,7 @@ package laravelgo
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 )
 
 // RegisterBuilderRoutes adds Phase-3 Builder API routes. Dev-only; caller
@@ -21,6 +22,7 @@ func (a *Adapter) RegisterBuilderRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+base+"/apply", a.builderApply)
 	mux.HandleFunc("POST "+base+"/resource", a.builderSaveResource)
 	mux.HandleFunc("POST "+base+"/permissions", a.builderPermissions)
+	mux.HandleFunc("POST "+base+"/model", a.builderModel)
 }
 
 func (a *Adapter) builderTables(w http.ResponseWriter, r *http.Request) {
@@ -67,6 +69,33 @@ func (a *Adapter) builderDiff(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"changes": changes})
 }
 
+func (a *Adapter) resolveDialect(d Dialect) Dialect {
+	if d != "" {
+		return d
+	}
+	if a.Dialect != "" {
+		return a.Dialect
+	}
+	return DialectPostgres
+}
+
+func (a *Adapter) applySQL(w http.ResponseWriter, r *http.Request, sql string) bool {
+	if !a.devMode() {
+		http.NotFound(w, r)
+		return false
+	}
+	sqlRepo, ok := a.Repo.(*SQLRepository)
+	if !ok || sqlRepo.DB == nil {
+		http.Error(w, "no SQL repository to apply migration", http.StatusServiceUnavailable)
+		return false
+	}
+	if err := ApplyMigration(r.Context(), sqlRepo.DB, sql); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return false
+	}
+	return true
+}
+
 func (a *Adapter) builderMigration(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Changes []SchemaChange `json:"changes"`
@@ -75,14 +104,7 @@ func (a *Adapter) builderMigration(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	dialect := body.Dialect
-	if dialect == "" {
-		dialect = a.Dialect
-	}
-	if dialect == "" {
-		dialect = DialectPostgres
-	}
-	sql := GenerateMigration(dialect, body.Changes)
+	sql := GenerateMigration(a.resolveDialect(body.Dialect), body.Changes)
 	writeJSON(w, http.StatusOK, map[string]any{"sql": sql})
 }
 
@@ -95,39 +117,40 @@ func (a *Adapter) builderCreateTable(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	dialect := body.Dialect
-	if dialect == "" {
-		dialect = a.Dialect
+	sql := CreateTableSQL(a.resolveDialect(body.Dialect), body.Table)
+	if sql == "" {
+		http.Error(w, "invalid table name", http.StatusBadRequest)
+		return
 	}
-	if dialect == "" {
-		dialect = DialectPostgres
+	applied := false
+	if body.Apply {
+		if !a.applySQL(w, r, sql) {
+			return
+		}
+		applied = true
 	}
-	sql := CreateTableSQL(dialect, body.Table)
-	writeJSON(w, http.StatusOK, map[string]any{"sql": sql})
+	writeJSON(w, http.StatusOK, map[string]any{"sql": sql, "applied": applied})
 }
 
 func (a *Adapter) builderApply(w http.ResponseWriter, r *http.Request) {
-	if !a.devMode() {
-		http.NotFound(w, r)
-		return
-	}
+	// Guardrail: never accept raw SQL from HTTP. The client sends the schema
+	// diff; SQL is generated server-side from whitelisted identifiers.
 	var body struct {
-		SQL string `json:"sql"`
+		Changes []SchemaChange `json:"changes"`
+		Dialect Dialect        `json:"dialect"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	// Applying migrations is destructive + dev-only. Require a SQL repo DB.
-	sqlRepo, ok := a.Repo.(*SQLRepository)
-	if !ok || sqlRepo.DB == nil {
-		http.Error(w, "no SQL repository to apply migration", http.StatusServiceUnavailable)
+	sqlStr := GenerateMigration(a.resolveDialect(body.Dialect), body.Changes)
+	if strings.TrimSpace(sqlStr) == "" {
+		http.Error(w, "no changes to apply", http.StatusBadRequest)
 		return
 	}
-	if err := ApplyMigration(r.Context(), sqlRepo.DB, body.SQL); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	if !a.applySQL(w, r, sqlStr) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"applied": true})
+	writeJSON(w, http.StatusOK, map[string]any{"applied": true, "sql": sqlStr})
 }
 
 func (a *Adapter) builderSaveResource(w http.ResponseWriter, r *http.Request) {
@@ -166,6 +189,21 @@ func (a *Adapter) builderPermissions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"permissions": PermissionKeys(&res)})
+}
+
+func (a *Adapter) builderModel(w http.ResponseWriter, r *http.Request) {
+	var res Resource
+	if !decodeJSON(w, r, &res) {
+		return
+	}
+	if err := ValidateResource(&res); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"model":    GenerateModel(&res),
+		"filename": safeResourceFileName(res.Resource) + ".go",
+	})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

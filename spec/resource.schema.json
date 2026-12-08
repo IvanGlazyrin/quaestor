@@ -492,6 +492,30 @@
         "required": {
           "type": "boolean"
         },
+        "tab": {
+          "type": "string"
+        },
+        "tabSuffix": {
+          "type": "boolean"
+        },
+        "hiddenOnCreate": {
+          "type": "boolean"
+        },
+        "hiddenOnUpdate": {
+          "type": "boolean"
+        },
+        "createOnly": {
+          "type": "boolean"
+        },
+        "updateOnly": {
+          "type": "boolean"
+        },
+        "vendor": {
+          "type": "boolean"
+        },
+        "customSuffix": {
+          "type": "string"
+        },
         "commentAbove": {
           "type": "string"
         },

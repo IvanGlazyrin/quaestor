@@ -42,8 +42,8 @@ func intResource() *Resource {
 			},
 		},
 		Form: &FormSchema{Fields: map[string]FieldSchema{
-			"serial": {Type: "text", Rules: "required|max:64"},
-			"location": {Type: "text"},
+			"serial":    {Type: "text", Rules: "required|max:64"},
+			"location":  {Type: "text"},
 			"is_active": {Type: "switch"},
 		}},
 	}
@@ -117,7 +117,10 @@ func TestIntegrationFiltersSearchSortPagination(t *testing.T) {
 	ctx := context.Background()
 	res := intResource()
 
-	for _, s := range []struct{ serial, location string; active int }{
+	for _, s := range []struct {
+		serial, location string
+		active           int
+	}{
 		{"A-1", "north", 1}, {"A-2", "south", 0}, {"B-1", "north", 1},
 	} {
 		_, _ = db.Exec(`INSERT INTO todos (serial, location, is_active) VALUES (?, ?, ?)`, s.serial, s.location, s.active)

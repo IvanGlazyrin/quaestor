@@ -51,18 +51,18 @@ describe("resource.schema.json", () => {
 
   it("accepts October CMS v1.1.12 aliases", () => {
     const doc = {
-      resource: "activators",
+      resource: "todos",
       table: "todos",
-      label: "Activators",
+      label: "Todos",
       modelClass: "Todos\\Models\\Todo",
       requiredPermissions: ["todos.todos.*"],
       customMessages: { flashSave: "Saved", flashDelete: "Deleted", notFound: "Missing" },
-      create: { title: "Create", redirect: "todos/feedactivator/update/:id", redirectClose: "todos/feedactivator", flashSave: "Saved" },
+      create: { title: "Create", redirect: "todos/todo/update/:id", redirectClose: "todos/todo", flashSave: "Saved" },
       list: {
         recordsPerPage: 20,
         perPageOptions: [10, 20, 50],
         noRecordsMessage: "No records",
-        recordUrl: "todos/feedactivator/update/:id",
+        recordUrl: "todos/todo/update/:id",
         showCheckboxes: true,
         showSorting: true,
         showSetup: true,
@@ -73,10 +73,10 @@ describe("resource.schema.json", () => {
       },
       form: {
         fields: {
-          "name@update": { type: "dropdown", span: "auto", readOnly: false, required: true, options: { feed: "Feed", relax: "Relax" } },
+          "name@update": { type: "dropdown", span: "auto", readOnly: false, required: true, options: { open: "Open", done: "Done" } },
           when: { type: "datepicker", mode: "time", format: "H:i" },
           section: { type: "section", label: "Details" },
-          body: { type: "partial", path: "$/todos/models/activator/_body.htm" },
+          body: { type: "partial", path: "$/todos/models/todo/_body.htm" },
           numbers: { type: "repeater", form: { fields: { value: { type: "number" } } }, prompt: "Add" },
         },
       },

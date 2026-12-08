@@ -10,13 +10,14 @@ export interface ResourceFormProps extends FormProps {
 }
 
 export default function ResourceForm(props: ResourceFormProps) {
-  const { resource, navigation, permissions, currentUrl, breadcrumbs, baseUrl, mode } = props;
+  const { resource, navigation, permissions, currentUrl, breadcrumbs, baseUrl, mode, flash } = props;
   return (
     <AppLayout
       title="Quaestor"
       navigation={navigation}
       permissions={permissions}
       currentUrl={currentUrl}
+      flash={flash}
       breadcrumbs={
         breadcrumbs ?? [
           { label: resource.label, url: baseUrl },

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { ColumnSchema, RelationKind, RelationManagerSchema, ResourceRecord, SelectOption } from "@quaestor/spec";
 import { formatCellValue, humanize } from "@/lib/format";
 
@@ -113,15 +114,29 @@ function AttachPicker({ attachable, onAttach }: { attachable: SelectOption[]; on
   const [value, setValue] = useState("");
   return (
     <div className="flex items-center gap-2">
-      <select className="rounded border bg-background px-2 py-1 text-sm" value={value} onChange={(e) => setValue(e.target.value)}>
-        <option value="">Выберите…</option>
-        {attachable.map((o) => (
-          <option key={String(o.value)} value={String(o.value)}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <Button type="button" size="sm" variant="outline" disabled={!value} onClick={() => value && onAttach?.(value)}>
+      <Select value={value} onValueChange={setValue}>
+        <SelectTrigger className="h-8 w-48">
+          <SelectValue placeholder="Выберите…" />
+        </SelectTrigger>
+        <SelectContent>
+          {attachable.map((o) => (
+            <SelectItem key={String(o.value)} value={String(o.value)}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={!value}
+        onClick={() => {
+          if (!value) return;
+          void onAttach?.(value);
+          setValue("");
+        }}
+      >
         Привязать
       </Button>
     </div>

@@ -14,9 +14,9 @@ func TestParseRules(t *testing.T) {
 
 func TestValidateForm(t *testing.T) {
 	form := &FormSchema{Fields: map[string]FieldSchema{
-		"serial": {Type: "text", Label: "Серийный номер", Rules: "required|max:64"},
-		"email":  {Type: "email", Rules: "nullable|email"},
-		"n":      {Type: "number", Rules: "integer"},
+		"serial":      {Type: "text", Label: "Серийный номер", Rules: "required|max:64"},
+		"email":       {Type: "email", Rules: "nullable|email"},
+		"n":           {Type: "number", Rules: "integer"},
 		"calibration": {Type: "repeater", MinItems: 1, MaxItems: 3, Form: map[string]FieldSchema{"key": {Type: "text"}}},
 	}}
 

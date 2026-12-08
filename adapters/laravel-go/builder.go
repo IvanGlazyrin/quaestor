@@ -17,15 +17,15 @@ import (
 
 // DbColumnInfo mirrors spec DbColumnInfo.
 type DbColumnInfo struct {
-	Name         string   `json:"name"`
-	DBType       string   `json:"dbType"`
-	Type         string   `json:"type"` // normalized widget/column type
-	Nullable     bool     `json:"nullable"`
-	Default      any      `json:"default,omitempty"`
-	Primary      bool     `json:"primary,omitempty"`
-	AutoIncrement bool    `json:"autoIncrement,omitempty"`
-	Length       *int     `json:"length,omitempty"`
-	EnumValues   []string `json:"enumValues,omitempty"`
+	Name          string   `json:"name"`
+	DBType        string   `json:"dbType"`
+	Type          string   `json:"type"` // normalized widget/column type
+	Nullable      bool     `json:"nullable"`
+	Default       any      `json:"default,omitempty"`
+	Primary       bool     `json:"primary,omitempty"`
+	AutoIncrement bool     `json:"autoIncrement,omitempty"`
+	Length        *int     `json:"length,omitempty"`
+	EnumValues    []string `json:"enumValues,omitempty"`
 }
 
 // ForeignKeyInfo mirrors spec ForeignKeyInfo.
@@ -38,19 +38,19 @@ type ForeignKeyInfo struct {
 
 // TableInfo mirrors spec TableInfo.
 type TableInfo struct {
-	Name        string          `json:"name"`
-	Columns     []DbColumnInfo  `json:"columns"`
-	PrimaryKey  []string        `json:"primaryKey,omitempty"`
+	Name        string           `json:"name"`
+	Columns     []DbColumnInfo   `json:"columns"`
+	PrimaryKey  []string         `json:"primaryKey,omitempty"`
 	ForeignKeys []ForeignKeyInfo `json:"foreignKeys,omitempty"`
 }
 
 // SchemaChange mirrors spec SchemaChange.
 type SchemaChange struct {
-	Type   string       `json:"type"` // create_table|drop_table|add_column|drop_column|rename_column|alter_column
-	Table  string       `json:"table"`
+	Type   string        `json:"type"` // create_table|drop_table|add_column|drop_column|rename_column|alter_column
+	Table  string        `json:"table"`
 	Column *DbColumnInfo `json:"column,omitempty"`
-	From   string       `json:"from,omitempty"`
-	To     string       `json:"to,omitempty"`
+	From   string        `json:"from,omitempty"`
+	To     string        `json:"to,omitempty"`
 }
 
 // Introspector reads database structure. Implemented by SQLIntrospector.
@@ -519,6 +519,10 @@ func CreateTableSQL(dialect Dialect, table TableInfo) string {
 	var cols []string
 	pkSet := map[string]bool{}
 	for _, k := range table.PrimaryKey {
+		// PK names go into raw SQL: validate like every other identifier.
+		if !IsValidIdentifier(k) {
+			return ""
+		}
 		pkSet[k] = true
 	}
 	hasPK := len(table.PrimaryKey) > 0

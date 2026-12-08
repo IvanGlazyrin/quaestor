@@ -1,7 +1,8 @@
 /** AppLayout — sidebar nav groups + breadcrumbs + notifications (Sonner) + theme toggle. */
-import { type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Link } from "@inertiajs/react";
 import { Sun, Moon, Monitor, icons, type LucideProps } from "lucide-react";
+import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -17,7 +18,7 @@ import {
 } from "@/components/ui/breadcrumb";
 import { ThemeProvider, useTheme, type Theme } from "./theme";
 import { cn } from "@/lib/utils";
-import type { Breadcrumb as Crumb, NavigationGroup } from "@quaestor/spec";
+import type { Breadcrumb as Crumb, NavigationGroup, SharedProps } from "@quaestor/spec";
 
 export interface AppLayoutProps {
   children: ReactNode;
@@ -31,6 +32,8 @@ export interface AppLayoutProps {
   currentUrl?: string;
   /** Permissions held by the user; items without permission are shown. */
   permissions?: string[];
+  /** Flash messages delivered by backend Inertia shared props. */
+  flash?: SharedProps["flash"];
   /** Sidebar footer. */
   sidebarFooter?: ReactNode;
 }
@@ -46,9 +49,21 @@ export function AppLayout(props: AppLayoutProps) {
   );
 }
 
-function AppLayoutInner({ children, navigation = [], title = "Quaestor", breadcrumbs = [], currentUrl, permissions, sidebarFooter }: AppLayoutProps) {
+function AppLayoutInner({ children, navigation = [], title = "Quaestor", breadcrumbs = [], currentUrl, permissions, flash, sidebarFooter }: AppLayoutProps) {
   const { theme, setTheme } = useTheme();
   const perms = new Set(permissions ?? []);
+  const lastFlash = useRef<string>("");
+
+  useEffect(() => {
+    if (!flash) return;
+    const key = JSON.stringify(flash);
+    if (key === "{}" || key === lastFlash.current) return;
+    lastFlash.current = key;
+    if (flash.success) toast.success(flash.success);
+    if (flash.error) toast.error(flash.error);
+    if (flash.info) toast.info(flash.info);
+    if (flash.warning) toast.warning(flash.warning);
+  }, [flash]);
 
   function canSee(permission?: string): boolean {
     if (!permission) return true;

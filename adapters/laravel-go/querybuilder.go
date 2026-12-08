@@ -261,7 +261,10 @@ func boolFromStr(s string) bool {
 // derived from schema form fields (never raw HTTP keys).
 func SafeColumns(res *Resource) map[string]bool {
 	out := map[string]bool{}
-	for name := range FlattenFields(res.Form) {
+	for name, field := range FlattenFields(res.Form) {
+		if !isDataField(field) {
+			continue
+		}
 		if IsValidIdentifier(name) && !strings.Contains(name, ".") {
 			out[name] = true
 		}
@@ -280,6 +283,9 @@ func BuildInsert(res *Resource, data map[string]any, dialect Dialect) (sql strin
 		}
 	}
 	sort.Strings(cols)
+	if len(cols) == 0 {
+		return "", nil // no whitelisted data: caller must not run an empty INSERT
+	}
 	// re-sort args to match cols
 	args = args[:0]
 	var placeholders []string
@@ -302,6 +308,9 @@ func BuildUpdate(res *Resource, id any, data map[string]any, dialect Dialect) (s
 		}
 	}
 	sort.Strings(cols)
+	if len(cols) == 0 {
+		return "", nil // nothing to update: caller treats as no-op
+	}
 	var sets []string
 	for i, c := range cols {
 		sets = append(sets, fmt.Sprintf("%s = %s", quoteIdent(dialect, c), placeholder(dialect, i+1)))

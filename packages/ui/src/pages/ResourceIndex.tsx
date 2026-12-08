@@ -7,17 +7,17 @@ export interface ResourceIndexProps extends ListProps {
   navigation?: NavigationGroup[];
   permissions?: string[];
   currentUrl?: string;
-  relationOptions?: Record<string, { value: string | number; label: string }[]>;
 }
 
 export default function ResourceIndex(props: ResourceIndexProps) {
-  const { resource, navigation, permissions, currentUrl, breadcrumbs, baseUrl, relationOptions } = props;
+  const { resource, navigation, permissions, currentUrl, breadcrumbs, baseUrl, relationOptions, flash } = props;
   return (
     <AppLayout
       title="Quaestor"
       navigation={navigation}
       permissions={permissions}
       currentUrl={currentUrl}
+      flash={flash}
       breadcrumbs={breadcrumbs ?? [{ label: resource.label, url: baseUrl }]}
     >
       <div className="mb-4">

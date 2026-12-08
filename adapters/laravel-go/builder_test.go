@@ -16,7 +16,7 @@ func TestNormalizeDBType(t *testing.T) {
 		"jsonb": "repeater", "json": "repeater",
 		"varchar": "text", "text": "text", "character varying": "text", "uuid": "text",
 		"USER-DEFINED": "select", // enum-ish
-		"numeric": "text",
+		"numeric":      "text",
 	}
 	for in, want := range cases {
 		// "USER-DEFINED" doesn't contain "enum"; only enum maps to select
@@ -41,7 +41,7 @@ func TestDiffSchema(t *testing.T) {
 	desired := TableInfo{Name: "todos", Columns: []DbColumnInfo{
 		{Name: "id", DBType: "integer", Nullable: false},
 		{Name: "serial", DBType: "varchar", Nullable: true}, // nullable changed
-		{Name: "location", DBType: "text", Nullable: true},   // added
+		{Name: "location", DBType: "text", Nullable: true},  // added
 	}}
 	changes := DiffSchema(current, desired)
 	var hasAdd, hasDrop, hasAlter bool

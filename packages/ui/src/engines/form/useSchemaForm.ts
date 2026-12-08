@@ -6,7 +6,7 @@
 import { useEffect, useMemo } from "react";
 import { useForm, type Control, type UseFormReturn } from "react-hook-form";
 import { useForm as useInertiaForm } from "@inertiajs/react";
-import type { FormSchema } from "@quaestor/spec";
+import type { FormProps, FormSchema } from "@quaestor/spec";
 import { buildDefaults, makeResolver } from "./form-schema";
 import { applyServerErrors, type ServerErrors } from "./apply-server-errors";
 
@@ -18,6 +18,8 @@ export interface UseSchemaFormArgs {
   serverErrors?: ServerErrors;
   method: FormMethod;
   submitUrl: string;
+  /** Form mode; drives which fields render/validate (`@create`/`@update`). */
+  mode?: FormProps["mode"];
   onSubmit?: (values: Record<string, unknown>) => void | Promise<void>;
 }
 
@@ -29,13 +31,13 @@ export interface SchemaForm {
 }
 
 export function useSchemaForm(args: UseSchemaFormArgs): SchemaForm {
-  const { form, record, serverErrors, method, submitUrl, onSubmit } = args;
+  const { form, record, serverErrors, method, submitUrl, mode = "create", onSubmit } = args;
 
   const defaults = useMemo(() => buildDefaults(form, record), [form, record]);
 
   const rhf = useForm<Record<string, unknown>>({
     defaultValues: defaults,
-    resolver: makeResolver(form),
+    resolver: makeResolver(form, mode),
     mode: "onSubmit",
   });
 
