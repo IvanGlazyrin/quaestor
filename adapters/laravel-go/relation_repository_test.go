@@ -276,6 +276,13 @@ func TestRelationRepositoryHasManyAndBelongsTo(t *testing.T) {
 	if err := repo.UpdateRelated(ctx, rc, id, map[string]any{"name": "Renamed"}); err != nil {
 		t.Fatal(err)
 	}
+	var updatedName string
+	if err := repo.DB.QueryRow(`SELECT name FROM sheds WHERE id = ?`, id).Scan(&updatedName); err != nil {
+		t.Fatal(err)
+	}
+	if updatedName != "Renamed" {
+		t.Fatalf("update related did not persist, got %q", updatedName)
+	}
 	if err := repo.DeleteRelated(ctx, rc, id); err != nil {
 		t.Fatal(err)
 	}
@@ -291,6 +298,21 @@ func TestRelationRepositoryHasManyAndBelongsTo(t *testing.T) {
 	if err != nil || len(rel) != 1 || toString(rel[0]["name"]) != "South" {
 		t.Fatalf("belongsTo related=%v err=%v", rel, err)
 	}
+	// belongsTo create: insert the related row, then point the owner FK at it.
+	if _, err := repo.CreateRelated(ctx, rc, map[string]any{"name": "Solo shed"}); err != nil {
+		t.Fatal(err)
+	}
+	var shedID int64
+	if err := repo.DB.QueryRow(`SELECT shed_id FROM owners WHERE id = ?`, "1").Scan(&shedID); err != nil {
+		t.Fatal(err)
+	}
+	if shedID != 4 {
+		t.Fatalf("belongsTo create should set owner fk to the new related id, got %d", shedID)
+	}
+	if err := repo.DeleteRelated(ctx, rc, "4"); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := repo.Attach(ctx, rc, "1", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -311,6 +333,13 @@ func TestRelationRepositoryHasManyAndBelongsTo(t *testing.T) {
 	}
 	if err := repo.DeleteRelated(ctx, rc, "2"); err != nil {
 		t.Fatal(err)
+	}
+	var shedRowCount int
+	if err := repo.DB.QueryRow(`SELECT COUNT(*) FROM sheds WHERE id = ?`, "2").Scan(&shedRowCount); err != nil {
+		t.Fatal(err)
+	}
+	if shedRowCount != 0 {
+		t.Fatalf("belongsTo delete should remove related row, got %d", shedRowCount)
 	}
 	if rel, _ = repo.Related(ctx, rc); len(rel) != 0 {
 		t.Fatalf("belongsTo after delete: %v", rel)

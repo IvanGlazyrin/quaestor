@@ -190,6 +190,9 @@ func (r *SQLRepository) Attach(ctx context.Context, rc RelationContext, relatedI
 	if err := rc.validate(); err != nil {
 		return err
 	}
+	if relatedID == "" {
+		return fmt.Errorf("attach: related id required")
+	}
 	if rc.Manager.Kind == "belongsTo" {
 		// belongsTo: the owner holds the FK, so attaching points it at the related row.
 		m := rc.Manager
@@ -201,9 +204,6 @@ func (r *SQLRepository) Attach(ctx context.Context, rc RelationContext, relatedI
 	}
 	if !isPivotKind(rc.Manager.Kind) {
 		return fmt.Errorf("attach: not a pivot relation")
-	}
-	if relatedID == "" {
-		return fmt.Errorf("attach: related id required")
 	}
 	m := rc.Manager
 	d := r.dialect()
@@ -369,12 +369,24 @@ func (r *SQLRepository) CreateRelated(ctx context.Context, rc RelationContext, d
 	if sqlStr == "" {
 		return nil, fmt.Errorf("create related: no columns")
 	}
-	res2, err := r.db().ExecContext(ctx, sqlStr, args...)
-	if err != nil {
-		return nil, err
+	var id any
+	if r.dialect() == DialectPostgres {
+		if err := r.db().QueryRowContext(ctx, sqlStr+" RETURNING id", args...).Scan(&id); err != nil {
+			return nil, err
+		}
+	} else {
+		res2, err := r.db().ExecContext(ctx, sqlStr, args...)
+		if err != nil {
+			return nil, err
+		}
+		inserted, err := res2.LastInsertId()
+		if err != nil {
+			return nil, err
+		}
+		id = inserted
 	}
-	id, _ := res2.LastInsertId()
-	if isPivotKind(m.Kind) {
+	if isPivotKind(m.Kind) || m.Kind == "belongsTo" {
+		// belongsTo: create the related row, then point the owner's FK at it.
 		if err := r.Attach(ctx, rc, toString(id), nil); err != nil {
 			return nil, err
 		}
