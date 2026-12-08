@@ -83,3 +83,43 @@ form:
 		t.Fatalf("unknown relation -> %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestRelationControllerQueryErrorReturns500(t *testing.T) {
+	// Relation points at a table that does not exist -> query error must surface as 500.
+	db := openTestDB(t)
+	dir := t.TempDir()
+	yaml := `
+resource: todos
+table: todos
+label: Todos
+form:
+  fields:
+    sheds:
+      type: relation
+      relationManager:
+        kind: belongsToMany
+        relatedTable: missing_sheds
+        labelField: name
+        valueField: id
+        pivotTable: todo_shed
+        pivotForeignKey: todo_id
+        pivotRelatedKey: shed_id
+`
+	if err := os.WriteFile(filepath.Join(dir, "todos.yaml"), []byte(yaml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loader := NewSchemaLoader(dir, false)
+	if err := loader.Load(); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	a := &Adapter{Loader: loader, Repo: NewSQLRepository(db, DialectMySQL), Hooks: NewHooks(), BaseURL: "/admin", Env: "local"}
+	a.RegisterRoutes(mux)
+
+	r := httptest.NewRequest("GET", "/admin/todos/10/sheds", nil)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("relation query error -> %d %s", w.Code, w.Body.String())
+	}
+}

@@ -35,15 +35,23 @@ func (a *Adapter) relationRepo(w http.ResponseWriter) (RelationRepository, bool)
 	return rr, true
 }
 
-func (a *Adapter) relationData(r *http.Request, rr RelationRepository, rc RelationContext) map[string]any {
+func (a *Adapter) relationData(r *http.Request, rr RelationRepository, rc RelationContext) (map[string]any, error) {
 	data := map[string]any{"attached": []any{}, "available": []any{}}
-	if attached, err := rr.Related(r.Context(), rc); err == nil && attached != nil {
+	attached, err := rr.Related(r.Context(), rc)
+	if err != nil {
+		return nil, err
+	}
+	if attached != nil {
 		data["attached"] = attached
 	}
-	if available, err := rr.Available(r.Context(), rc); err == nil && available != nil {
+	available, err := rr.Available(r.Context(), rc)
+	if err != nil {
+		return nil, err
+	}
+	if available != nil {
 		data["available"] = available
 	}
-	return data
+	return data, nil
 }
 
 // RelationIndex GET -> attached + available.
@@ -57,7 +65,12 @@ func (a *Adapter) RelationIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rc := a.relationContext(r, res, m)
-	writeJSON(w, http.StatusOK, a.relationData(r, rr, rc))
+	data, err := a.relationData(r, rr, rc)
+	if err != nil {
+		http.Error(w, "relation query error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, data)
 }
 
 // RelationStore POST -> attach (pivot) or create (hasMany).
@@ -87,7 +100,12 @@ func (a *Adapter) RelationStore(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, a.relationData(r, rr, rc))
+	data, err := a.relationData(r, rr, rc)
+	if err != nil {
+		http.Error(w, "relation query error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, data)
 }
 
 // RelationUpdate PUT -> update related record.
@@ -105,7 +123,12 @@ func (a *Adapter) RelationUpdate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "update related error", http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.relationData(r, rr, rc))
+	data, err := a.relationData(r, rr, rc)
+	if err != nil {
+		http.Error(w, "relation query error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, data)
 }
 
 // RelationDestroy DELETE -> detach (pivot) or delete (hasMany).
@@ -130,7 +153,12 @@ func (a *Adapter) RelationDestroy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "delete related error", http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.relationData(r, rr, rc))
+	data, err := a.relationData(r, rr, rc)
+	if err != nil {
+		http.Error(w, "relation query error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, data)
 }
 
 // relationIDs accepts ["1","2"] or a single string.
