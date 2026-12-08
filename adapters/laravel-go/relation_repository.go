@@ -43,10 +43,15 @@ func (rc RelationContext) validate() error {
 	} else if !IsValidIdentifier(m.ForeignKey) {
 		return fmt.Errorf("relation: invalid foreignKey %q", m.ForeignKey)
 	}
+	if isMorphKind(m.Kind) && !IsValidIdentifier(m.MorphName) {
+		return fmt.Errorf("relation: invalid morphName %q", m.MorphName)
+	}
 	return nil
 }
 
 func isPivotKind(kind string) bool { return kind == "belongsToMany" || kind == "morphToMany" }
+
+func isMorphKind(kind string) bool { return kind == "morphMany" || kind == "morphToMany" }
 
 func (m *RelationManager) relatedKey() string {
 	if IsValidIdentifier(m.ValueField) {
@@ -189,13 +194,22 @@ func (r *SQLRepository) Sync(ctx context.Context, rc RelationContext, relatedIDs
 	if err != nil {
 		return err
 	}
-	want := map[string]bool{}
+	ids := make([]string, 0, len(relatedIDs))
+	seen := map[string]bool{}
 	for _, id := range relatedIDs {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	want := map[string]bool{}
+	for _, id := range ids {
 		want[id] = true
 	}
 	have := map[string]bool{}
 	for _, rec := range current {
-		id := toString(rec["id"])
+		id := toString(rec[rc.Manager.relatedKey()])
 		have[id] = true
 		if !want[id] {
 			if err := r.Detach(ctx, rc, id); err != nil {
@@ -203,14 +217,44 @@ func (r *SQLRepository) Sync(ctx context.Context, rc RelationContext, relatedIDs
 			}
 		}
 	}
-	for _, id := range relatedIDs {
+	for _, id := range ids {
 		if !have[id] {
 			if err := r.Attach(ctx, rc, id, pivot[id]); err != nil {
 				return err
 			}
+			continue
+		}
+		if err := r.updatePivot(ctx, rc, id, pivot[id]); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// updatePivot writes whitelisted pivot columns for an already-attached relation.
+func (r *SQLRepository) updatePivot(ctx context.Context, rc RelationContext, relatedID string, pivot map[string]any) error {
+	m := rc.Manager
+	d := r.dialect()
+	var sets []string
+	var vals []any
+	n := 0
+	for _, f := range m.PivotFields {
+		if !IsValidIdentifier(f.Name) {
+			continue
+		}
+		sets = append(sets, quoteIdent(d, f.Name)+" = "+placeholder(d, n+1))
+		vals = append(vals, pivot[f.Name])
+		n++
+	}
+	if n == 0 {
+		return nil // no valid pivot columns to update
+	}
+	sqlStr := fmt.Sprintf("UPDATE %s SET %s WHERE %s = %s AND %s = %s",
+		quoteIdent(d, m.PivotTable), joinComma(sets),
+		quoteIdent(d, m.PivotForeignKey), placeholder(d, n+1),
+		quoteIdent(d, m.PivotRelatedKey), placeholder(d, n+2))
+	_, err := r.db().ExecContext(ctx, sqlStr, append(vals, rc.OwnerID, relatedID)...)
+	return err
 }
 
 // remaining methods (CreateRelated/UpdateRelated/DeleteRelated) are Task 3.
