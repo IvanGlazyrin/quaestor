@@ -188,6 +188,137 @@ func TestSaveFormRollsBackParentOnRelationError(t *testing.T) {
 	}
 }
 
+func TestSaveFormSavesHasManyChildren(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE todo_items (id INTEGER PRIMARY KEY AUTOINCREMENT, todo_id INTEGER, title TEXT)`,
+		`INSERT INTO todos (id, serial) VALUES (1, 'Todo')`,
+		`INSERT INTO todo_items (id, todo_id, title) VALUES (5, 1, 'old')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	itemRes := &Resource{Resource: "todo_items", Table: "todo_items", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"title":   {Type: "text"},
+		"todo_id": {Type: "number"},
+	}}}
+	mgr := &RelationManager{
+		Kind: "hasMany", Resource: "todo_items", RelatedTable: "todo_items",
+		ForeignKey: "todo_id", LabelField: "title",
+	}
+	// The related schema is normally resolved by the controller; check the
+	// schema-based whitelist directly here.
+	rc := RelationContext{Manager: mgr, Related: itemRes}
+	if safe := rc.relatedSafeColumns(); !safe["title"] || !safe["todo_id"] {
+		t.Fatalf("related safe columns=%v", safe)
+	}
+	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"serial": {Type: "text"},
+		"items": {Type: "repeater", Form: map[string]FieldSchema{"title": {Type: "text"}}, RelationManager: mgr},
+	}}}
+	repo := NewSQLRepository(db, DialectMySQL)
+	if _, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
+		"serial": "Todo",
+		"items": []any{
+			map[string]any{"id": "5", "title": "updated"},
+			map[string]any{"title": "new"},
+		},
+	}, SaveUpdate, "1"); err != nil {
+		t.Fatal(err)
+	}
+	var title string
+	if err := db.QueryRow(`SELECT title FROM todo_items WHERE id = 5`).Scan(&title); err != nil || title != "updated" {
+		t.Fatalf("updated title=%q err=%v", title, err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM todo_items WHERE todo_id = 1`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("items=%d err=%v", n, err)
+	}
+	var newTitle string
+	var newFK int
+	if err := db.QueryRow(`SELECT title, todo_id FROM todo_items WHERE id <> 5`).Scan(&newTitle, &newFK); err != nil || newTitle != "new" || newFK != 1 {
+		t.Fatalf("new child title=%q todo_id=%d err=%v", newTitle, newFK, err)
+	}
+}
+
+func TestSaveFormSavesHasManyChildrenWithoutRelatedSchema(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT)`,
+		`CREATE TABLE note_tags (id INTEGER PRIMARY KEY AUTOINCREMENT, note_id INTEGER, label TEXT)`,
+		`INSERT INTO notes (id, title) VALUES (1, 'Note')`,
+		`INSERT INTO note_tags (id, note_id, label) VALUES (7, 1, 'old')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// No nested Form: saveRelations cannot synthesize a related schema, so the
+	// declared label/FK columns must be enough for create and update.
+	res := &Resource{Resource: "notes", Table: "notes", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"title": {Type: "text"},
+		"tags": {Type: "repeater", RelationManager: &RelationManager{
+			Kind: "hasMany", RelatedTable: "note_tags", ForeignKey: "note_id", LabelField: "label",
+		}},
+	}}}
+	repo := NewSQLRepository(db, DialectMySQL)
+	if _, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
+		"title": "Note",
+		"tags": []any{
+			map[string]any{"id": "7", "label": "updated"},
+			map[string]any{"label": "new", "note_id": "999"},
+		},
+	}, SaveUpdate, "1"); err != nil {
+		t.Fatal(err)
+	}
+	var label string
+	if err := db.QueryRow(`SELECT label FROM note_tags WHERE id = 7`).Scan(&label); err != nil || label != "updated" {
+		t.Fatalf("updated label=%q err=%v", label, err)
+	}
+	var newLabel string
+	var newFK int
+	if err := db.QueryRow(`SELECT label, note_id FROM note_tags WHERE id <> 7`).Scan(&newLabel, &newFK); err != nil || newLabel != "new" || newFK != 1 {
+		t.Fatalf("new child label=%q note_id=%d err=%v", newLabel, newFK, err)
+	}
+}
+
+func TestSaveFormSavesMorphManyChildrenWithoutRelatedSchema(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE comments (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT, commentable_type TEXT, commentable_id INTEGER)`,
+		`INSERT INTO comments (id, body, commentable_type, commentable_id) VALUES (3, 'old', 'App\Post', 1)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := &Resource{Resource: "posts", Table: "posts", ModelClass: "App\\Post", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"comments": {Type: "repeater", RelationManager: &RelationManager{
+			Kind: "morphMany", RelatedTable: "comments", ForeignKey: "commentable_id",
+			MorphName: "commentable", LabelField: "body",
+		}},
+	}}}
+	repo := NewSQLRepository(db, DialectMySQL)
+	if _, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
+		"comments": []any{
+			map[string]any{"id": "3", "body": "updated"},
+			map[string]any{"body": "new", "commentable_type": "evil"},
+		},
+	}, SaveUpdate, "1"); err != nil {
+		t.Fatal(err)
+	}
+	var body, morphType string
+	if err := db.QueryRow(`SELECT body, commentable_type FROM comments WHERE id = 3`).Scan(&body, &morphType); err != nil || body != "updated" || morphType != "App\\Post" {
+		t.Fatalf("updated body=%q type=%q err=%v", body, morphType, err)
+	}
+	var newBody, newType string
+	var newFK int
+	if err := db.QueryRow(`SELECT body, commentable_type, commentable_id FROM comments WHERE id <> 3`).Scan(&newBody, &newType, &newFK); err != nil || newBody != "new" || newType != "App\\Post" || newFK != 1 {
+		t.Fatalf("new child body=%q type=%q commentable_id=%d err=%v", newBody, newType, newFK, err)
+	}
+}
+
 func TestDeleteFormCallsFormAfterDelete(t *testing.T) {
 	repo := &fakeRepo{}
 	hooks := NewHooks()

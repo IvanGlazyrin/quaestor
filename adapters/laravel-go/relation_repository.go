@@ -398,10 +398,7 @@ func (r *SQLRepository) UpdateRelated(ctx context.Context, rc RelationContext, r
 	if err := rc.validate(); err != nil {
 		return err
 	}
-	if rc.Related == nil {
-		return fmt.Errorf("update related: related resource schema required")
-	}
-	safe := SafeColumns(rc.Related)
+	safe := rc.relatedSafeColumns()
 	values := map[string]any{}
 	for k, v := range data {
 		if safe[k] && k != "id" {
