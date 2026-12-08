@@ -376,6 +376,39 @@ func TestSaveFormCannotUpdateChildOfAnotherMorphType(t *testing.T) {
 	}
 }
 
+func TestSaveFormReSavesUnchangedChildWithMySQLStyleRowCount(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE todo_items (id INTEGER PRIMARY KEY AUTOINCREMENT, todo_id INTEGER, title TEXT)`,
+		`INSERT INTO todo_items (id, todo_id, title) VALUES (7, 1, 'old')`,
+		// SQLite reports 0 affected rows for an update through an INSTEAD OF
+		// trigger, like MySQL reports 0 changed rows for an idempotent update.
+		`CREATE VIEW todo_items_v AS SELECT * FROM todo_items`,
+		`CREATE TRIGGER todo_items_v_upd INSTEAD OF UPDATE ON todo_items_v BEGIN
+			UPDATE todo_items SET title = NEW.title WHERE id = OLD.id;
+		END`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"items": {Type: "repeater", Form: map[string]FieldSchema{"title": {Type: "text"}}, RelationManager: &RelationManager{
+			Kind: "hasMany", RelatedTable: "todo_items_v", ForeignKey: "todo_id", LabelField: "title",
+		}},
+	}}}
+	_, err := SaveForm(context.Background(), NewSQLRepository(db, DialectMySQL), NewHooks(), res, map[string]any{
+		"items": []any{map[string]any{"id": "7", "title": "old"}},
+	}, SaveUpdate, "1")
+	if err != nil {
+		t.Fatalf("idempotent re-save failed: %v", err)
+	}
+	var title string
+	if err := db.QueryRow(`SELECT title FROM todo_items WHERE id = 7`).Scan(&title); err != nil || title != "old" {
+		t.Fatalf("title=%q err=%v", title, err)
+	}
+}
+
 func TestDeleteFormCallsFormAfterDelete(t *testing.T) {
 	repo := &fakeRepo{}
 	hooks := NewHooks()

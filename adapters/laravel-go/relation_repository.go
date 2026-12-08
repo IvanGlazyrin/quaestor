@@ -2,6 +2,8 @@ package laravelgo
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"sort"
 )
@@ -423,22 +425,39 @@ func (r *SQLRepository) UpdateRelated(ctx context.Context, rc RelationContext, r
 			scope = append(scope, updateWhere{Column: m.MorphName + "_type", Value: rc.ownerMorphType()})
 		}
 	}
+	// Check ownership explicitly: RowsAffected is a changed-row count on MySQL,
+	// so it cannot tell a foreign (or missing) row from an idempotent re-save.
+	if len(scope) > 0 {
+		owned, err := r.ownsRelated(ctx, m.RelatedTable, relatedID, scope)
+		if err != nil {
+			return err
+		}
+		if !owned {
+			return fmt.Errorf("update related: no matching related row")
+		}
+	}
 	sqlStr, args := updateTable(m.RelatedTable, relatedID, values, r.dialect(), scope...)
 	if sqlStr == "" {
 		return nil
 	}
-	res, err := r.db().ExecContext(ctx, sqlStr, args...)
+	_, err := r.db().ExecContext(ctx, sqlStr, args...)
+	return err
+}
+
+// ownsRelated verifies that relatedID belongs to the current owner.
+func (r *SQLRepository) ownsRelated(ctx context.Context, table, id string, scope []updateWhere) (bool, error) {
+	d := r.dialect()
+	where, args := scopedWhere(d, 1, id, scope)
+	sqlStr := fmt.Sprintf("SELECT 1 FROM %s WHERE %s LIMIT 1", quoteIdent(d, table), where)
+	var one int
+	err := r.db().QueryRowContext(ctx, sqlStr, args...).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
 	if err != nil {
-		return err
+		return false, err
 	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return fmt.Errorf("update related: no matching related row")
-	}
-	return nil
+	return true, nil
 }
 
 func (r *SQLRepository) DeleteRelated(ctx context.Context, rc RelationContext, relatedID string) error {
@@ -500,8 +519,15 @@ func updateTable(table, id string, values map[string]any, d Dialect, scope ...up
 		sets[i] = quoteIdent(d, c) + " = " + placeholder(d, i+1)
 		args[i] = values[c]
 	}
-	n := len(cols) + 1
-	args = append(args, id)
+	where, whereArgs := scopedWhere(d, len(cols)+1, id, scope)
+	args = append(args, whereArgs...)
+	return fmt.Sprintf("UPDATE %s SET %s WHERE %s", quoteIdent(d, table), joinComma(sets), where), args
+}
+
+// scopedWhere builds `id = ?` plus the owner predicates, starting at the given
+// placeholder index so it can be shared by SELECT and UPDATE statements.
+func scopedWhere(d Dialect, n int, id string, scope []updateWhere) (string, []any) {
+	args := []any{id}
 	where := "id = " + placeholder(d, n)
 	for _, s := range scope {
 		if !IsValidIdentifier(s.Column) {
@@ -511,5 +537,5 @@ func updateTable(table, id string, values map[string]any, d Dialect, scope ...up
 		where += " AND " + quoteIdent(d, s.Column) + " = " + placeholder(d, n)
 		args = append(args, s.Value)
 	}
-	return fmt.Sprintf("UPDATE %s SET %s WHERE %s", quoteIdent(d, table), joinComma(sets), where), args
+	return where, args
 }
