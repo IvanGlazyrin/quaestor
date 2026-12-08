@@ -320,6 +320,68 @@ list:
 	}
 }
 
+func TestResourceFormIncludesRelationManagers(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`CREATE TABLE todo_shed (todo_id INTEGER, shed_id INTEGER)`,
+		`INSERT INTO sheds (id, name) VALUES (1, 'North')`,
+		`INSERT INTO todo_shed (todo_id, shed_id) VALUES (7, 1)`,
+		`INSERT INTO todos (id, serial, location, is_active) VALUES (7, 'Todo', NULL, 1)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	yaml := `
+resource: todos
+table: todos
+label: Todos
+form:
+  fields:
+    name: { type: text }
+    sheds:
+      type: relation
+      relationManager:
+        kind: belongsToMany
+        relatedTable: sheds
+        labelField: name
+        pivotTable: todo_shed
+        pivotForeignKey: todo_id
+        pivotRelatedKey: shed_id
+`
+	if err := os.WriteFile(filepath.Join(dir, "todos.yaml"), []byte(yaml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loader := NewSchemaLoader(dir, false)
+	if err := loader.Load(); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	a := &Adapter{Loader: loader, Repo: NewSQLRepository(db, DialectMySQL), Hooks: NewHooks(), BaseURL: "/admin", Env: "local"}
+	a.RegisterRoutes(mux)
+
+	// GET edit -> relationManagers prop with attached + available data
+	r := httptest.NewRequest("GET", "/admin/todos/7/edit", nil)
+	r.Header.Set("X-Inertia", "true")
+	r.Header.Set("X-Inertia-Version", "1")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"relationManagers"`) || !strings.Contains(w.Body.String(), "North") {
+		t.Fatalf("edit props -> %d %s", w.Code, w.Body.String())
+	}
+
+	// GET preview -> read-only form also receives relationManagers
+	r = httptest.NewRequest("GET", "/admin/todos/7/preview", nil)
+	r.Header.Set("X-Inertia", "true")
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"relationManagers"`) {
+		t.Fatalf("preview props -> %d %s", w.Code, w.Body.String())
+	}
+}
+
 func TestUploadAndServeUpload(t *testing.T) {
 	uploadDir := t.TempDir()
 	a, mux := newTestAdapter(t, &fakeRepo{}, nil)

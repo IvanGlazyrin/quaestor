@@ -211,9 +211,10 @@ func (a *Adapter) ResourceEdit(w http.ResponseWriter, r *http.Request) {
 	mergeProps(props, map[string]any{
 		"resource": res, "mode": "edit", "record": record,
 		"submitUrl": base + "/" + id, "method": "put", "baseUrl": base,
-		"relationOptions": a.loadRelationOptions(r.Context(), res),
-		"canManage":       a.can(r, res.Permissions.Manage),
-		"breadcrumbs":     []map[string]any{{"label": res.Label, "url": base}, {"label": "Редактирование"}},
+		"relationOptions":  a.loadRelationOptions(r.Context(), res),
+		"relationManagers": a.loadRelationManagers(r, res, id),
+		"canManage":        a.can(r, res.Permissions.Manage),
+		"breadcrumbs":      []map[string]any{{"label": res.Label, "url": base}, {"label": "Редактирование"}},
 	})
 	render(w, r, "ResourceForm", props, a.assetURL())
 }
@@ -243,9 +244,10 @@ func (a *Adapter) ResourcePreview(w http.ResponseWriter, r *http.Request) {
 	mergeProps(props, map[string]any{
 		"resource": &previewRes, "mode": "preview", "record": record,
 		"submitUrl": "", "method": "post", "baseUrl": base,
-		"relationOptions": a.loadRelationOptions(r.Context(), res),
-		"canManage":       false,
-		"breadcrumbs":     []map[string]any{{"label": res.Label, "url": base}, {"label": "Просмотр"}},
+		"relationOptions":  a.loadRelationOptions(r.Context(), res),
+		"relationManagers": a.loadRelationManagers(r, res, id),
+		"canManage":        false,
+		"breadcrumbs":      []map[string]any{{"label": res.Label, "url": base}, {"label": "Просмотр"}},
 	})
 	render(w, r, "ResourceForm", props, a.assetURL())
 }
@@ -430,6 +432,32 @@ func (a *Adapter) loadFilterRelationOptions(ctx context.Context, res *Resource) 
 		if opts, ok := a.fetchRelationOptions(ctx, f.Model, f.LabelField, f.ValueField); ok {
 			out[f.Name] = opts
 		}
+	}
+	return out
+}
+
+// loadRelationManagers preloads RelationManager data (attached + available)
+// for every relation field of a saved record. Errors degrade to an empty
+// {attached, available} entry so the form page still renders.
+func (a *Adapter) loadRelationManagers(r *http.Request, res *Resource, ownerID string) map[string]any {
+	out := map[string]any{}
+	rr, ok := a.Repo.(RelationRepository)
+	if !ok || ownerID == "" {
+		return out
+	}
+	for name, f := range FlattenFields(res.Form) {
+		if f.RelationManager == nil {
+			continue
+		}
+		rc := RelationContext{Manager: f.RelationManager, Owner: res, OwnerID: ownerID}
+		if f.RelationManager.Resource != "" && a.Loader != nil {
+			rc.Related, _ = a.Loader.Get(f.RelationManager.Resource)
+		}
+		data, err := a.relationData(r, rr, rc)
+		if err != nil {
+			data = map[string]any{"attached": []any{}, "available": []any{}}
+		}
+		out[name] = data
 	}
 	return out
 }
