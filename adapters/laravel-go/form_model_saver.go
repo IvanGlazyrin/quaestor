@@ -107,11 +107,16 @@ func saveRelations(ctx context.Context, repo Repository, res *Resource, ownerID 
 	}
 	fields := FlattenFields(res.Form)
 	for name, raw := range relData {
-		m := fields[name].RelationManager
-		if m == nil {
+		field, ok := fields[name]
+		if !ok || field.RelationManager == nil {
 			continue
 		}
+		m := field.RelationManager
 		rc := RelationContext{Manager: m, Owner: res, OwnerID: toString(ownerID)}
+		if rc.Related == nil && len(field.Form) > 0 {
+			// repeater/nestedform fields declare the child columns in the nested schema.
+			rc.Related = &Resource{Resource: m.Resource, Table: m.RelatedTable, Form: &FormSchema{Fields: field.Form}}
+		}
 		switch m.Kind {
 		case "belongsToMany", "morphToMany":
 			ids, pivot := parseRelationItems(raw)
@@ -122,9 +127,23 @@ func saveRelations(ctx context.Context, repo Repository, res *Resource, ownerID 
 			if err := saveRelationChildren(ctx, rr, rc, raw); err != nil {
 				return err
 			}
+		case "belongsTo":
+			if id := relationID(raw); id != "" {
+				if err := rr.Attach(ctx, rc, id, nil); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return nil
+}
+
+// relationID reads a single related id from "2" or {id: "2"}.
+func relationID(raw any) string {
+	if v, ok := raw.(map[string]any); ok {
+		return toString(v["id"])
+	}
+	return toString(raw)
 }
 
 // parseRelationItems accepts ["2", {id: 1, amount: 9}] -> ids + pivot by id.

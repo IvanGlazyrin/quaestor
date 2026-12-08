@@ -90,6 +90,78 @@ func TestSaveFormSyncsBelongsToMany(t *testing.T) {
 	}
 }
 
+func TestSaveFormUsesNestedFormForHasManyChildren(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE todo_items (id INTEGER PRIMARY KEY AUTOINCREMENT, todo_id INTEGER, label TEXT, qty INTEGER)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"serial": {Type: "text"},
+		"items": {Type: "repeater", Form: map[string]FieldSchema{
+			"label": {Type: "text"},
+			"qty":   {Type: "number"},
+		}, RelationManager: &RelationManager{
+			Kind: "hasMany", RelatedTable: "todo_items", ForeignKey: "todo_id",
+		}},
+	}}}
+	repo := NewSQLRepository(db, DialectMySQL)
+	id, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
+		"serial": "First",
+		"items":  []any{map[string]any{"label": "Box", "qty": 3}},
+	}, SaveCreate, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var label string
+	var qty int
+	if err := db.QueryRow(`SELECT label, qty FROM todo_items WHERE todo_id = ?`, id).Scan(&label, &qty); err != nil {
+		t.Fatal(err)
+	}
+	if label != "Box" || qty != 3 {
+		t.Fatalf("child label=%q qty=%d", label, qty)
+	}
+}
+
+func TestSaveFormAttachesBelongsToID(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`INSERT INTO sheds (id, name) VALUES (1, 'North'), (2, 'South')`,
+		`ALTER TABLE todos ADD COLUMN shed_id INTEGER`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"serial": {Type: "text"},
+		"shed": {Type: "relation", RelationManager: &RelationManager{
+			Kind: "belongsTo", RelatedTable: "sheds", ForeignKey: "shed_id", LabelField: "name", ValueField: "id",
+		}},
+	}}}
+	repo := NewSQLRepository(db, DialectMySQL)
+	for i, raw := range []any{"2", map[string]any{"id": "1"}} {
+		id, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
+			"serial": "First",
+			"shed":   raw,
+		}, SaveCreate, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fk int
+		if err := db.QueryRow(`SELECT shed_id FROM todos WHERE id = ?`, id).Scan(&fk); err != nil {
+			t.Fatal(err)
+		}
+		if want := 2 - i; fk != want {
+			t.Fatalf("shed_id=%d want=%d (id=%v)", fk, want, id)
+		}
+	}
+}
+
 func TestSaveFormRollsBackParentOnRelationError(t *testing.T) {
 	db := openTestDB(t)
 	if _, err := db.Exec(`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`); err != nil {
