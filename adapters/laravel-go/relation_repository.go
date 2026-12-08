@@ -398,19 +398,47 @@ func (r *SQLRepository) UpdateRelated(ctx context.Context, rc RelationContext, r
 	if err := rc.validate(); err != nil {
 		return err
 	}
+	m := rc.Manager
 	safe := rc.relatedSafeColumns()
+	// Ownership columns are never payload-writable: the FK and morph type bind
+	// a child to its owner and are set by CreateRelated, not by the client.
+	blocked := map[string]bool{"id": true}
+	if m.ForeignKey != "" {
+		blocked[m.ForeignKey] = true
+	}
+	if m.MorphName != "" {
+		blocked[m.MorphName+"_type"] = true
+	}
 	values := map[string]any{}
 	for k, v := range data {
-		if safe[k] && k != "id" {
+		if safe[k] && !blocked[k] {
 			values[k] = v
 		}
 	}
-	sqlStr, args := updateTable(rc.Manager.RelatedTable, relatedID, values, r.dialect())
+	// Nested children may only be updated through their owner.
+	var scope []updateWhere
+	if m.Kind == "hasMany" || m.Kind == "morphMany" {
+		scope = append(scope, updateWhere{Column: m.ForeignKey, Value: rc.OwnerID})
+		if m.Kind == "morphMany" && IsValidIdentifier(m.MorphName) {
+			scope = append(scope, updateWhere{Column: m.MorphName + "_type", Value: rc.ownerMorphType()})
+		}
+	}
+	sqlStr, args := updateTable(m.RelatedTable, relatedID, values, r.dialect(), scope...)
 	if sqlStr == "" {
 		return nil
 	}
-	_, err := r.db().ExecContext(ctx, sqlStr, args...)
-	return err
+	res, err := r.db().ExecContext(ctx, sqlStr, args...)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return fmt.Errorf("update related: no matching related row")
+	}
+	return nil
 }
 
 func (r *SQLRepository) DeleteRelated(ctx context.Context, rc RelationContext, relatedID string) error {
@@ -449,7 +477,13 @@ func insertInto(table string, values map[string]any, d Dialect) (string, []any) 
 	return fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", quoteIdent(d, table), quoteCols(d, cols), joinComma(ph)), args
 }
 
-func updateTable(table, id string, values map[string]any, d Dialect) (string, []any) {
+// updateWhere is an additional owner-scoping predicate for related updates.
+type updateWhere struct {
+	Column string
+	Value  any
+}
+
+func updateTable(table, id string, values map[string]any, d Dialect, scope ...updateWhere) (string, []any) {
 	if !IsValidIdentifier(table) || len(values) == 0 {
 		return "", nil
 	}
@@ -466,6 +500,16 @@ func updateTable(table, id string, values map[string]any, d Dialect) (string, []
 		sets[i] = quoteIdent(d, c) + " = " + placeholder(d, i+1)
 		args[i] = values[c]
 	}
+	n := len(cols) + 1
 	args = append(args, id)
-	return fmt.Sprintf("UPDATE %s SET %s WHERE id = %s", quoteIdent(d, table), joinComma(sets), placeholder(d, len(cols)+1)), args
+	where := "id = " + placeholder(d, n)
+	for _, s := range scope {
+		if !IsValidIdentifier(s.Column) {
+			continue
+		}
+		n++
+		where += " AND " + quoteIdent(d, s.Column) + " = " + placeholder(d, n)
+		args = append(args, s.Value)
+	}
+	return fmt.Sprintf("UPDATE %s SET %s WHERE %s", quoteIdent(d, table), joinComma(sets), where), args
 }

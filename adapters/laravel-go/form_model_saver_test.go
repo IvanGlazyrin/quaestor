@@ -266,15 +266,16 @@ func TestSaveFormSavesHasManyChildrenWithoutRelatedSchema(t *testing.T) {
 	if _, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
 		"title": "Note",
 		"tags": []any{
-			map[string]any{"id": "7", "label": "updated"},
+			map[string]any{"id": "7", "label": "updated", "note_id": "999"},
 			map[string]any{"label": "new", "note_id": "999"},
 		},
 	}, SaveUpdate, "1"); err != nil {
 		t.Fatal(err)
 	}
 	var label string
-	if err := db.QueryRow(`SELECT label FROM note_tags WHERE id = 7`).Scan(&label); err != nil || label != "updated" {
-		t.Fatalf("updated label=%q err=%v", label, err)
+	var ownerID int
+	if err := db.QueryRow(`SELECT label, note_id FROM note_tags WHERE id = 7`).Scan(&label, &ownerID); err != nil || label != "updated" || ownerID != 1 {
+		t.Fatalf("updated label=%q note_id=%d err=%v", label, ownerID, err)
 	}
 	var newLabel string
 	var newFK int
@@ -302,20 +303,76 @@ func TestSaveFormSavesMorphManyChildrenWithoutRelatedSchema(t *testing.T) {
 	repo := NewSQLRepository(db, DialectMySQL)
 	if _, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
 		"comments": []any{
-			map[string]any{"id": "3", "body": "updated"},
+			map[string]any{"id": "3", "body": "updated", "commentable_type": "evil", "commentable_id": "999"},
 			map[string]any{"body": "new", "commentable_type": "evil"},
 		},
 	}, SaveUpdate, "1"); err != nil {
 		t.Fatal(err)
 	}
 	var body, morphType string
-	if err := db.QueryRow(`SELECT body, commentable_type FROM comments WHERE id = 3`).Scan(&body, &morphType); err != nil || body != "updated" || morphType != "App\\Post" {
-		t.Fatalf("updated body=%q type=%q err=%v", body, morphType, err)
+	var morphID int
+	if err := db.QueryRow(`SELECT body, commentable_type, commentable_id FROM comments WHERE id = 3`).Scan(&body, &morphType, &morphID); err != nil || body != "updated" || morphType != "App\\Post" || morphID != 1 {
+		t.Fatalf("updated body=%q type=%q commentable_id=%d err=%v", body, morphType, morphID, err)
 	}
 	var newBody, newType string
 	var newFK int
 	if err := db.QueryRow(`SELECT body, commentable_type, commentable_id FROM comments WHERE id <> 3`).Scan(&newBody, &newType, &newFK); err != nil || newBody != "new" || newType != "App\\Post" || newFK != 1 {
 		t.Fatalf("new child body=%q type=%q commentable_id=%d err=%v", newBody, newType, newFK, err)
+	}
+}
+
+func TestSaveFormCannotUpdateChildOfAnotherOwner(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE todo_items (id INTEGER PRIMARY KEY AUTOINCREMENT, todo_id INTEGER, title TEXT)`,
+		`INSERT INTO todo_items (id, todo_id, title) VALUES (9, 2, 'foreign')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"items": {Type: "repeater", RelationManager: &RelationManager{
+			Kind: "hasMany", RelatedTable: "todo_items", ForeignKey: "todo_id", LabelField: "title",
+		}},
+	}}}
+	_, err := SaveForm(context.Background(), NewSQLRepository(db, DialectMySQL), NewHooks(), res, map[string]any{
+		"items": []any{map[string]any{"id": "9", "title": "stolen"}},
+	}, SaveUpdate, "1")
+	if err == nil {
+		t.Fatal("want error updating a child of another owner")
+	}
+	var title string
+	if err := db.QueryRow(`SELECT title FROM todo_items WHERE id = 9`).Scan(&title); err != nil || title != "foreign" {
+		t.Fatalf("foreign child title=%q err=%v", title, err)
+	}
+}
+
+func TestSaveFormCannotUpdateChildOfAnotherMorphType(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE comments (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT, commentable_type TEXT, commentable_id INTEGER)`,
+		`INSERT INTO comments (id, body, commentable_type, commentable_id) VALUES (9, 'foreign', 'App\Other', 1)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := &Resource{Resource: "posts", Table: "posts", ModelClass: "App\\Post", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"comments": {Type: "repeater", RelationManager: &RelationManager{
+			Kind: "morphMany", RelatedTable: "comments", ForeignKey: "commentable_id",
+			MorphName: "commentable", LabelField: "body",
+		}},
+	}}}
+	_, err := SaveForm(context.Background(), NewSQLRepository(db, DialectMySQL), NewHooks(), res, map[string]any{
+		"comments": []any{map[string]any{"id": "9", "body": "stolen"}},
+	}, SaveUpdate, "1")
+	if err == nil {
+		t.Fatal("want error updating a child of another morph type")
+	}
+	var body string
+	if err := db.QueryRow(`SELECT body FROM comments WHERE id = 9`).Scan(&body); err != nil || body != "foreign" {
+		t.Fatalf("foreign child body=%q err=%v", body, err)
 	}
 }
 
