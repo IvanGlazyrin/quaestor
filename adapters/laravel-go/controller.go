@@ -74,6 +74,17 @@ func (a *Adapter) devMode() bool {
 func (a *Adapter) RegisterRoutes(mux *http.ServeMux) {
 	base := a.baseURL()
 
+	// /admin has no dashboard of its own: land on the first resource.
+	mux.Handle("GET "+base, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a.Loader != nil {
+			for _, res := range a.Loader.Resources() {
+				http.Redirect(w, r, base+"/"+res.Resource, http.StatusFound)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+
 	mux.Handle("GET "+base+"/{resource}", a.RequireView(a.ResourceIndex))
 	mux.Handle("GET "+base+"/{resource}/create", a.RequireManage(a.ResourceCreate))
 	mux.Handle("GET "+base+"/{resource}/{id}/edit", a.RequireManage(a.ResourceEdit))
@@ -110,7 +121,7 @@ func (a *Adapter) ResourceIndex(w http.ResponseWriter, r *http.Request) {
 	q := ParseListQuery(r, res)
 
 	props := a.sharedProps(w, r)
-	var records []map[string]any
+	records := []map[string]any{} // JSON `[]`, never `null`, when empty
 	var total int
 	if a.Repo != nil {
 		var err error
@@ -118,6 +129,9 @@ func (a *Adapter) ResourceIndex(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			http.Error(w, "list error", http.StatusInternalServerError)
 			return
+		}
+		if records == nil {
+			records = []map[string]any{} // JSON `[]`, never `null`
 		}
 	}
 	perPage := q.PerPage
