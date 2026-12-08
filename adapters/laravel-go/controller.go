@@ -95,6 +95,10 @@ func (a *Adapter) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("DELETE "+base+"/{resource}/{id}", a.RequireManage(a.ResourceDestroy))
 	mux.Handle("POST "+base+"/{resource}/bulk-delete", a.RequireManage(a.ResourceBulkDelete))
 	mux.Handle("POST "+base+"/upload", http.HandlerFunc(a.Upload))
+	mux.Handle("GET "+base+"/{resource}/{id}/{relation}", a.RequireManage(a.RelationIndex))
+	mux.Handle("POST "+base+"/{resource}/{id}/{relation}", a.RequireManage(a.RelationStore))
+	mux.Handle("PUT "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(a.RelationUpdate))
+	mux.Handle("DELETE "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(a.RelationDestroy))
 	// Only register the local serve route for path-based URLs; an absolute
 	// UploadURL (CDN/domain) is served elsewhere and would panic ServeMux.
 	if up := a.uploadURL(); strings.HasPrefix(up, "/") {
