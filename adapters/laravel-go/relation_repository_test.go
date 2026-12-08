@@ -161,3 +161,82 @@ func TestRelationRepositoryMorphToManyInvalidMorphName(t *testing.T) {
 		t.Fatal("want invalid morphName error from available")
 	}
 }
+
+func TestRelationRepositorySyncNilPivotKeepsValues(t *testing.T) {
+	repo := relationTestDB(t)
+	m := pivotRelation()
+	m.PivotFields[0].Name = "amount"
+	rc := RelationContext{Manager: &m, Owner: &Resource{Resource: "todos", Table: "todos"}, OwnerID: "10"}
+	ctx := context.Background()
+	// Existing pivot row: todo 10 -> shed 1, amount 5. A nil pivot must not wipe it.
+	if err := repo.Sync(ctx, rc, []string{"1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var amount int
+	if err := repo.DB.QueryRow(`SELECT amount FROM todo_shed WHERE todo_id = ? AND shed_id = ?`, "10", "1").Scan(&amount); err != nil {
+		t.Fatal(err)
+	}
+	if amount != 5 {
+		t.Fatalf("nil pivot must not overwrite existing value, got %d", amount)
+	}
+}
+
+func TestRelationRepositoryMorphToManyUpdateDetach(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE comments (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT, commentable_type TEXT, commentable_id INTEGER)`,
+		`CREATE TABLE todo_comment (todo_id INTEGER, comment_id INTEGER, amount INTEGER, commentable_type TEXT)`,
+		`INSERT INTO comments (id, body, commentable_type, commentable_id) VALUES (1, 'c1', 'App\Todo', 5), (2, 'c2', 'App\Todo', 5), (3, 'c3', 'App\Other', 9)`,
+		`INSERT INTO todo_comment (todo_id, comment_id, amount, commentable_type) VALUES (5, 1, 7, 'App\Todo'), (5, 1, 99, 'App\Other')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	m := RelationManager{Kind: "morphToMany", RelatedTable: "comments", LabelField: "body", ValueField: "id",
+		PivotTable: "todo_comment", PivotForeignKey: "todo_id", PivotRelatedKey: "comment_id",
+		MorphName: "commentable", PivotFields: []FieldSchema{{Type: "number"}}}
+	m.PivotFields[0].Name = "amount"
+	rc := RelationContext{Manager: &m, Owner: &Resource{Resource: "todos", Table: "todos", ModelClass: "App\\Todo"}, OwnerID: "5"}
+	ctx := context.Background()
+
+	if err := repo.Sync(ctx, rc, []string{"1"}, map[string]map[string]any{"1": {"amount": 11}}); err != nil {
+		t.Fatal(err)
+	}
+	var amount int
+	if err := db.QueryRow(`SELECT amount FROM todo_comment WHERE todo_id = ? AND comment_id = ? AND commentable_type = ?`,
+		"5", "1", "App\\Todo").Scan(&amount); err != nil {
+		t.Fatal(err)
+	}
+	if amount != 11 {
+		t.Fatalf("morph update amount: %d", amount)
+	}
+	if err := db.QueryRow(`SELECT amount FROM todo_comment WHERE todo_id = ? AND comment_id = ? AND commentable_type = ?`,
+		"5", "1", "App\\Other").Scan(&amount); err != nil {
+		t.Fatal(err)
+	}
+	if amount != 99 {
+		t.Fatalf("morph update touched other morph type, amount=%d", amount)
+	}
+
+	// Detach must be scoped to the owner morph type too.
+	if err := repo.Detach(ctx, rc, "1"); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM todo_comment WHERE todo_id = ? AND comment_id = ? AND commentable_type = ?`,
+		"5", "1", "App\\Todo").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("morph detach did not remove row, count=%d", count)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM todo_comment WHERE todo_id = ? AND comment_id = ? AND commentable_type = ?`,
+		"5", "1", "App\\Other").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("morph detach touched other morph type, count=%d", count)
+	}
+}

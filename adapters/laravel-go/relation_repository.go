@@ -182,10 +182,16 @@ func (r *SQLRepository) Detach(ctx context.Context, rc RelationContext, relatedI
 	}
 	m := rc.Manager
 	d := r.dialect()
-	sqlStr := fmt.Sprintf("DELETE FROM %s WHERE %s = %s AND %s = %s",
-		quoteIdent(d, m.PivotTable), quoteIdent(d, m.PivotForeignKey), placeholder(d, 1),
+	where := fmt.Sprintf("%s = %s AND %s = %s",
+		quoteIdent(d, m.PivotForeignKey), placeholder(d, 1),
 		quoteIdent(d, m.PivotRelatedKey), placeholder(d, 2))
-	_, err := r.db().ExecContext(ctx, sqlStr, rc.OwnerID, relatedID)
+	args := []any{rc.OwnerID, relatedID}
+	if m.Kind == "morphToMany" && IsValidIdentifier(m.MorphName) {
+		where = fmt.Sprintf("%s AND %s = %s", where, quoteIdent(d, m.MorphName+"_type"), placeholder(d, 3))
+		args = append(args, rc.ownerMorphType())
+	}
+	sqlStr := fmt.Sprintf("DELETE FROM %s WHERE %s", quoteIdent(d, m.PivotTable), where)
+	_, err := r.db().ExecContext(ctx, sqlStr, args...)
 	return err
 }
 
@@ -232,28 +238,41 @@ func (r *SQLRepository) Sync(ctx context.Context, rc RelationContext, relatedIDs
 }
 
 // updatePivot writes whitelisted pivot columns for an already-attached relation.
+// Pivot columns absent from the map (or a nil map) are skipped; never write NULL.
 func (r *SQLRepository) updatePivot(ctx context.Context, rc RelationContext, relatedID string, pivot map[string]any) error {
 	m := rc.Manager
 	d := r.dialect()
 	var sets []string
 	var vals []any
 	n := 0
-	for _, f := range m.PivotFields {
-		if !IsValidIdentifier(f.Name) {
-			continue
+	if pivot != nil {
+		for _, f := range m.PivotFields {
+			if !IsValidIdentifier(f.Name) {
+				continue
+			}
+			v, ok := pivot[f.Name]
+			if !ok || v == nil {
+				continue // never overwrite a pivot column that was not provided
+			}
+			sets = append(sets, quoteIdent(d, f.Name)+" = "+placeholder(d, n+1))
+			vals = append(vals, v)
+			n++
 		}
-		sets = append(sets, quoteIdent(d, f.Name)+" = "+placeholder(d, n+1))
-		vals = append(vals, pivot[f.Name])
-		n++
 	}
 	if n == 0 {
-		return nil // no valid pivot columns to update
+		return nil // nothing to update
 	}
-	sqlStr := fmt.Sprintf("UPDATE %s SET %s WHERE %s = %s AND %s = %s",
-		quoteIdent(d, m.PivotTable), joinComma(sets),
+	where := fmt.Sprintf("%s = %s AND %s = %s",
 		quoteIdent(d, m.PivotForeignKey), placeholder(d, n+1),
 		quoteIdent(d, m.PivotRelatedKey), placeholder(d, n+2))
-	_, err := r.db().ExecContext(ctx, sqlStr, append(vals, rc.OwnerID, relatedID)...)
+	args := append([]any{}, vals...)
+	args = append(args, rc.OwnerID, relatedID)
+	if m.Kind == "morphToMany" && IsValidIdentifier(m.MorphName) {
+		where = fmt.Sprintf("%s AND %s = %s", where, quoteIdent(d, m.MorphName+"_type"), placeholder(d, n+3))
+		args = append(args, rc.ownerMorphType())
+	}
+	sqlStr := fmt.Sprintf("UPDATE %s SET %s WHERE %s", quoteIdent(d, m.PivotTable), joinComma(sets), where)
+	_, err := r.db().ExecContext(ctx, sqlStr, args...)
 	return err
 }
 
