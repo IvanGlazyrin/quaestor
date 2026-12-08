@@ -409,6 +409,109 @@ func TestSaveFormReSavesUnchangedChildWithMySQLStyleRowCount(t *testing.T) {
 	}
 }
 
+func pivotFormResource() *Resource {
+	return &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"serial": {Type: "text"},
+		"sheds": {Type: "relation", RelationManager: &RelationManager{
+			Kind: "belongsToMany", RelatedTable: "sheds", LabelField: "name", ValueField: "id",
+			PivotTable: "todo_shed", PivotForeignKey: "todo_id", PivotRelatedKey: "shed_id",
+			PivotFields: []FieldSchema{{Name: "amount", Type: "number"}},
+		}},
+	}}}
+}
+
+func pivotPayloadDB(t *testing.T) *SQLRepository {
+	t.Helper()
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`CREATE TABLE todo_shed (todo_id INTEGER, shed_id INTEGER, amount INTEGER)`,
+		`INSERT INTO todos (id, serial) VALUES (1, 'Todo')`,
+		`INSERT INTO sheds (id, name) VALUES (1, 'North'), (2, 'South')`,
+		`INSERT INTO todo_shed (todo_id, shed_id, amount) VALUES (1, 1, 5)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return NewSQLRepository(db, DialectMySQL)
+}
+
+func attachedShedIDs(t *testing.T, db *SQLRepository, ownerID any) []int {
+	t.Helper()
+	rows, err := db.DB.Query(`SELECT shed_id FROM todo_shed WHERE todo_id = ? ORDER BY shed_id`, ownerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var ids []int
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return ids
+}
+
+func TestSaveFormSyncsPivotStringSliceAndScalarPayloads(t *testing.T) {
+	cases := []struct {
+		name    string
+		payload any
+	}{
+		{"[]string", []string{"2"}},
+		{"string scalar", "2"},
+		{"int scalar", 2},
+		{"float64 scalar", float64(2)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := pivotPayloadDB(t)
+			res := pivotFormResource()
+			if _, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
+				"serial": "Todo",
+				"sheds":  tc.payload,
+			}, SaveUpdate, "1"); err != nil {
+				t.Fatalf("SaveForm payload %T %v: %v", tc.payload, tc.payload, err)
+			}
+			if got := attachedShedIDs(t, repo, "1"); !reflect.DeepEqual(got, []int{2}) {
+				t.Fatalf("pivot shed ids=%v want [2] (must not detach all)", got)
+			}
+		})
+	}
+}
+
+func TestSaveFormRejectsUnsupportedPivotPayloadShape(t *testing.T) {
+	cases := []struct {
+		name    string
+		payload any
+	}{
+		{"map", map[string]any{"unexpected": "x"}},
+		{"[]int", []int{2}},
+		{"bool", true},
+		{"nil", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := pivotPayloadDB(t)
+			res := pivotFormResource()
+			if _, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
+				"serial": "Todo",
+				"sheds":  tc.payload,
+			}, SaveUpdate, "1"); err == nil {
+				t.Fatalf("SaveForm payload %T %v: want error", tc.payload, tc.payload)
+			}
+			if got := attachedShedIDs(t, repo, "1"); !reflect.DeepEqual(got, []int{1}) {
+				t.Fatalf("pivot shed ids=%v want [1] unchanged", got)
+			}
+		})
+	}
+}
+
 func TestDeleteFormCallsFormAfterDelete(t *testing.T) {
 	repo := &fakeRepo{}
 	hooks := NewHooks()

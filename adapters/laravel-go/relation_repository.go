@@ -160,7 +160,7 @@ func (r *SQLRepository) Available(ctx context.Context, rc RelationContext) ([]Op
 	if !isPivotKind(m.Kind) {
 		return []Option{}, nil
 	}
-	sqlStr := fmt.Sprintf("SELECT r.%s, r.%s FROM %s r WHERE r.%s NOT IN (SELECT p.%s FROM %s p WHERE p.%s = %s)",
+	sqlStr := fmt.Sprintf("SELECT r.%s, r.%s FROM %s r WHERE r.%s NOT IN (SELECT p.%s FROM %s p WHERE p.%s = %s",
 		quoteIdent(d, m.relatedKey()), quoteIdent(d, m.relatedLabel()),
 		quoteIdent(d, m.RelatedTable), quoteIdent(d, m.relatedKey()),
 		quoteIdent(d, m.PivotRelatedKey), quoteIdent(d, m.PivotTable),
@@ -170,7 +170,7 @@ func (r *SQLRepository) Available(ctx context.Context, rc RelationContext) ([]Op
 		sqlStr += fmt.Sprintf(" AND p.%s = %s", quoteIdent(d, m.MorphName+"_type"), placeholder(d, 2))
 		args = append(args, rc.ownerMorphType())
 	}
-	sqlStr += " ORDER BY r." + quoteIdent(d, m.relatedLabel())
+	sqlStr += ") ORDER BY r." + quoteIdent(d, m.relatedLabel())
 	rows, err := r.db().QueryContext(ctx, sqlStr, args...)
 	if err != nil {
 		return nil, err
@@ -417,30 +417,25 @@ func (r *SQLRepository) UpdateRelated(ctx context.Context, rc RelationContext, r
 			values[k] = v
 		}
 	}
-	// Nested children may only be updated through their owner.
-	var scope []updateWhere
-	if m.Kind == "hasMany" || m.Kind == "morphMany" {
-		scope = append(scope, updateWhere{Column: m.ForeignKey, Value: rc.OwnerID})
-		if m.Kind == "morphMany" && IsValidIdentifier(m.MorphName) {
-			scope = append(scope, updateWhere{Column: m.MorphName + "_type", Value: rc.ownerMorphType()})
-		}
-	}
+	// A related row may only be mutated through its owner: hasMany/morphMany
+	// children by FK (+ morph type), pivot rows only while attached to the
+	// owner, and belongsTo rows only while the owner FK points at them.
 	// Check ownership explicitly: RowsAffected is a changed-row count on MySQL,
 	// so it cannot tell a foreign (or missing) row from an idempotent re-save.
-	if len(scope) > 0 {
-		owned, err := r.ownsRelated(ctx, m.RelatedTable, relatedID, scope)
-		if err != nil {
-			return err
-		}
-		if !owned {
-			return fmt.Errorf("update related: no matching related row")
-		}
+	scope := rc.ownerScope()
+	effectiveID, _, owned, err := r.resolveOwnedRelated(ctx, rc, relatedID)
+	if err != nil {
+		return err
 	}
+	if !owned {
+		return fmt.Errorf("update related: no matching related row")
+	}
+	relatedID = effectiveID
 	sqlStr, args := updateTable(m.RelatedTable, relatedID, values, r.dialect(), scope...)
 	if sqlStr == "" {
 		return nil
 	}
-	_, err := r.db().ExecContext(ctx, sqlStr, args...)
+	_, err = r.db().ExecContext(ctx, sqlStr, args...)
 	return err
 }
 
@@ -460,19 +455,123 @@ func (r *SQLRepository) ownsRelated(ctx context.Context, table, id string, scope
 	return true, nil
 }
 
+// ownerScope returns the owner predicates for hasMany/morphMany children:
+// the FK column, plus the morph type column for morphMany.
+func (rc RelationContext) ownerScope() []updateWhere {
+	m := rc.Manager
+	if m == nil || (m.Kind != "hasMany" && m.Kind != "morphMany") {
+		return nil
+	}
+	scope := []updateWhere{{Column: m.ForeignKey, Value: rc.OwnerID}}
+	if m.Kind == "morphMany" && IsValidIdentifier(m.MorphName) {
+		scope = append(scope, updateWhere{Column: m.MorphName + "_type", Value: rc.ownerMorphType()})
+	}
+	return scope
+}
+
+// resolveOwnedRelated verifies that relatedID belongs to the current owner
+// for the manager kind, and canonicalizes the identifiers used to address the
+// row afterwards. It returns the related row's `id` value (effectiveID), the
+// pivot related-key value (pivotID, for pivot kinds), and whether the row is
+// owned by the owner. A foreign or missing row reports owned=false.
+func (r *SQLRepository) resolveOwnedRelated(ctx context.Context, rc RelationContext, relatedID string) (effectiveID, pivotID string, owned bool, err error) {
+	m := rc.Manager
+	switch {
+	case m.Kind == "hasMany" || m.Kind == "morphMany":
+		owned, err := r.ownsRelated(ctx, m.RelatedTable, relatedID, rc.ownerScope())
+		if err != nil {
+			return "", "", false, err
+		}
+		return relatedID, relatedID, owned, nil
+	case isPivotKind(m.Kind):
+		// Related() already scopes by pivot FK and, for morphToMany, morph
+		// type. Callers address the row either by its `id` (the relation UI)
+		// or by the related-key value stored in the pivot (Sync/attach
+		// clients); accept either and canonicalize both forms.
+		rows, err := r.Related(ctx, rc)
+		if err != nil {
+			return "", "", false, err
+		}
+		key := m.relatedKey()
+		for _, row := range rows {
+			rowID := toString(row["id"])
+			pivotValue := toString(row[key])
+			if (rowID != "" && rowID == relatedID) || (pivotValue != "" && pivotValue == relatedID) {
+				if rowID == "" {
+					rowID = relatedID
+				}
+				if pivotValue == "" {
+					pivotValue = relatedID
+				}
+				return rowID, pivotValue, true, nil
+			}
+		}
+		return relatedID, relatedID, false, nil
+	case m.Kind == "belongsTo":
+		owned, err := r.belongsToOwned(ctx, rc, relatedID)
+		if err != nil {
+			return "", "", false, err
+		}
+		return relatedID, relatedID, owned, nil
+	}
+	return "", "", false, fmt.Errorf("relation kind %q: not implemented", m.Kind)
+}
+
+// belongsToOwned reports whether the owner row's FK currently points at
+// relatedID.
+func (r *SQLRepository) belongsToOwned(ctx context.Context, rc RelationContext, relatedID string) (bool, error) {
+	m := rc.Manager
+	if rc.Owner == nil || !IsValidIdentifier(rc.Owner.Table) || !IsValidIdentifier(m.ForeignKey) {
+		return false, fmt.Errorf("relation: invalid belongsTo identifiers")
+	}
+	d := r.dialect()
+	sqlStr := fmt.Sprintf("SELECT 1 FROM %s WHERE id = %s AND %s = %s LIMIT 1",
+		quoteIdent(d, rc.Owner.Table), placeholder(d, 1), quoteIdent(d, m.ForeignKey), placeholder(d, 2))
+	var one int
+	err := r.db().QueryRowContext(ctx, sqlStr, rc.OwnerID, relatedID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (r *SQLRepository) DeleteRelated(ctx context.Context, rc RelationContext, relatedID string) error {
 	if err := rc.validate(); err != nil {
 		return err
 	}
-	if isPivotKind(rc.Manager.Kind) || rc.Manager.Kind == "belongsTo" {
-		// belongsTo: clear the owner FK first, then remove the related row.
-		if err := r.Detach(ctx, rc, relatedID); err != nil {
+	// Only a row owned by this owner may be deleted: a hasMany/morphMany child
+	// by FK (+ morph type), a pivot row only while attached to the owner, and
+	// a belongsTo row only while the owner FK points at it.
+	effectiveID, pivotID, owned, err := r.resolveOwnedRelated(ctx, rc, relatedID)
+	if err != nil {
+		return err
+	}
+	if !owned {
+		return fmt.Errorf("delete related: no matching related row")
+	}
+	if isPivotKind(rc.Manager.Kind) {
+		if err := r.Detach(ctx, rc, pivotID); err != nil {
+			return err
+		}
+	} else if rc.Manager.Kind == "belongsTo" {
+		// Clear the owner FK first, then remove the related row. Ownership
+		// was verified above, so the FK is known to point at this row.
+		if err := r.Detach(ctx, rc, effectiveID); err != nil {
 			return err
 		}
 	}
 	d := r.dialect()
+	if scope := rc.ownerScope(); len(scope) > 0 {
+		where, args := scopedWhere(d, 1, effectiveID, scope)
+		sqlStr := fmt.Sprintf("DELETE FROM %s WHERE %s", quoteIdent(d, rc.Manager.RelatedTable), where)
+		_, err := r.db().ExecContext(ctx, sqlStr, args...)
+		return err
+	}
 	sqlStr := fmt.Sprintf("DELETE FROM %s WHERE id = %s", quoteIdent(d, rc.Manager.RelatedTable), placeholder(d, 1))
-	_, err := r.db().ExecContext(ctx, sqlStr, relatedID)
+	_, err = r.db().ExecContext(ctx, sqlStr, effectiveID)
 	return err
 }
 

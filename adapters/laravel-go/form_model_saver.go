@@ -2,6 +2,7 @@ package laravelgo
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 )
@@ -119,7 +120,10 @@ func saveRelations(ctx context.Context, repo Repository, res *Resource, ownerID 
 		}
 		switch m.Kind {
 		case "belongsToMany", "morphToMany":
-			ids, pivot := parseRelationItems(raw)
+			ids, pivot, err := parseRelationItems(raw)
+			if err != nil {
+				return err
+			}
 			if err := rr.Sync(ctx, rc, ids, pivot); err != nil {
 				return err
 			}
@@ -147,33 +151,47 @@ func relationID(raw any) string {
 }
 
 // parseRelationItems accepts ["2", {id: 1, amount: 9}] -> ids + pivot by id.
-func parseRelationItems(raw any) ([]string, map[string]map[string]any) {
-	ids := []string{}
+// As a convenience for Go and JSON/form clients it also accepts a []string
+// and a scalar id ("2", 2, 2.0) as a single-element list. Any other shape is
+// an error: silently treating it as an empty list would make Sync detach
+// every currently attached pivot row.
+func parseRelationItems(raw any) ([]string, map[string]map[string]any, error) {
 	pivot := map[string]map[string]any{}
-	items, ok := raw.([]any)
-	if !ok {
-		return ids, pivot
-	}
-	for _, item := range items {
-		switch v := item.(type) {
-		case map[string]any:
-			id := toString(v["id"])
-			if id == "" {
-				continue
-			}
-			ids = append(ids, id)
-			p := map[string]any{}
-			for k, val := range v {
-				if k != "id" {
-					p[k] = val
+	switch v := raw.(type) {
+	case []any:
+		ids := []string{}
+		for _, item := range v {
+			switch item := item.(type) {
+			case map[string]any:
+				id := toString(item["id"])
+				if id == "" {
+					continue
 				}
+				ids = append(ids, id)
+				p := map[string]any{}
+				for k, val := range item {
+					if k != "id" {
+						p[k] = val
+					}
+				}
+				pivot[id] = p
+			default:
+				ids = append(ids, toString(item))
 			}
-			pivot[id] = p
-		default:
-			ids = append(ids, toString(v))
 		}
+		return ids, pivot, nil
+	case []string:
+		return append([]string{}, v...), pivot, nil
+	case string:
+		if v == "" {
+			return nil, nil, fmt.Errorf("relation: empty related id")
+		}
+		return []string{v}, pivot, nil
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+		return []string{toString(v)}, pivot, nil
+	default:
+		return nil, nil, fmt.Errorf("relation: unsupported pivot payload type %T", raw)
 	}
-	return ids, pivot
 }
 
 func saveRelationChildren(ctx context.Context, rr RelationRepository, rc RelationContext, raw any) error {
