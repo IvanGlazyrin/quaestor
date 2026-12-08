@@ -2,7 +2,7 @@
  * FormEngine — schema-driven form (SOLID-split).
  * State + transport: useSchemaForm. Rendering: FormFieldsGrid/FormTabs/FormSecondaryTabs/SubmitBar.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSchemaForm } from "./useSchemaForm";
 import { filterFieldsForMode } from "./form-schema";
 import { FormFieldsGrid, type FieldRenderProps } from "./FormFieldsGrid";
@@ -44,6 +44,11 @@ export function FormEngine(props: FormEngineProps) {
 
   const form = useMemo(() => normalizeResource(resource).form, [resource]);
   const [relations, setRelations] = useState<Record<string, RelationManagerData>>(() => relationManagers ?? {});
+  // Compare by value: Inertia partial reloads send fresh props objects with unchanged data.
+  const relationsKey = JSON.stringify(relationManagers ?? {});
+  useEffect(() => {
+    setRelations(relationManagers ?? {});
+  }, [relationsKey]);
   const recordId = record ? String(record.id ?? "") : "";
   const relationEnabled = mode === "edit" && recordId !== "";
 

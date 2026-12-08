@@ -1,5 +1,6 @@
 /** Transport for RelationManager actions (SOLID: UI emits intents, this hook talks HTTP). */
 import { useCallback } from "react";
+import { toast } from "sonner";
 import { jsonHeaders } from "@/lib/http";
 import type { RelationManagerData } from "@quaestor/spec";
 
@@ -24,13 +25,18 @@ export function useRelationActions({
   const url = `${baseUrl}/${recordId}/${relation}`;
 
   const request = useCallback(async (method: string, suffix = "", body?: unknown) => {
-    const res = await fetch(url + suffix, {
-      method,
-      headers: jsonHeaders,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    if (!res.ok) throw new Error(`relation ${method} failed (${res.status})`);
-    onData((await res.json()) as RelationManagerData);
+    try {
+      const res = await fetch(url + suffix, {
+        method,
+        headers: jsonHeaders,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`relation ${method} failed (${res.status})`);
+      onData((await res.json()) as RelationManagerData);
+    } catch {
+      // RelationManager does not await these callbacks — never leave a rejected promise behind.
+      toast.error("Не удалось обновить связи");
+    }
   }, [url, onData]);
 
   if (!enabled) return {};

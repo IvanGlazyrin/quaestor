@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, renderHook, act } from "@testing-library/react";
+import { toast } from "sonner";
 import { FormEngine } from "@/engines/form/FormEngine";
 import { useRelationActions } from "@/engines/relation/useRelationActions";
-import type { ResourceSchema } from "@quaestor/spec";
+import type { RelationManagerData, ResourceSchema } from "@quaestor/spec";
 
 const resource: ResourceSchema = {
   resource: "todos",
@@ -69,6 +70,31 @@ describe("RelationManager wiring", () => {
     expect(await screen.findByText("New shed")).toBeInTheDocument();
   });
 
+  it("shows an error toast instead of an unhandled rejection when a relation request fails", async () => {
+    const errorSpy = vi.spyOn(toast, "error");
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: false, status: 500 }) as Response);
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <FormEngine
+        resource={resource}
+        record={{ id: 7, name: "Todo" }}
+        mode="edit"
+        submitUrl="/admin/todos/7"
+        baseUrl="/admin/todos"
+        relationManagers={{ sheds: { attached: [], available: [] } }}
+        onSubmit={() => {}}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
+    fireEvent.change(screen.getByPlaceholderText("Название"), { target: { value: "Broken shed" } });
+    fireEvent.click(screen.getByRole("button", { name: /Создать/ }));
+
+    // A rejection here would be reported by Vitest as an unhandled error and fail the file.
+    await waitFor(() => expect(errorSpy).toHaveBeenCalledWith("Не удалось обновить связи"));
+  });
+
   it("sends attach and detach/delete intents to the correct relation URLs", async () => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => jsonResponse({ attached: [], available: [] }));
     vi.stubGlobal("fetch", fetchMock);
@@ -96,5 +122,49 @@ describe("RelationManager wiring", () => {
       baseUrl: "/admin/todos", recordId: "", relation: "sheds", enabled: false, onData: vi.fn(),
     }));
     expect(result.current).toEqual({});
+  });
+
+  it("re-seeds relation data when relationManagers changes on a partial reload", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ attached: [], available: [] })));
+    const formProps = (data: RelationManagerData) => ({
+      resource,
+      record: { id: 7, name: "Todo" },
+      mode: "edit" as const,
+      submitUrl: "/admin/todos/7",
+      baseUrl: "/admin/todos",
+      relationManagers: { sheds: data },
+      onSubmit: () => {},
+    });
+
+    const { rerender } = render(<FormEngine {...formProps({ attached: [], available: [] })} />);
+    fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
+    expect(screen.getByText("Пусто.")).toBeInTheDocument();
+
+    rerender(<FormEngine {...formProps({ attached: [{ id: 3, name: "Reloaded shed" }], available: [] })} />);
+    expect(await screen.findByText("Reloaded shed")).toBeInTheDocument();
+  });
+
+  it("keeps locally updated relation data on an unrelated parent re-render", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ attached: [{ id: 2, name: "New shed" }], available: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const formProps = () => ({
+      resource,
+      record: { id: 7, name: "Todo" },
+      mode: "edit" as const,
+      submitUrl: "/admin/todos/7",
+      baseUrl: "/admin/todos",
+      relationManagers: { sheds: { attached: [], available: [] } },
+      onSubmit: () => {},
+    });
+
+    const { rerender } = render(<FormEngine {...formProps()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
+    fireEvent.change(screen.getByPlaceholderText("Название"), { target: { value: "New shed" } });
+    fireEvent.click(screen.getByRole("button", { name: /Создать/ }));
+    expect(await screen.findByText("New shed")).toBeInTheDocument();
+
+    // Same prop content, fresh object identity: the local action result must survive.
+    rerender(<FormEngine {...formProps()} />);
+    expect(screen.getByText("New shed")).toBeInTheDocument();
   });
 });
