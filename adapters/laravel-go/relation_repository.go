@@ -3,6 +3,7 @@ package laravelgo
 import (
 	"context"
 	"fmt"
+	"sort"
 )
 
 // RelationContext identifies one RelationManager instance for an owner record.
@@ -75,6 +76,28 @@ func (rc RelationContext) ownerMorphType() string {
 	return rc.Owner.Resource
 }
 
+// relatedSafeColumns whitelists create/update payload keys for the related
+// resource. Uses the related resource schema when resolvable; otherwise falls
+// back to the declarative relation columns (label, FK, morph type).
+func (rc RelationContext) relatedSafeColumns() map[string]bool {
+	if rc.Related != nil {
+		return SafeColumns(rc.Related)
+	}
+	m := rc.Manager
+	out := map[string]bool{}
+	add := func(name string) {
+		if IsValidIdentifier(name) {
+			out[name] = true
+		}
+	}
+	add(m.LabelField)
+	add(m.ForeignKey)
+	if m.MorphName != "" {
+		add(m.MorphName + "_type")
+	}
+	return out
+}
+
 func (r *SQLRepository) Related(ctx context.Context, rc RelationContext) ([]map[string]any, error) {
 	if err := rc.validate(); err != nil {
 		return nil, err
@@ -98,7 +121,32 @@ func (r *SQLRepository) Related(ctx context.Context, rc RelationContext) ([]map[
 		defer rows.Close()
 		return scanRows(rows)
 	}
-	return nil, fmt.Errorf("relation kind %q: not implemented yet", m.Kind)
+	switch m.Kind {
+	case "hasMany", "morphMany":
+		sqlStr := fmt.Sprintf("SELECT * FROM %s WHERE %s = %s",
+			quoteIdent(d, m.RelatedTable), quoteIdent(d, m.ForeignKey), placeholder(d, 1))
+		args := []any{rc.OwnerID}
+		if m.Kind == "morphMany" && IsValidIdentifier(m.MorphName) {
+			sqlStr += fmt.Sprintf(" AND %s = %s", quoteIdent(d, m.MorphName+"_type"), placeholder(d, 2))
+			args = append(args, rc.ownerMorphType())
+		}
+		rows, err := r.db().QueryContext(ctx, sqlStr, args...)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		return scanRows(rows)
+	case "belongsTo":
+		sqlStr := fmt.Sprintf("SELECT r.* FROM %s r WHERE r.id = (SELECT o.%s FROM %s o WHERE o.id = %s)",
+			quoteIdent(d, m.RelatedTable), quoteIdent(d, m.ForeignKey), quoteIdent(d, rc.Owner.Table), placeholder(d, 1))
+		rows, err := r.db().QueryContext(ctx, sqlStr, rc.OwnerID)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		return scanRows(rows)
+	}
+	return nil, fmt.Errorf("relation kind %q: not implemented", m.Kind)
 }
 
 func (r *SQLRepository) Available(ctx context.Context, rc RelationContext) ([]Option, error) {
@@ -142,6 +190,15 @@ func (r *SQLRepository) Attach(ctx context.Context, rc RelationContext, relatedI
 	if err := rc.validate(); err != nil {
 		return err
 	}
+	if rc.Manager.Kind == "belongsTo" {
+		// belongsTo: the owner holds the FK, so attaching points it at the related row.
+		m := rc.Manager
+		d := r.dialect()
+		sqlStr := fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = %s",
+			quoteIdent(d, rc.Owner.Table), quoteIdent(d, m.ForeignKey), placeholder(d, 1), placeholder(d, 2))
+		_, err := r.db().ExecContext(ctx, sqlStr, relatedID, rc.OwnerID)
+		return err
+	}
 	if !isPivotKind(rc.Manager.Kind) {
 		return fmt.Errorf("attach: not a pivot relation")
 	}
@@ -175,6 +232,15 @@ func (r *SQLRepository) Attach(ctx context.Context, rc RelationContext, relatedI
 
 func (r *SQLRepository) Detach(ctx context.Context, rc RelationContext, relatedID string) error {
 	if err := rc.validate(); err != nil {
+		return err
+	}
+	if rc.Manager.Kind == "belongsTo" {
+		// belongsTo: detaching clears the owner's FK.
+		m := rc.Manager
+		d := r.dialect()
+		sqlStr := fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = %s",
+			quoteIdent(d, rc.Owner.Table), quoteIdent(d, m.ForeignKey), placeholder(d, 1), placeholder(d, 2))
+		_, err := r.db().ExecContext(ctx, sqlStr, nil, rc.OwnerID)
 		return err
 	}
 	if !isPivotKind(rc.Manager.Kind) {
@@ -276,4 +342,121 @@ func (r *SQLRepository) updatePivot(ctx context.Context, rc RelationContext, rel
 	return err
 }
 
-// remaining methods (CreateRelated/UpdateRelated/DeleteRelated) are Task 3.
+func (r *SQLRepository) CreateRelated(ctx context.Context, rc RelationContext, data map[string]any) (any, error) {
+	if err := rc.validate(); err != nil {
+		return nil, err
+	}
+	m := rc.Manager
+	d := r.dialect()
+	safe := rc.relatedSafeColumns()
+	values := map[string]any{}
+	for k, v := range data {
+		if safe[k] {
+			values[k] = v
+		}
+	}
+	switch m.Kind {
+	case "hasMany", "morphMany":
+		if !IsValidIdentifier(m.ForeignKey) {
+			return nil, fmt.Errorf("create related: invalid foreignKey %q", m.ForeignKey)
+		}
+		values[m.ForeignKey] = rc.OwnerID
+		if m.Kind == "morphMany" && IsValidIdentifier(m.MorphName) {
+			values[m.MorphName+"_type"] = rc.ownerMorphType()
+		}
+	}
+	sqlStr, args := insertInto(m.RelatedTable, values, d)
+	if sqlStr == "" {
+		return nil, fmt.Errorf("create related: no columns")
+	}
+	res2, err := r.db().ExecContext(ctx, sqlStr, args...)
+	if err != nil {
+		return nil, err
+	}
+	id, _ := res2.LastInsertId()
+	if isPivotKind(m.Kind) {
+		if err := r.Attach(ctx, rc, toString(id), nil); err != nil {
+			return nil, err
+		}
+	}
+	return id, nil
+}
+
+func (r *SQLRepository) UpdateRelated(ctx context.Context, rc RelationContext, relatedID string, data map[string]any) error {
+	if err := rc.validate(); err != nil {
+		return err
+	}
+	if rc.Related == nil {
+		return fmt.Errorf("update related: related resource schema required")
+	}
+	safe := SafeColumns(rc.Related)
+	values := map[string]any{}
+	for k, v := range data {
+		if safe[k] && k != "id" {
+			values[k] = v
+		}
+	}
+	sqlStr, args := updateTable(rc.Manager.RelatedTable, relatedID, values, r.dialect())
+	if sqlStr == "" {
+		return nil
+	}
+	_, err := r.db().ExecContext(ctx, sqlStr, args...)
+	return err
+}
+
+func (r *SQLRepository) DeleteRelated(ctx context.Context, rc RelationContext, relatedID string) error {
+	if err := rc.validate(); err != nil {
+		return err
+	}
+	if isPivotKind(rc.Manager.Kind) || rc.Manager.Kind == "belongsTo" {
+		// belongsTo: clear the owner FK first, then remove the related row.
+		if err := r.Detach(ctx, rc, relatedID); err != nil {
+			return err
+		}
+	}
+	d := r.dialect()
+	sqlStr := fmt.Sprintf("DELETE FROM %s WHERE id = %s", quoteIdent(d, rc.Manager.RelatedTable), placeholder(d, 1))
+	_, err := r.db().ExecContext(ctx, sqlStr, relatedID)
+	return err
+}
+
+func insertInto(table string, values map[string]any, d Dialect) (string, []any) {
+	if !IsValidIdentifier(table) || len(values) == 0 {
+		return "", nil
+	}
+	cols := make([]string, 0, len(values))
+	for k := range values {
+		if IsValidIdentifier(k) {
+			cols = append(cols, k)
+		}
+	}
+	sort.Strings(cols)
+	ph := make([]string, len(cols))
+	args := make([]any, len(cols))
+	for i, c := range cols {
+		ph[i] = placeholder(d, i+1)
+		args[i] = values[c]
+	}
+	return fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", quoteIdent(d, table), quoteCols(d, cols), joinComma(ph)), args
+}
+
+func updateTable(table, id string, values map[string]any, d Dialect) (string, []any) {
+	if !IsValidIdentifier(table) || len(values) == 0 {
+		return "", nil
+	}
+	cols := make([]string, 0, len(values))
+	for k := range values {
+		if IsValidIdentifier(k) {
+			cols = append(cols, k)
+		}
+	}
+	sort.Strings(cols)
+	sets := make([]string, len(cols))
+	args := make([]any, len(cols))
+	for i, c := range cols {
+		sets[i] = quoteIdent(d, c) + " = " + placeholder(d, i+1)
+		args[i] = values[c]
+	}
+	args = append(args, id)
+	return fmt.Sprintf("UPDATE %s SET %s WHERE id = %s", quoteIdent(d, table), joinComma(sets), placeholder(d, len(cols)+1)), args
+}

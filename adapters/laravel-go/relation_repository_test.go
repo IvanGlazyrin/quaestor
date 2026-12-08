@@ -240,3 +240,103 @@ func TestRelationRepositoryMorphToManyUpdateDetach(t *testing.T) {
 		t.Fatalf("morph detach touched other morph type, count=%d", count)
 	}
 }
+
+func TestRelationRepositoryHasManyAndBelongsTo(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE owners (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, shed_id INTEGER)`,
+		`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, owner_id INTEGER)`,
+		`INSERT INTO owners (id, name, shed_id) VALUES (1, 'Owner', 2)`,
+		`INSERT INTO sheds (id, name) VALUES (1, 'North'), (2, 'South')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	ctx := context.Background()
+	ownerRes := &Resource{Resource: "owners", Table: "owners"}
+	relatedRes := &Resource{Resource: "sheds", Table: "sheds", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"name":    {Type: "text"},
+		"owner_id": {Type: "number"},
+	}}}
+
+	// hasMany: sheds.owner_id -> owners.id
+	hm := RelationManager{Kind: "hasMany", RelatedTable: "sheds", ForeignKey: "owner_id", LabelField: "name"}
+	rc := RelationContext{Manager: &hm, Owner: ownerRes, OwnerID: "1", Related: relatedRes}
+
+	if _, err := repo.CreateRelated(ctx, rc, map[string]any{"name": "New shed"}); err != nil {
+		t.Fatal(err)
+	}
+	related, err := repo.Related(ctx, rc)
+	if err != nil || len(related) != 1 || toString(related[0]["name"]) != "New shed" {
+		t.Fatalf("hasMany related=%v err=%v", related, err)
+	}
+	id := toString(related[0]["id"])
+	if err := repo.UpdateRelated(ctx, rc, id, map[string]any{"name": "Renamed"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.DeleteRelated(ctx, rc, id); err != nil {
+		t.Fatal(err)
+	}
+	related, _ = repo.Related(ctx, rc)
+	if len(related) != 0 {
+		t.Fatalf("after delete: %v", related)
+	}
+
+	// belongsTo: owners.shed_id -> sheds.id
+	bt := RelationManager{Kind: "belongsTo", RelatedTable: "sheds", ForeignKey: "shed_id", LabelField: "name"}
+	rc = RelationContext{Manager: &bt, Owner: ownerRes, OwnerID: "1", Related: relatedRes}
+	rel, err := repo.Related(ctx, rc)
+	if err != nil || len(rel) != 1 || toString(rel[0]["name"]) != "South" {
+		t.Fatalf("belongsTo related=%v err=%v", rel, err)
+	}
+	if err := repo.Attach(ctx, rc, "1", nil); err != nil {
+		t.Fatal(err)
+	}
+	rel, _ = repo.Related(ctx, rc)
+	if len(rel) != 1 || toString(rel[0]["name"]) != "North" {
+		t.Fatalf("belongsTo after attach: %v", rel)
+	}
+
+	// belongsTo detach clears the owner FK; related delete detaches first, then removes the row.
+	if err := repo.Detach(ctx, rc, "1"); err != nil {
+		t.Fatal(err)
+	}
+	if rel, _ = repo.Related(ctx, rc); len(rel) != 0 {
+		t.Fatalf("belongsTo after detach: %v", rel)
+	}
+	if err := repo.Attach(ctx, rc, "2", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.DeleteRelated(ctx, rc, "2"); err != nil {
+		t.Fatal(err)
+	}
+	if rel, _ = repo.Related(ctx, rc); len(rel) != 0 {
+		t.Fatalf("belongsTo after delete: %v", rel)
+	}
+}
+
+func TestRelationRepositoryMorphMany(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE comments (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT, commentable_type TEXT, commentable_id INTEGER)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	rc := RelationContext{
+		Manager: &RelationManager{Kind: "morphMany", RelatedTable: "comments", ForeignKey: "commentable_id", MorphName: "commentable", LabelField: "body"},
+		Owner:   &Resource{Resource: "todos", Table: "todos", ModelClass: "App\\Todo"},
+		OwnerID: "5",
+	}
+	if _, err := repo.CreateRelated(context.Background(), rc, map[string]any{"body": "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.Related(context.Background(), rc)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("morph related=%v err=%v", got, err)
+	}
+}
