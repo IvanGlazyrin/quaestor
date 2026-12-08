@@ -2,7 +2,7 @@
  * FormEngine — schema-driven form (SOLID-split).
  * State + transport: useSchemaForm. Rendering: FormFieldsGrid/FormTabs/FormSecondaryTabs/SubmitBar.
  */
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useSchemaForm } from "./useSchemaForm";
 import { filterFieldsForMode } from "./form-schema";
 import { FormFieldsGrid, type FieldRenderProps } from "./FormFieldsGrid";
@@ -10,9 +10,10 @@ import { FormTabs } from "./FormTabs";
 import { FormSecondaryTabs } from "./FormSecondaryTabs";
 import { SubmitBar } from "./SubmitBar";
 import { RelationManager } from "@/engines/relation/RelationManager";
+import { useRelationActions } from "@/engines/relation/useRelationActions";
 import { registerBuiltinWidgets } from "@/widgets/register-builtins";
 import { getPath } from "@/lib/format";
-import type { FieldSchema, FormProps, FormFields, ResourceRecord } from "@quaestor/spec";
+import type { FieldSchema, FormProps, FormFields, RelationManagerData, ResourceRecord } from "@quaestor/spec";
 import { normalizeResource } from "@quaestor/spec/normalize-resource";
 
 registerBuiltinWidgets();
@@ -42,6 +43,9 @@ export function FormEngine(props: FormEngineProps) {
   } = props;
 
   const form = useMemo(() => normalizeResource(resource).form, [resource]);
+  const [relations, setRelations] = useState<Record<string, RelationManagerData>>(() => relationManagers ?? {});
+  const recordId = record ? String(record.id ?? "") : "";
+  const relationEnabled = mode === "edit" && recordId !== "";
 
   const { rhf, control, processing, handleSubmit } = useSchemaForm({
     form, record, serverErrors, method, submitUrl, mode, onSubmit,
@@ -49,21 +53,25 @@ export function FormEngine(props: FormEngineProps) {
 
   const renderRelationManager = (name: string, schema: FieldSchema) => {
     if (!schema.relationManager) return null;
-    const relKey = schema.relation ?? name;
-    const rmData = relationManagers?.[name] ?? relationManagers?.[relKey];
+    // normalizeResource fills an absent relation with "" — fall back on the field name.
+    const relKey = schema.relation || name;
+    const rmData = relations[name] ?? relations[relKey] ?? relationManagers?.[name] ?? relationManagers?.[relKey];
     const attached = rmData?.attached ?? (Array.isArray(record?.[relKey]) ? (record[relKey] as ResourceRecord[]) : Array.isArray(record?.[name]) ? (record[name] as ResourceRecord[]) : []);
     const available = rmData?.available ?? relationOptions?.[name] ?? relationOptions?.[relKey] ?? [];
     return (
-      <RelationManager
-        schema={schema.relationManager}
+      <RelationManagerField
+        key={name}
+        schema={schema}
+        baseUrl={baseUrl}
+        recordId={recordId}
+        enabled={relationEnabled}
         relation={relKey}
-        attached={attached}
-        available={available}
-        onAttach={onRelationAttach ? (id) => onRelationAttach(relKey, id) : undefined}
-        onDetach={onRelationDetach ? (id) => onRelationDetach(relKey, id) : undefined}
-        onCreate={onRelationCreate ? (vals) => onRelationCreate(relKey, vals) : undefined}
-        onDelete={onRelationDelete ? (id) => onRelationDelete(relKey, id) : undefined}
-        triggerLabel="Управлять связями"
+        data={{ attached, available }}
+        onData={(d) => setRelations((s) => ({ ...s, [name]: d }))}
+        externalOnAttach={onRelationAttach ? (id) => onRelationAttach(relKey, id) : undefined}
+        externalOnDetach={onRelationDetach ? (id) => onRelationDetach(relKey, id) : undefined}
+        externalOnCreate={onRelationCreate ? (vals) => onRelationCreate(relKey, vals) : undefined}
+        externalOnDelete={onRelationDelete ? (id) => onRelationDelete(relKey, id) : undefined}
       />
     );
   };
@@ -100,6 +108,43 @@ export function FormEngine(props: FormEngineProps) {
         )}
       </div>
     </form>
+  );
+}
+
+interface RelationManagerFieldProps {
+  schema: FieldSchema;
+  relation: string;
+  baseUrl: string;
+  recordId: string;
+  enabled: boolean;
+  data: RelationManagerData;
+  onData: (data: RelationManagerData) => void;
+  /** Legacy explicit callbacks take precedence over the HTTP transport. */
+  externalOnAttach?: (id: string | number) => void | Promise<void>;
+  externalOnDetach?: (id: string | number) => void | Promise<void>;
+  externalOnCreate?: (values: ResourceRecord) => void | Promise<void>;
+  externalOnDelete?: (id: string | number) => void | Promise<void>;
+}
+
+function RelationManagerField({
+  schema, relation, baseUrl, recordId, enabled, data, onData,
+  externalOnAttach, externalOnDetach, externalOnCreate, externalOnDelete,
+}: RelationManagerFieldProps) {
+  // Hook must be called unconditionally; `enabled` only gates the returned callbacks.
+  const actions = useRelationActions({ baseUrl, recordId, relation, enabled, onData });
+  if (!schema.relationManager) return null;
+  return (
+    <RelationManager
+      schema={schema.relationManager}
+      relation={relation}
+      attached={data.attached ?? []}
+      available={data.available ?? []}
+      onAttach={externalOnAttach ?? actions.onAttach}
+      onDetach={externalOnDetach ?? actions.onDetach}
+      onCreate={externalOnCreate ?? actions.onCreate}
+      onDelete={externalOnDelete ?? actions.onDelete}
+      triggerLabel="Управлять связями"
+    />
   );
 }
 

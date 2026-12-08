@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ListEngine } from "@/engines/list/ListEngine";
 import { FormEngine } from "@/engines/form/FormEngine";
 import { humanize } from "@/lib/format";
+import { jsonHeaders } from "@/lib/http";
 import { widgetRegistry } from "@/widgets/widget-registry";
 import type {
   BuilderProps,
@@ -634,8 +635,6 @@ function NavigationTab({ api, res, setRes, initialKeys, navigation, onSave, savi
 }
 
 /* ---------------- helpers ---------------- */
-
-const jsonHeaders = { "Content-Type": "application/json" };
 
 function clone<T>(v: T): T { return JSON.parse(JSON.stringify(v)); }
 function replace<T>(arr: T[], i: number, v: T): T[] { const c = arr.slice(); c[i] = v; return c; }
