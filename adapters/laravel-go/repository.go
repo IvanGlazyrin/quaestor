@@ -17,15 +17,15 @@ type CRUDRepository interface {
 	BulkDelete(ctx context.Context, res *Resource, ids []string) error
 }
 
-// RelationRepository provides options for relation fields.
-type RelationRepository interface {
+// RelationOptionsRepository provides options for relation fields.
+type RelationOptionsRepository interface {
 	RelationOptions(ctx context.Context, model, labelField, valueField, search string, limit int) ([]Option, error)
 }
 
 // Repository combines CRUD + relations.
 type Repository interface {
 	CRUDRepository
-	RelationRepository
+	RelationOptionsRepository
 }
 
 // SQLRepository is a database/sql-backed Repository with whitelisted SQL.

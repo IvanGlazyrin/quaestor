@@ -116,6 +116,9 @@ type FormSchema struct {
 }
 
 type FieldSchema struct {
+	// Name is the column/field key; required for relation pivot fields
+	// (e.g. `amount` in belongsToMany pivots), where the map key carries no meaning.
+	Name        string `yaml:"name,omitempty" json:"name,omitempty"`
 	Label       string `yaml:"label,omitempty" json:"label,omitempty"`
 	Type        string `yaml:"type" json:"type"`
 	Span        string `yaml:"span,omitempty" json:"span,omitempty"` // left|right|full
