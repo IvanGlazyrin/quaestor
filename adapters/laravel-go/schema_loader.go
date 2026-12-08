@@ -194,6 +194,11 @@ func ValidateResource(r *Resource) error {
 			}
 		}
 	}
+	for _, f := range FlattenFields(r.Form) {
+		if err := validateRelationManager(f.RelationManager); err != nil {
+			return fmt.Errorf("resource %q: %w", r.Resource, err)
+		}
+	}
 	return nil
 }
 
@@ -207,6 +212,32 @@ func validateFields(fields map[string]FieldSchema) error {
 		}
 		if f.Span != "" && f.Span != "left" && f.Span != "right" && f.Span != "full" && f.Span != "adaptive" && f.Span != "auto" {
 			return fmt.Errorf("field %q: invalid span %q", name, f.Span)
+		}
+	}
+	return nil
+}
+
+// validateRelationManager checks declarative relation metadata before it can reach SQL.
+func validateRelationManager(m *RelationManager) error {
+	if m == nil {
+		return nil
+	}
+	switch m.Kind {
+	case "hasMany", "hasOne", "belongsTo", "morphMany", "morphTo":
+		if !IsValidIdentifier(m.RelatedTable) || !IsValidIdentifier(m.ForeignKey) {
+			return fmt.Errorf("relation kind %q: relatedTable and foreignKey must be identifiers", m.Kind)
+		}
+	case "belongsToMany", "morphToMany":
+		if !IsValidIdentifier(m.RelatedTable) || !IsValidIdentifier(m.PivotTable) ||
+			!IsValidIdentifier(m.PivotForeignKey) || !IsValidIdentifier(m.PivotRelatedKey) {
+			return fmt.Errorf("relation kind %q: relatedTable, pivotTable, pivotForeignKey, pivotRelatedKey required", m.Kind)
+		}
+	default:
+		return fmt.Errorf("relation kind %q: unsupported", m.Kind)
+	}
+	for _, id := range []string{m.LabelField, m.ValueField, m.MorphName} {
+		if id != "" && !IsValidIdentifier(id) {
+			return fmt.Errorf("relation: invalid identifier %q", id)
 		}
 	}
 	return nil

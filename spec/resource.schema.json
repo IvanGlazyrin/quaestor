@@ -313,6 +313,30 @@
         "model": {
           "type": "string"
         },
+        "relatedTable": {
+          "type": "string"
+        },
+        "labelField": {
+          "type": "string"
+        },
+        "valueField": {
+          "type": "string"
+        },
+        "foreignKey": {
+          "type": "string"
+        },
+        "pivotTable": {
+          "type": "string"
+        },
+        "pivotForeignKey": {
+          "type": "string"
+        },
+        "pivotRelatedKey": {
+          "type": "string"
+        },
+        "morphName": {
+          "type": "string"
+        },
         "pivotFields": {
           "type": "array",
           "items": {

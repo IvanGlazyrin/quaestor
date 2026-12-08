@@ -436,6 +436,20 @@ export interface RelationManagerSchema {
   resource?: string;
   /** Related table / model. */
   model?: string;
+  /** Related table for generic SQL relations. */
+  relatedTable?: string;
+  /** Column shown in lists / attach pickers. */
+  labelField?: string;
+  /** Column submitted as the related value. */
+  valueField?: string;
+  /** FK column: on relatedTable for hasMany, on the owner for belongsTo. */
+  foreignKey?: string;
+  /** Pivot table for belongsToMany / morphToMany. */
+  pivotTable?: string;
+  pivotForeignKey?: string;
+  pivotRelatedKey?: string;
+  /** Morph type base name (e.g. "commentable" -> commentable_type/commentable_id). */
+  morphName?: string;
   /** Pivot fields for belongsToMany. */
   pivotFields?: FieldSchema[];
   /** Columns shown inside the manager. */

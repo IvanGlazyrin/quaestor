@@ -195,6 +195,19 @@ type RelationManager struct {
 	Kind     string `yaml:"kind" json:"kind"`
 	Resource string `yaml:"resource,omitempty" json:"resource,omitempty"`
 	Model    string `yaml:"model,omitempty" json:"model,omitempty"`
+
+	// Declarative SQL metadata (no Go models needed).
+	RelatedTable    string        `yaml:"relatedTable,omitempty" json:"relatedTable,omitempty"`
+	LabelField      string        `yaml:"labelField,omitempty" json:"labelField,omitempty"`
+	ValueField      string        `yaml:"valueField,omitempty" json:"valueField,omitempty"`
+	ForeignKey      string        `yaml:"foreignKey,omitempty" json:"foreignKey,omitempty"`
+	PivotTable      string        `yaml:"pivotTable,omitempty" json:"pivotTable,omitempty"`
+	PivotForeignKey string        `yaml:"pivotForeignKey,omitempty" json:"pivotForeignKey,omitempty"`
+	PivotRelatedKey string        `yaml:"pivotRelatedKey,omitempty" json:"pivotRelatedKey,omitempty"`
+	PivotFields     []FieldSchema `yaml:"pivotFields,omitempty" json:"pivotFields,omitempty"`
+	MorphName       string        `yaml:"morphName,omitempty" json:"morphName,omitempty"`
+	Columns         []Column      `yaml:"columns,omitempty" json:"columns,omitempty"`
+
 	// Pointers so an explicit `false` survives JSON (`omitempty` on bool drops it,
 	// and the UI treats a missing flag as allowed).
 	AllowCreate *bool `yaml:"allowCreate,omitempty" json:"allowCreate,omitempty"`
