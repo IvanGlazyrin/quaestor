@@ -9,3 +9,6 @@ packages/ui/dist/
 #   adapters/laravel-go/ui/dist  (go:embed / vendor / rust-embed)
 
 NUL
+
+# subagent-driven-development scratch (ledger, briefs, review packages)
+.superpowers/
