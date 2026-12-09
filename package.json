@@ -14,7 +14,12 @@
     "build:ui": "npm run build --workspace @quaestor/ui",
     "test": "npm test --workspaces --if-present",
     "test:ui": "npm test --workspace @quaestor/ui",
+    "docs:dev": "vitepress dev docs-site",
+    "docs:build": "vitepress build docs-site",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "vitepress": "^1.6.4"
+  }
 }

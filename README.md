@@ -65,7 +65,7 @@ form:
   Nothing from HTTP is interpolated into SQL.
 - **UI independence** — `packages/ui` depends only on `spec/inertia-contract.ts`.
 - **Single UI kit** — base controls come from shadcn/ui.
-- **Go 1.27** — `adapters/laravel-go` `go.mod` targets `go 1.27` (installed `go1.27.3`; only external dep `gopkg.in/yaml.v3`).
+- **Go 1.27** — `adapters/laravel-go` `go.mod` targets `go 1.27` (installed `go1.27.3`; external deps `gopkg.in/yaml.v3` and `modernc.org/sqlite` for tests).
 - **Builder dev-only** — `/admin/builder` is registered only when
   `APP_ENV`/`Env` is `local`/`development`.
 - **YAML source of truth** — form/list settings live in repo files, never the DB.
@@ -91,14 +91,22 @@ a.Hooks.ExtendList("todos", func(l *laravelgo.ListSchema) { /* add columns */ })
 
 mux := http.NewServeMux()
 a.RegisterRoutes(mux)
+// GET    /admin                              (redirects to first resource)
 // GET    /admin/{resource}
 // GET    /admin/{resource}/create
 // GET    /admin/{resource}/{id}/edit
+// GET    /admin/{resource}/{id}/preview
 // POST   /admin/{resource}
 // PUT    /admin/{resource}/{id}
+// PATCH  /admin/{resource}/{id}
 // DELETE /admin/{resource}/{id}
 // POST   /admin/{resource}/bulk-delete
+// GET    /admin/{resource}/{id}/{relation}
+// POST   /admin/{resource}/{id}/{relation}
+// PUT    /admin/{resource}/{id}/{relation}/{relatedId}
+// DELETE /admin/{resource}/{id}/{relation}/{relatedId}
 // POST   /admin/upload
+// GET    /_quaestor/uploads/{file}
 // GET    /admin/builder   (dev only)
 // static /_quaestor/assets/*  (embedded UI)
 ```

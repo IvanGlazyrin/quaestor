@@ -12,3 +12,10 @@ NUL
 
 # subagent-driven-development scratch (ledger, briefs, review packages)
 .superpowers/
+
+# VitePress build output
+docs-site/.vitepress/cache/
+docs-site/.vitepress/dist/
+
+# VitePress cache at repo root (scratch)
+.vitepress/cache/
