@@ -26,7 +26,7 @@ The source lives at [github.com/IvanGlazyrin/quaestor](https://github.com/IvanGl
    - Laravel-style `rules` validation plus `dependsOn` / `trigger`
 3. **Backend adapters** (`adapters/`)
    - `adapters/laravel-go/` - reference Go adapter
-   - `adapters/laravel-php/`, `adapters/laravel-rust/` - in progress
+   - `adapters/laravel-php/` - partial; `adapters/laravel-rust/` - not implemented yet
 
 ## Resource schema
 
