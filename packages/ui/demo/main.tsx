@@ -4,7 +4,11 @@
  */
 import { useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { useForm, Controller, type Control } from "react-hook-form";
 import "../src/styles/globals.css";
+import { registerBuiltinWidgets } from "../src/widgets/register-builtins";
+import { RepeaterWidget } from "../src/widgets/repeater-widget";
+import { NestedFormWidget } from "../src/widgets/nested-form-widget";
 
 import {
   TextWidget, EmailWidget, PasswordWidget, TextareaWidget, NumberWidget,
@@ -17,6 +21,9 @@ import {
 } from "../src/widgets/october-widgets";
 import { RichTextWidget, MarkdownWidget, CodeEditorWidget, ColorPickerWidget, TagListWidget } from "../src/widgets/extra-widgets";
 import type { SelectOption } from "@quaestor/spec";
+
+// Nested widgets (repeater/nestedform) render their children through the registry.
+registerBuiltinWidgets();
 
 const options: SelectOption[] = [
   { value: "open", label: "Open" },
@@ -56,6 +63,14 @@ function Gallery() {
   const [code, setCode] = useState("resource: todos");
   const [rich, setRich] = useState("Rich text");
   const [checked, setChecked] = useState<string[]>(["one"]);
+  const rhf = useForm({
+    defaultValues: {
+      items: [{ name: "First item", qty: 1 }],
+      address: { city: "Rome", zip: "00100" },
+    },
+  });
+  const items = rhf.watch("items");
+  const address = rhf.watch("address");
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-6">
@@ -132,6 +147,43 @@ function Gallery() {
         </Card>
         <Card title="button" value="click me">
           <ButtonWidget name="btn" value={undefined} onChange={() => {}} schema={{ type: "button", label: "Click me" }} />
+        </Card>
+        <Card title="repeater" value={items}>
+          <Controller
+            control={rhf.control as unknown as Control}
+            name="items"
+            render={({ field }) => (
+              <RepeaterWidget
+                name="items"
+                control={rhf.control as unknown as Control}
+                value={field.value}
+                onChange={field.onChange}
+                schema={{
+                  type: "repeater",
+                  prompt: "Add item",
+                  form: {
+                    name: { type: "text", label: "Name" },
+                    qty: { type: "number", label: "Qty" },
+                  },
+                }}
+              />
+            )}
+          />
+        </Card>
+        <Card title="nestedform" value={address}>
+          <Controller
+            control={rhf.control as unknown as Control}
+            name="address"
+            render={({ field }) => (
+              <NestedFormWidget
+                name="address"
+                control={rhf.control as unknown as Control}
+                value={field.value}
+                onChange={field.onChange}
+                schema={{ type: "nestedform", form: { city: { type: "text", label: "City" }, zip: { type: "text", label: "ZIP" } } }}
+              />
+            )}
+          />
         </Card>
       </div>
 

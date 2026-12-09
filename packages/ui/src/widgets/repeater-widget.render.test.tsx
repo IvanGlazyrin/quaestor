@@ -1,0 +1,60 @@
+import { describe, it, expect } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
+import { useForm, Controller, type Control } from "react-hook-form";
+import { RepeaterWidget } from "./repeater-widget";
+import { NestedFormWidget } from "./nested-form-widget";
+import { registerBuiltinWidgets } from "./register-builtins";
+
+registerBuiltinWidgets();
+
+function Harness() {
+  const rhf = useForm({
+    defaultValues: { items: [{ name: "First", qty: 1 }], address: { city: "Rome" } },
+  });
+  return (
+    <form>
+      <Controller
+        control={rhf.control as unknown as Control}
+        name="items"
+        render={({ field }) => (
+          <RepeaterWidget
+            name="items"
+            control={rhf.control as unknown as Control}
+            value={field.value}
+            onChange={field.onChange}
+            schema={{
+              type: "repeater",
+              prompt: "Add item",
+              form: { name: { type: "text", label: "Name" }, qty: { type: "number", label: "Qty" } },
+            }}
+          />
+        )}
+      />
+      <Controller
+        control={rhf.control as unknown as Control}
+        name="address"
+        render={({ field }) => (
+          <NestedFormWidget
+            name="address"
+            control={rhf.control as unknown as Control}
+            value={field.value}
+            onChange={field.onChange}
+            schema={{ type: "nestedform", form: { city: { type: "text", label: "City" } } }}
+          />
+        )}
+      />
+    </form>
+  );
+}
+
+describe("repeater and nestedform widgets", () => {
+  it("renders nested rows and appends a new item", () => {
+    const { container } = render(<Harness />);
+    expect(screen.getByDisplayValue("First")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Rome")).toBeInTheDocument();
+    expect(container.querySelectorAll('[name^="items."]')).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: /Добавить/ }));
+    expect(container.querySelectorAll('[name^="items."]')).toHaveLength(4);
+  });
+});
