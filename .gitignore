@@ -19,3 +19,6 @@ docs-site/.vitepress/dist/
 
 # VitePress cache at repo root (scratch)
 .vitepress/cache/
+
+# internal design/spec docs (never pushed)
+docs/superpowers/
