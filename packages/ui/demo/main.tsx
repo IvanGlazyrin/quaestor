@@ -12,18 +12,44 @@ import { NestedFormWidget } from "../src/widgets/nested-form-widget";
 
 import {
   TextWidget, EmailWidget, PasswordWidget, TextareaWidget, NumberWidget,
-  SwitchWidget, CheckboxWidget, SelectWidget, RadioWidget,
+  SwitchWidget, CheckboxWidget, SelectWidget, RadioWidget, HiddenWidget,
 } from "../src/widgets/basic-widgets";
+import { RelationWidget } from "../src/widgets/relation-widget";
+import { widgetRegistry, type WidgetProps } from "../src/widgets/widget-registry";
 import { DateWidget, DateTimeWidget, TimeWidget } from "../src/widgets/date-widgets";
 import {
   SectionWidget, CheckboxListWidget, BalloonSelectorWidget,
-  HintWidget, HtmlWidget, ButtonWidget,
+  HintWidget, HtmlWidget, ButtonWidget, PartialWidget, AttachWidget,
 } from "../src/widgets/october-widgets";
 import { RichTextWidget, MarkdownWidget, CodeEditorWidget, ColorPickerWidget, TagListWidget } from "../src/widgets/extra-widgets";
 import type { SelectOption } from "@quaestor/spec";
 
 // Nested widgets (repeater/nestedform) render their children through the registry.
 registerBuiltinWidgets();
+
+/** Example custom widget: registered by name, referenced from YAML as `widget: rating`. */
+function RatingWidget({ value, onChange }: WidgetProps<number>) {
+  const current = Number(value) || 0;
+  return (
+    <div className="flex gap-1" role="radiogroup" aria-label="Rating">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button
+          key={n}
+          type="button"
+          role="radio"
+          aria-checked={n === current}
+          aria-label={`${n} star${n > 1 ? "s" : ""}`}
+          className={n <= current ? "text-amber-500" : "text-muted-foreground"}
+          onClick={() => onChange(n)}
+        >
+          ★
+        </button>
+      ))}
+    </div>
+  );
+}
+
+widgetRegistry.registerCustomWidget("rating", RatingWidget);
 
 const options: SelectOption[] = [
   { value: "open", label: "Open" },
@@ -63,6 +89,10 @@ function Gallery() {
   const [code, setCode] = useState("resource: todos");
   const [rich, setRich] = useState("Rich text");
   const [checked, setChecked] = useState<string[]>(["one"]);
+  const [owner, setOwner] = useState("1");
+  const [rating, setRating] = useState(3);
+  const [attachedFile, setAttachedFile] = useState("");
+  const [token] = useState("hidden-value");
   const rhf = useForm({
     defaultValues: {
       items: [{ name: "First item", qty: 1 }],
@@ -169,6 +199,30 @@ function Gallery() {
               />
             )}
           />
+        </Card>
+        <Card title="relation" value={owner}>
+          <RelationWidget
+            name="owner"
+            value={owner}
+            onChange={(v) => setOwner(String(v ?? ""))}
+            schema={{ type: "relation", labelField: "name" }}
+            options={[{ value: 1, label: "Alice" }, { value: 2, label: "Bob" }]}
+          />
+        </Card>
+        <Card title="custom -> rating" value={rating}>
+          <RatingWidget name="rating" value={rating} onChange={setRating} schema={{ type: "custom", widget: "rating" }} />
+        </Card>
+        <Card title="attach" value={attachedFile}>
+          <AttachWidget name="attachment" value={attachedFile} onChange={(v) => setAttachedFile(String(v ?? ""))} schema={{ type: "attach", accept: ".pdf,.png" }} />
+        </Card>
+        <Card title="partial" value="$/acme/_docs.htm">
+          <PartialWidget name="docs" value="" onChange={() => {}} schema={{ type: "partial", path: "$/acme/_docs.htm" }} />
+        </Card>
+        <Card title="markup" value="html alias">
+          <HtmlWidget name="legal" value={undefined} onChange={() => {}} schema={{ type: "markup", html: "<em>Markup block</em>" }} />
+        </Card>
+        <Card title="hidden (no UI, value only)" value={token}>
+          <HiddenWidget name="token" value={token} onChange={() => {}} schema={{ type: "hidden" }} />
         </Card>
         <Card title="nestedform" value={address}>
           <Controller
