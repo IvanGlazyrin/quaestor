@@ -1,3 +1,7 @@
+---
+description: Every Quaestor adapter option - BaseURL, AssetURL, uploads, permissions, SQL dialect, schema loading and Builder configuration.
+---
+
 # Configuration
 
 All adapter options are optional; the defaults are sensible for local

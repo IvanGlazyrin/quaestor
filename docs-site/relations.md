@@ -1,3 +1,7 @@
+---
+description: Relation managers for hasMany, belongsToMany, belongsTo, morphMany and morphToMany, plus relation synchronization on form save.
+---
+
 # Relations
 
 Quaestor has two related mechanisms:

@@ -1,3 +1,7 @@
+---
+description: Laravel-style validation rules in Quaestor YAML - nested validation, server errors and skipped fields.
+---
+
 # Validation
 
 Rules are declared per field in YAML and are validated both in the React UI

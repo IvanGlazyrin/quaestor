@@ -1,12 +1,76 @@
-import { defineConfig } from "vitepress";
+import { defineConfig, type HeadConfig } from "vitepress";
 
 // Project Pages serve under /<repo>/; CI passes BASE_PATH from configure-pages.
-const base = (process.env.BASE_PATH ?? "/quaestor").replace(/\/$/, "") + "/";
+const BASE = (process.env.BASE_PATH ?? "/quaestor").replace(/\/$/, "") + "/";
+const SITE = `https://ivanglazyrin.github.io${BASE}`;
+
+const DESCRIPTION =
+  "Quaestor is a schema-driven admin panel for Go, PHP and Rust backends in the style of October CMS: one YAML resource file produces a full CRUD UI + API with a React + shadcn/ui frontend and Inertia.js contract.";
+
+const KEYWORDS = [
+  "Quaestor",
+  "schema-driven admin panel",
+  "admin panel",
+  "October CMS",
+  "Laravel for Go",
+  "go.laravel.com",
+  "Laravel Go admin",
+  "Inertia.js",
+  "React admin panel",
+  "shadcn/ui",
+  "CRUD generator",
+  "YAML admin",
+  "resource builder",
+  "Go admin panel",
+  "PHP admin panel",
+  "Rust admin panel",
+  "form builder",
+  "relation manager",
+].join(", ");
+
+const STRUCTURED_DATA = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "Quaestor",
+  applicationCategory: "DeveloperApplication",
+  operatingSystem: "Web",
+  description: DESCRIPTION,
+  url: SITE,
+  license: "https://opensource.org/licenses/MIT",
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+};
 
 export default defineConfig({
   title: "Quaestor",
-  description: "Universal schema-driven admin panel (October CMS style)",
-  base,
+  titleTemplate: ":title | Quaestor admin panel",
+  description: DESCRIPTION,
+  lang: "en",
+  base: BASE,
+  head: [
+    ["meta", { name: "keywords", content: KEYWORDS }],
+    ["meta", { name: "robots", content: "index, follow" }],
+    ["meta", { name: "author", content: "Quaestor" }],
+    ["meta", { property: "og:type", content: "website" }],
+    ["meta", { property: "og:site_name", content: "Quaestor" }],
+    ["meta", { property: "og:locale", content: "en_US" }],
+    ["meta", { property: "og:image", content: `${SITE}logo.svg` }],
+    ["meta", { name: "twitter:card", content: "summary" }],
+    ["link", { rel: "icon", type: "image/svg+xml", href: `${BASE}logo.svg` }],
+    ["script", { type: "application/ld+json" }, JSON.stringify(STRUCTURED_DATA)],
+  ],
+  sitemap: { hostname: SITE },
+  transformHead({ pageData, title, description }): HeadConfig[] {
+    const path = (pageData.relativePath ?? "").replace(/(index)?\.md$/, "");
+    const url = SITE + path;
+    return [
+      ["link", { rel: "canonical", href: url }],
+      ["meta", { property: "og:title", content: title }],
+      ["meta", { property: "og:description", content: description }],
+      ["meta", { property: "og:url", content: url }],
+      ["meta", { name: "twitter:title", content: title }],
+      ["meta", { name: "twitter:description", content: description }],
+    ];
+  },
   themeConfig: {
     logo: "/logo.svg",
     nav: [
@@ -49,5 +113,6 @@ export default defineConfig({
     ],
     search: { provider: "local" },
     socialLinks: [{ icon: "github", link: "https://github.com/IvanGlazyrin/quaestor" }],
+    footer: { message: "Released under the MIT License", copyright: "Quaestor" },
   },
 });

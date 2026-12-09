@@ -1,3 +1,7 @@
+---
+description: The Laravel PHP adapter for Quaestor - components, installation and current status.
+---
+
 # PHP adapter
 
 `adapters/laravel-php` - a Laravel package (`quaestor/laravel-php`) that

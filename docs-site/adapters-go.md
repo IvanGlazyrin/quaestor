@@ -1,3 +1,7 @@
+---
+description: The Go adapter for Quaestor - Adapter fields, routes, repository interfaces, extension hooks, schema loading and packaging.
+---
+
 # Go adapter
 
 `adapters/laravel-go` - the reference implementation (`github.com/quaestor/laravel-go`,

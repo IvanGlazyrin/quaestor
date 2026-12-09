@@ -1,3 +1,7 @@
+---
+description: Complete reference for admin/resources YAML - top-level keys, list and form schemas, navigation and permissions.
+---
+
 # Resource schema
 
 One file per resource: `admin/resources/{name}.yaml`. It is the single source

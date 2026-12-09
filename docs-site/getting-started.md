@@ -1,3 +1,7 @@
+---
+description: Install the Quaestor Go adapter, configure it, create your first YAML resource and get a working CRUD admin panel.
+---
+
 # Getting started
 
 This page walks you from zero to a working admin panel, in order:

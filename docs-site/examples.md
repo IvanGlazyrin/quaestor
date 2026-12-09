@@ -1,3 +1,7 @@
+---
+description: Complete Quaestor resource examples - minimal CRUD, lists, forms, relations, October aliases and a full widget gallery.
+---
+
 # Examples
 
 Complete `admin/resources/*.yaml` files you can copy as a starting point.

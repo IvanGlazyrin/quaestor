@@ -1,5 +1,6 @@
 ---
 layout: home
+description: "Quaestor - a schema-driven admin panel for Go, PHP and Rust backends in the style of October CMS. One YAML resource gives a full CRUD UI + API with React, shadcn/ui and Inertia.js."
 
 hero:
   name: Quaestor

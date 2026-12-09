@@ -1,3 +1,7 @@
+---
+description: October CMS compatibility - update/create/tab/vendor field suffixes, aliases and normalization rules.
+---
+
 # October CMS compatibility
 
 Quaestor reads October CMS `fields.yaml` / `columns.yaml` conventions and

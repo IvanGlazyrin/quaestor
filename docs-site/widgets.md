@@ -1,3 +1,7 @@
+---
+description: All 37 built-in Quaestor widgets with live preview, YAML examples, October aliases and common field options.
+---
+
 # Widgets
 
 Every form field is rendered by a widget from the `WidgetRegistry`, selected by

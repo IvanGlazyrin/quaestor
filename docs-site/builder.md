@@ -1,3 +1,7 @@
+---
+description: The dev-only Quaestor Builder - database introspection, schema diff and migrations, resource editing and YAML persistence.
+---
+
 # Builder
 
 The Builder is a visual constructor for resources and database tables,

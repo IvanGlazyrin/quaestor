@@ -1,3 +1,7 @@
+---
+description: File uploads in Quaestor - endpoints, storage configuration, permissions and XSS-safe serving.
+---
+
 # Uploads & security
 
 ## Endpoints
