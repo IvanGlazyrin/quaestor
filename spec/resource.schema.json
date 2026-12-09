@@ -549,6 +549,9 @@
         "attributes": {
           "type": "object"
         },
+        "html": {
+          "type": "string"
+        },
         "size": {
           "anyOf": [
             {

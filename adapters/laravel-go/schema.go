@@ -157,6 +157,7 @@ type FieldSchema struct {
 	Language       string         `yaml:"language,omitempty" json:"language,omitempty"`
 	ModelClass     string         `yaml:"modelClass,omitempty" json:"modelClass,omitempty"`
 	Attributes     map[string]any `yaml:"attributes,omitempty" json:"attributes,omitempty"`
+	Html           string         `yaml:"html,omitempty" json:"html,omitempty"`
 
 	Options       []Option `yaml:"options,omitempty" json:"options,omitempty"`
 	OptionsSource string   `yaml:"optionsSource,omitempty" json:"optionsSource,omitempty"`

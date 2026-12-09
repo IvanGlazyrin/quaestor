@@ -223,6 +223,8 @@ export interface FieldSchema {
   cssClass?: string;
   /** October HTML `attributes`. */
   attributes?: Record<string, unknown>;
+  /** Static HTML for the `html`/`markup` widget. */
+  html?: string;
   /** October `size`. */
   size?: number | string;
   /** October codeeditor `language`. */

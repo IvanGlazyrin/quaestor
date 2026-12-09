@@ -21,6 +21,17 @@ component.
 | `checkbox` | single boolean checkbox | `default` |
 | `hidden` | hidden input (value round-trips) | `default` |
 
+```yaml
+form:
+  fields:
+    title: { label: Title, type: text, placeholder: "Short title" }
+    email: { label: Email, type: email }
+    bio: { label: Bio, type: textarea }
+    age: { label: Age, type: number, min: 0, max: 150, step: 1 }
+    enabled: { label: Enabled, type: switch, default: true }
+    accept_terms: { label: Accept terms, type: checkbox }
+```
+
 ### Choice
 
 | Type | Renders | Useful options |
@@ -31,6 +42,15 @@ component.
 | `checkboxlist` | list of checkboxes (string array) | `options` |
 | `balloon-selector` | alias of `checkboxlist` (October) | `options` |
 | `taglist` | editable list of string tags | `placeholder` |
+
+```yaml
+form:
+  fields:
+    status: { label: Status, type: select, options: { open: Open, done: Done }, emptyOption: "All" }
+    priority: { label: Priority, type: radio, options: [low, normal, high] }
+    roles: { label: Roles, type: checkboxlist, options: { admin: Admin, editor: Editor } }
+    tags: { label: Tags, type: taglist, placeholder: Add a tag }
+```
 
 `options` accepts either an array of `{value, label}` (or plain scalars) or a
 map `{ value: label }`; map keys are emitted as option values.
@@ -44,6 +64,14 @@ map `{ value: label }`; map keys are emitted as option values.
 | `time` | time picker | `format` |
 | `datepicker` | alias of `date` (October); `mode: time`/`datetime` switches widget | `mode`, `format` |
 
+```yaml
+form:
+  fields:
+    starts_on: { label: Starts on, type: date, format: Y-m-d }
+    due_at: { label: Due at, type: datetime, format: "Y-m-d H:i" }
+    at_time: { label: At, type: time, format: H:i }
+```
+
 ### Relations & files
 
 | Type | Renders | Useful options |
@@ -51,6 +79,13 @@ map `{ value: label }`; map keys are emitted as option values.
 | `relation` | select backed by a related table | `relation`, `model`, `labelField`, `valueField`, `multiple`, `relationManager` |
 | `fileupload` | upload to `POST /admin/upload` | `mode` (`single`/`multiple`/`image`), `accept`, `maxSize`, `disk`, `uploadUrl` |
 | `attach`, `attachOne`, `attachMany`, `media` | file attachment input | `relation`, `accept` |
+
+```yaml
+form:
+  fields:
+    owner_id: { label: Owner, type: relation, relation: owner, model: users, labelField: name }
+    attachment: { label: Attachment, type: fileupload, mode: single, accept: ".pdf,.png", maxSize: 5242880 }
+```
 
 A `relation` field can also declare a `relationManager` (see
 [Examples](/examples#relations)).
@@ -65,6 +100,24 @@ A `relation` field can also declare a `relationManager` (see
 Nested fields are full field schemas, so repeaters can contain repeaters and
 their rules are validated recursively (`items.0.name`, ...).
 
+```yaml
+form:
+  fields:
+    items:
+      label: Items
+      type: repeater
+      prompt: Add item
+      form:
+        name: { type: text }
+        qty: { type: number }
+    address:
+      label: Address
+      type: nestedform
+      form:
+        city: { type: text }
+        zip: { type: text }
+```
+
 ### Content
 
 | Type | Renders | Useful options |
@@ -73,6 +126,14 @@ their rules are validated recursively (`items.0.name`, ...).
 | `markdown` | markdown source editor | `placeholder` |
 | `codeeditor` | monospace code area | `language`, `placeholder` |
 | `colorpicker` | color input | - |
+
+```yaml
+form:
+  fields:
+    notes: { label: Notes, type: markdown }
+    code: { label: Code, type: codeeditor, language: yaml }
+    color: { label: Color, type: colorpicker }
+```
 
 ### Layout & meta
 
@@ -87,6 +148,15 @@ their rules are validated recursively (`items.0.name`, ...).
 
 `section` and `partial` are non-data fields: they are skipped by validation,
 save filtering and column whitelisting.
+
+```yaml
+form:
+  fields:
+    intro: { label: Intro, type: section, comment: "General information" }
+    help: { label: Help, type: hint, hint: "Fill what you need" }
+    banner: { label: Banner, type: html, html: "<strong>Hello</strong>" }
+    docs: { label: Docs, type: partial, path: $/acme/gallery/_docs.htm }
+```
 
 ### Extension
 

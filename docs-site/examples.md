@@ -184,6 +184,60 @@ Field-name suffixes: `@update` (update only), `@create` (create only), `@tab`,
 `datepicker` → `date`/`datetime`/`time` by `mode`, `span: auto` →
 `adaptive`.
 
+## Widget gallery
+
+One field per widget family - a quick way to see them all in one form:
+
+```yaml
+resource: widget_gallery
+table: widget_gallery
+label: Widget Gallery
+
+form:
+  fields:
+    title: { label: Title, type: text, span: left, rules: "required|max:255" }
+    email: { label: Email, type: email, span: right }
+    password: { label: Password, type: password }
+    url: { label: URL, type: url }
+    body: { label: Body, type: textarea }
+    count: { label: Count, type: number, min: 0, max: 100, step: 1 }
+    enabled: { label: Enabled, type: switch, default: true }
+    accept_terms: { label: Accept terms, type: checkbox }
+    token: { label: Token, type: hidden }
+    status: { label: Status, type: select, options: { open: Open, done: Done }, emptyOption: "All" }
+    priority: { label: Priority, type: radio, options: [low, normal, high] }
+    roles: { label: Roles, type: checkboxlist, options: { admin: Admin, editor: Editor } }
+    tags: { label: Tags, type: taglist, placeholder: Add a tag }
+    starts_on: { label: Starts on, type: date, format: Y-m-d }
+    due_at: { label: Due at, type: datetime, format: "Y-m-d H:i" }
+    at_time: { label: At, type: time, format: H:i }
+    owner_id: { label: Owner, type: relation, relation: owner, model: users, labelField: name }
+    attachment: { label: Attachment, type: fileupload, mode: single, accept: ".pdf,.png" }
+    items:
+      label: Items
+      type: repeater
+      prompt: Add item
+      form:
+        name: { type: text }
+        qty: { type: number }
+    address:
+      label: Address
+      type: nestedform
+      form:
+        city: { type: text }
+        zip: { type: text }
+    notes: { label: Notes, type: markdown }
+    code: { label: Code, type: codeeditor, language: yaml }
+    color: { label: Color, type: colorpicker }
+    intro: { label: Intro, type: section, comment: "General information" }
+    help: { label: Help, type: hint, hint: "Fill what you need" }
+    banner: { label: Banner, type: html, html: "<strong>Hello</strong>" }
+    docs: { label: Docs, type: partial, path: $/acme/gallery/_docs.htm }
+```
+
+The per-widget reference (with aliases and options) is on the
+[Widgets](/widgets) page.
+
 ## Navigation and permissions
 
 ```yaml
