@@ -1,6 +1,10 @@
 ---
-description: The Laravel PHP adapter for Quaestor - components, installation and current status.
+title: PHP adapter
+keywords: Laravel PHP admin panel adapter, Inertia PHP
+description: The Laravel PHP adapter for Quaestor - components, installation and
+  current status.
 ---
+
 
 # PHP adapter
 
@@ -43,4 +47,5 @@ Partial. It does not yet reach Go-adapter parity:
 - no VitePress-documented widget previews.
 
 The Go adapter remains the reference implementation. Track the shared
-contract in [`spec/inertia-contract.ts`](https://github.com/IvanGlazyrin/quaestor).
+contract in the [Quaestor repository](https://github.com/IvanGlazyrin/quaestor)
+(`spec/inertia-contract.ts`).

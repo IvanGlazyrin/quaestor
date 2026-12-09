@@ -1,6 +1,11 @@
 ---
-description: Complete reference for admin/resources YAML - top-level keys, list and form schemas, navigation and permissions.
+title: Resource schema reference
+keywords: October CMS fields.yaml, admin resource YAML schema, list form schema,
+  CRUD YAML
+description: Complete reference for admin/resources YAML - top-level keys, list
+  and form schemas, navigation and permissions.
 ---
+
 
 # Resource schema
 
@@ -94,8 +99,11 @@ form:
 
 The Go adapter validates every file on load (`SchemaLoader.Load`):
 
-- unknown top-level or field keys are rejected;
 - table/column/relation identifiers must be valid SQL identifiers;
 - relation managers must declare the metadata required by their kind.
+
+The Go adapter decodes into typed structs, so keys it does not know are
+ignored; `spec/resource.schema.json` is the complete contract and the
+source of truth for what a file may contain.
 
 The JSON Schema itself is `spec/resource.schema.json` (draft 2020-12).

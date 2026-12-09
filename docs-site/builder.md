@@ -1,6 +1,10 @@
 ---
-description: The dev-only Quaestor Builder - database introspection, schema diff and migrations, resource editing and YAML persistence.
+title: Builder
+keywords: admin builder, CRUD generator, database introspection, schema diff migration
+description: The dev-only Quaestor Builder - database introspection, schema diff
+  and migrations, resource editing and YAML persistence.
 ---
+
 
 # Builder
 

@@ -1,6 +1,10 @@
 ---
-description: The Go adapter for Quaestor - Adapter fields, routes, repository interfaces, extension hooks, schema loading and packaging.
+title: Go adapter
+keywords: Go admin panel, go.laravel.com, Inertia.js Go, SQL whitelist
+description: The Go adapter for Quaestor - Adapter fields, routes, repository
+  interfaces, extension hooks, schema loading and packaging.
 ---
+
 
 # Go adapter
 
@@ -9,19 +13,9 @@ Go 1.27). It embeds the prebuilt UI and serves the whole admin panel.
 
 ## Adapter fields
 
-| Field | Purpose |
-| --- | --- |
-| `Loader` | `*SchemaLoader` for `admin/resources` |
-| `Repo` | `Repository` (SQL or custom) |
-| `Hooks` | extension hooks (`NewHooks()`) |
-| `Perms` | permission checker `func(*http.Request, string) bool` |
-| `Dialect` | SQL dialect (`DialectPostgres`, `DialectMySQL`) |
-| `BaseURL` | admin prefix, default `/admin` |
-| `AssetURL` | embedded UI base, default `/_quaestor/assets` |
-| `UploadDir` / `UploadURL` / `UploadPermission` / `MaxUploadBytes` | uploads |
-| `Env` | `local`/`development` enables the Builder |
-| `Introspector` | `NewSQLIntrospector(db, dialect)` for the Builder |
-| `ResourceDir` | where the Builder writes YAML |
+Every `Adapter` field (`Loader`, `Repo`, `Hooks`, `Perms`, `Dialect`,
+`BaseURL`, `AssetURL`, uploads, `Env`, `Introspector`, `ResourceDir`) is
+documented with its default on the [Configuration](/configuration) page.
 
 ## Routing
 
@@ -82,7 +76,7 @@ Available: `ExtendForm`, `ExtendList`, `FormExtendFields`, `FormExtendFieldsBefo
 loader := laravelgo.NewSchemaLoader("admin/resources", devMode)
 err := loader.Load()        // parse + validate all YAML
 res, ok := loader.Get("todos")
-all := loader.Resources()    // navigation tree order
+all := loader.Resources()    // all resources, sorted by resource name
 loader.Reload()             // hot reload in dev
 ```
 

@@ -1,6 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Quaestor">
-  <rect width="64" height="64" rx="14" fill="#c14a32"/>
-  <circle cx="29" cy="29" r="12" fill="none" stroke="#fbf7f0" stroke-width="6"/>
-  <line x1="38" y1="38" x2="48" y2="48" stroke="#fbf7f0" stroke-width="6" stroke-linecap="round"/>
-  <circle cx="29" cy="29" r="3.5" fill="#e3a33b"/>
+  <rect width="64" height="64" rx="14" fill="#b4432d"/>
+  <path d="M13 27 L32 14 L51 27 Z" fill="#faf6ee"/>
+  <rect x="17" y="27" width="30" height="5" fill="#faf6ee"/>
+  <rect x="20" y="33" width="5" height="16" fill="#faf6ee"/>
+  <rect x="29.5" y="33" width="5" height="16" fill="#faf6ee"/>
+  <rect x="39" y="33" width="5" height="16" fill="#d9822b"/>
+  <rect x="16" y="49" width="32" height="4" rx="1" fill="#faf6ee"/>
 </svg>

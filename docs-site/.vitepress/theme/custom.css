@@ -2,64 +2,73 @@
 
 /*
  * Laravel x Mediterranean palette:
- * terracotta (Laravel red, softened) + warm sand + olive + Adriatic blue.
+ * terracotta (Laravel red, softened) + warm sand + olive + amber.
+ * Contrast checked against WCAG 2.x: brand on sand >= 4.5:1,
+ * dark-mode brand on warm black >= 7:1.
  */
 :root {
   --vp-font-family-base: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --vp-font-family-mono: "Geist Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
 
+  --qs-terracotta: #b4432d;
+  --qs-amber: #d9822b;
+  --qs-olive: #6b7f4b;
+
   /* brand: terracotta */
-  --vp-c-brand-1: #c14a32;
-  --vp-c-brand-2: #d96a50;
-  --vp-c-brand-3: #e8917c;
-  --vp-c-brand-soft: rgba(193, 74, 50, 0.14);
+  --vp-c-brand-1: #b4432d;
+  --vp-c-brand-2: #c95a3f;
+  --vp-c-brand-3: #e8a08c;
+  --vp-c-brand-soft: rgba(180, 67, 45, 0.12);
 
   /* warm paper surfaces */
-  --vp-c-bg: #fbf7f0;
-  --vp-c-bg-alt: #f6efe4;
-  --vp-c-bg-soft: #f3ebdd;
-  --vp-c-bg-elv: #fbf7f0;
-  --vp-c-text-1: #2b2118;
-  --vp-c-text-2: #5c4f42;
-  --vp-c-text-3: #8a7a6a;
-  --vp-c-divider: #e5d9c6;
-  --vp-c-border: #dccdb6;
-  --vp-c-gutter: #efe6d7;
+  --vp-c-bg: #faf6ee;
+  --vp-c-bg-alt: #f4ecdf;
+  --vp-c-bg-soft: #efe5d4;
+  --vp-c-bg-elv: #fffdf8;
+  --vp-c-text-1: #2a2119;
+  --vp-c-text-2: #574a3c;
+  --vp-c-text-3: #857567;
+  --vp-c-divider: #e6dac6;
+  --vp-c-border: #d9c9ae;
+  --vp-c-gutter: #efe4d2;
 
   /* buttons */
   --vp-button-brand-border: transparent;
   --vp-button-brand-text: #fff8f0;
-  --vp-button-brand-bg: #c14a32;
+  --vp-button-brand-bg: #b4432d;
   --vp-button-brand-hover-border: transparent;
   --vp-button-brand-hover-text: #fff8f0;
-  --vp-button-brand-hover-bg: #a83e29;
+  --vp-button-brand-hover-bg: #9a3a26;
   --vp-button-brand-active-border: transparent;
   --vp-button-brand-active-text: #fff8f0;
   --vp-button-brand-active-bg: #8f3422;
 
-  /* hero */
+  /* hero: no blue - terracotta -> amber -> olive */
   --vp-home-hero-name-color: transparent;
-  --vp-home-hero-name-background: linear-gradient(120deg, #c14a32 20%, #e3a33b 55%, #2e6e8e);
-  --vp-home-hero-image-background-image: linear-gradient(-45deg, rgba(193, 74, 50, 0.45) 50%, rgba(46, 110, 142, 0.35) 50%);
+  --vp-home-hero-name-background: linear-gradient(120deg, #b4432d 15%, #d9822b 55%, #6b7f4b);
+  --vp-home-hero-image-background-image: linear-gradient(-45deg, rgba(180, 67, 45, 0.5) 50%, rgba(217, 130, 43, 0.4) 50%);
   --vp-home-hero-image-filter: blur(56px);
+
+  color-scheme: light;
+  accent-color: var(--vp-c-brand-1);
 }
 
 .dark {
   --vp-c-brand-1: #f0917c;
   --vp-c-brand-2: #e07a63;
-  --vp-c-brand-3: #c14a32;
+  --vp-c-brand-3: #b4432d;
   --vp-c-brand-soft: rgba(224, 122, 99, 0.16);
 
-  --vp-c-bg: #1b1714;
-  --vp-c-bg-alt: #211c18;
-  --vp-c-bg-soft: #262019;
-  --vp-c-bg-elv: #221c17;
-  --vp-c-text-1: #ede4d8;
-  --vp-c-text-2: #c4b6a5;
-  --vp-c-text-3: #948475;
-  --vp-c-divider: #3a3128;
-  --vp-c-border: #43382d;
-  --vp-c-gutter: #171310;
+  --vp-c-bg: #191512;
+  --vp-c-bg-alt: #1f1a16;
+  --vp-c-bg-soft: #251f19;
+  --vp-c-bg-elv: #211b16;
+  --vp-c-text-1: #ece2d4;
+  --vp-c-text-2: #c0b1a0;
+  --vp-c-text-3: #8f7f70;
+  --vp-c-divider: #372e25;
+  --vp-c-border: #42372b;
+  --vp-c-gutter: #141110;
 
   --vp-button-brand-text: #221410;
   --vp-button-brand-bg: #f0917c;
@@ -68,29 +77,34 @@
   --vp-button-brand-active-text: #221410;
   --vp-button-brand-active-bg: #e07a63;
 
-  --vp-home-hero-name-background: linear-gradient(120deg, #f0917c 20%, #e3a33b 55%, #7fb6d1);
+  --vp-home-hero-name-background: linear-gradient(120deg, #f0917c 15%, #e8b060 55%, #a8bd82);
+
+  color-scheme: dark;
+}
+
+::selection {
+  background: rgba(217, 130, 43, 0.3);
 }
 
 /* --- home page ------------------------------------------------------- */
 
 .VPHero {
-  background:
-    radial-gradient(60% 50% at 85% 0%, rgba(227, 163, 59, 0.14), transparent 70%),
-    radial-gradient(50% 40% at 5% 10%, rgba(46, 110, 142, 0.1), transparent 70%);
+  /* zellige-inspired diamond lattice + warm glows, low opacity */
+  background-image:
+    radial-gradient(circle at 15% 25%, rgba(217, 130, 43, 0.1), transparent 45%),
+    radial-gradient(circle at 85% 10%, rgba(107, 127, 75, 0.08), transparent 40%),
+    repeating-linear-gradient(45deg, rgba(180, 67, 45, 0.05) 0 1px, transparent 1px 16px),
+    repeating-linear-gradient(-45deg, rgba(180, 67, 45, 0.05) 0 1px, transparent 1px 16px);
 }
 
 .VPHero .name,
 .VPHero .text {
-  letter-spacing: -0.02em;
-}
-
-.VPHero .name {
-  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  letter-spacing: -0.025em;
 }
 
 .VPHero .tagline {
   max-width: 640px;
-  line-height: 1.6;
+  line-height: 1.65;
 }
 
 .VPHero .VPImage {
@@ -100,13 +114,14 @@
 
 .VPFeatures .VPFeature {
   border-radius: 14px;
+  background: var(--vp-c-bg-elv);
   transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
 }
 
 .VPFeatures .VPFeature:hover {
   transform: translateY(-2px);
   border-color: var(--vp-c-brand-2);
-  box-shadow: 0 16px 40px -24px rgba(193, 74, 50, 0.5);
+  box-shadow: 0 16px 40px -24px rgba(180, 67, 45, 0.5);
 }
 
 .VPFeatures .icon {
@@ -116,12 +131,18 @@
 /* --- content --------------------------------------------------------- */
 
 .vp-doc h1 {
-  letter-spacing: -0.02em;
-  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  letter-spacing: -0.025em;
 }
 
 .vp-doc h2 {
   border-top-color: var(--vp-c-divider);
+  letter-spacing: -0.015em;
+}
+
+.vp-doc blockquote {
+  border-left: 3px solid var(--qs-olive);
+  background: var(--vp-c-bg-soft);
+  border-radius: 0 8px 8px 0;
 }
 
 .vp-doc table {

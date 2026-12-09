@@ -1,6 +1,9 @@
 ---
+title: Rust adapter
+keywords: Rust admin panel adapter, rust-embed
 description: The Rust adapter for Quaestor - crate layout and current status.
 ---
+
 
 # Rust adapter
 
@@ -9,7 +12,15 @@ adapter over the same contract, embedding the UI with `rust-embed`.
 
 ## What exists
 
-- `Cargo.toml` with `serde`, `serde_json`, `serde_yaml`, `rust-embed`, `regex`.
+```toml
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+rust-embed = "8"
+regex = "1"
+```
+
 - `src/lib.rs` with the schema model (`Resource`, `Permissions`, `Navigation`,
   list and form schemas) mirroring `adapters/laravel-go` structurally.
 

@@ -1,6 +1,10 @@
 ---
-description: Install the Quaestor Go adapter, configure it, create your first YAML resource and get a working CRUD admin panel.
+title: Getting started
+keywords: Quaestor install, Go admin panel setup, first CRUD resource, Laravel Go admin
+description: Install the Quaestor Go adapter, configure it, create your first
+  YAML resource and get a working CRUD admin panel.
 ---
+
 
 # Getting started
 
@@ -26,31 +30,60 @@ If you are working on this repository instead, see
 
 ## 3. Configure
 
-Wire the adapter in your application. This is the minimum:
+Wire the adapter in your application. This is a complete `main.go` you can run:
 
 ```go
-import laravelgo "github.com/quaestor/laravel-go"
+package main
 
-loader := laravelgo.NewSchemaLoader("admin/resources", true) // true = hot reload
-if err := loader.Load(); err != nil {
-    log.Fatal(err)
+import (
+    "database/sql"
+    "log"
+    "net/http"
+
+    _ "github.com/go-sql-driver/mysql"
+    laravelgo "github.com/quaestor/laravel-go"
+)
+
+func main() {
+    db, err := sql.Open("mysql", "root@tcp(127.0.0.1:3306)/app?parseTime=true")
+    if err != nil {
+        log.Fatal(err)
+    }
+
+    loader := laravelgo.NewSchemaLoader("admin/resources", true) // true = hot reload
+    if err := loader.Load(); err != nil {
+        log.Fatal(err)
+    }
+
+    adapter := &laravelgo.Adapter{
+        Loader:  loader,
+        Repo:    laravelgo.NewSQLRepository(db, laravelgo.DialectMySQL),
+        Hooks:   laravelgo.NewHooks(),
+        BaseURL: "/admin",
+        Env:     "local", // Builder only in local/development
+    }
+
+    mux := http.NewServeMux()
+    adapter.RegisterRoutes(mux)
+    log.Println("admin on http://localhost:8000/admin")
+    log.Fatal(http.ListenAndServe(":8000", mux))
 }
-
-adapter := &laravelgo.Adapter{
-    Loader:  loader,
-    Repo:    laravelgo.NewSQLRepository(db, laravelgo.DialectPostgres),
-    Hooks:   laravelgo.NewHooks(),
-    BaseURL: "/admin",
-    Env:     "local", // Builder only in local/development
-}
-
-mux := http.NewServeMux()
-adapter.RegisterRoutes(mux)
 ```
 
-Every option is explained on the [Configuration](/configuration) page.
+Install the MySQL driver with `go get github.com/go-sql-driver/mysql` (use
+`DialectPostgres` + `github.com/jackc/pgx` for PostgreSQL). Every option is
+explained on the [Configuration](/configuration) page.
 
 ## 4. First resource
+
+Create the table:
+
+```sql
+CREATE TABLE todos (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(255) NOT NULL
+);
+```
 
 Create `admin/resources/todos.yaml`:
 
@@ -82,7 +115,8 @@ Run your app and open `http://localhost:8000/admin/todos`:
 - `admin/resources` is re-read on change in dev mode.
 
 If the resource does not appear, check that the YAML validates:
-`loader.Load()` returns an error for unknown or invalid keys.
+`loader.Load()` returns an error for invalid identifiers or malformed
+relation metadata (unknown keys are ignored by the Go adapter).
 
 ## Next
 

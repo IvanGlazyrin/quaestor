@@ -1,6 +1,10 @@
 ---
-description: Permission checks in Quaestor - the Perms checker, RequireView/RequireManage, resource keys, uploads and Builder gating.
+title: Permissions and auth
+keywords: admin permissions, string permissions, Bouncer, authorization middleware
+description: Permission checks in Quaestor - the Perms checker,
+  RequireView/RequireManage, resource keys, uploads and Builder gating.
 ---
+
 
 # Permissions & auth
 

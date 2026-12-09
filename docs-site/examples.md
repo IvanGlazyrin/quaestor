@@ -1,6 +1,10 @@
 ---
-description: Complete Quaestor resource examples - minimal CRUD, lists, forms, relations, October aliases and a full widget gallery.
+title: Resource examples
+keywords: October CMS resource examples, YAML CRUD example, admin panel YAML
+description: Complete Quaestor resource examples - minimal CRUD, lists, forms,
+  relations, October aliases and a full widget gallery.
 ---
+
 
 # Examples
 
@@ -11,18 +15,18 @@ The reference file in the repository is `spec/examples/todos.yaml`.
 ## Minimal resource
 
 ```yaml
-resource: todos
-table: todos
-label: Todos
+resource: notes
+table: notes
+label: Notes
 
 list:
   columns:
     - { name: id, label: ID, type: number, sortable: true }
-    - { name: title, label: Title, type: text, sortable: true }
+    - { name: body, label: Body, type: text }
 
 form:
   fields:
-    title: { label: Title, type: text, rules: "required|max:255" }
+    body: { label: Body, type: textarea, rules: "required" }
 ```
 
 That is all it takes: the adapter serves a CRUD list, create, edit and delete
@@ -231,11 +235,18 @@ form:
         city: { type: text }
         zip: { type: text }
     notes: { label: Notes, type: markdown }
+    rich: { label: Rich text, type: richtext }
     code: { label: Code, type: codeeditor, language: yaml }
     color: { label: Color, type: colorpicker }
+    balloons: { label: Balloons, type: balloon-selector, options: { low: Low, high: High } }
+    files: { label: Files, type: attach, relation: files, accept: ".pdf" }
+    media_file: { label: Media, type: media }
+    domain: { label: Domain, type: custom, widget: domain-picker }
     intro: { label: Intro, type: section, comment: "General information" }
     help: { label: Help, type: hint, hint: "Fill what you need" }
     banner: { label: Banner, type: html, html: "<strong>Hello</strong>" }
+    legal: { label: Legal, type: markup, html: "<em>Markup block</em>" }
+    action: { label: Action, type: button }
     docs: { label: Docs, type: partial, path: $/acme/gallery/_docs.htm }
 ```
 

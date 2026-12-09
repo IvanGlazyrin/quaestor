@@ -1,6 +1,10 @@
 ---
-description: File uploads in Quaestor - endpoints, storage configuration, permissions and XSS-safe serving.
+title: Uploads and security
+keywords: file upload admin panel, secure upload serving, stored XSS
+description: File uploads in Quaestor - endpoints, storage configuration,
+  permissions and XSS-safe serving.
 ---
+
 
 # Uploads & security
 

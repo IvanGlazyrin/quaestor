@@ -1,6 +1,11 @@
 ---
-description: Relation managers for hasMany, belongsToMany, belongsTo, morphMany and morphToMany, plus relation synchronization on form save.
+title: Relation managers
+keywords: October CMS RelationController, belongsToMany, hasMany, pivot table,
+  relation manager
+description: Relation managers for hasMany, belongsToMany, belongsTo, morphMany
+  and morphToMany, plus relation synchronization on form save.
 ---
+
 
 # Relations
 
@@ -88,7 +93,7 @@ exists (deferred binding, so create mode works):
 ```yaml
 form:
   fields:
-    tags: { type: relation, relationManager: { kind: belongsToMany /* ... */ } }
+    tags: { type: relation, relationManager: { kind: belongsToMany } } # plus pivot metadata
 ```
 
 The payload is an array of ids or objects:

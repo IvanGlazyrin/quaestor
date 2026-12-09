@@ -1,6 +1,11 @@
 ---
-description: All 37 built-in Quaestor widgets with live preview, YAML examples, October aliases and common field options.
+title: Widget reference
+keywords: Quaestor widgets, October CMS field types, shadcn form controls,
+  repeater widget, relation widget
+description: All 38 built-in Quaestor widget types with live preview, YAML
+  examples, October CMS aliases and common field options.
 ---
+
 
 # Widgets
 

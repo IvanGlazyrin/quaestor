@@ -1,6 +1,10 @@
 ---
-description: Every Quaestor adapter option - BaseURL, AssetURL, uploads, permissions, SQL dialect, schema loading and Builder configuration.
+title: Configuration
+keywords: Quaestor adapter configuration, Go admin panel options, Inertia props
+description: Every Quaestor adapter option - BaseURL, AssetURL, uploads,
+  permissions, SQL dialect, schema loading and Builder configuration.
 ---
+
 
 # Configuration
 
@@ -46,12 +50,16 @@ adapter := &laravelgo.Adapter{
 loader := laravelgo.NewSchemaLoader("admin/resources", devMode)
 err := loader.Load()      // parse + validate every YAML file
 res, ok := loader.Get("todos")
-all := loader.Resources()  // navigation order
+all := loader.Resources()  // all resources, sorted by resource name
 loader.Reload()           // re-read from disk (dev mode)
 ```
 
-- `devMode = true` enables hot reload and the Builder.
-- Unknown keys and invalid identifiers make `Load` fail loudly.
+- `devMode = true` enables hot reload (re-reading files on change). The
+  Builder is a separate switch: it mounts only when `Adapter.Env` is
+  `local`/`development`.
+- Invalid identifiers and malformed relation metadata make `Load` fail
+  loudly. The Go adapter decodes into typed structs, so keys it does not
+  know are ignored; `spec/resource.schema.json` is the full contract.
 
 ## Routing
 

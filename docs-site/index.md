@@ -1,5 +1,6 @@
 ---
 layout: home
+titleTemplate: false
 description: "Quaestor - a schema-driven admin panel for Go, PHP and Rust backends in the style of October CMS. One YAML resource gives a full CRUD UI + API with React, shadcn/ui and Inertia.js."
 
 hero:
@@ -25,7 +26,7 @@ features:
     title: Contract first
     details: One TypeScript contract and JSON Schema define every resource, list and form prop - the UI never depends on a backend language.
   - icon: 🧩
-    title: 37 built-in widgets
+    title: 38 built-in widgets
     details: Text, choice, date/time, relations, repeaters, nested forms, rich content and October-compatible aliases - extendable with custom widgets.
   - icon: 🛡️
     title: Whitelisted SQL
@@ -41,16 +42,21 @@ features:
     details: Every base control comes from shadcn/ui, so the panel fits your design system out of the box.
 ---
 
+<HomeShowcase />
+
 ## What is Quaestor?
 
-Quaestor is a universal admin panel built around declarative resource
-schemas. A backend adapter reads `admin/resources/*.yaml`, validates it
-against `spec/resource.schema.json`, generates whitelisted SQL and renders the
-same React UI through Inertia props - the frontend stays completely
-language-agnostic.
+Quaestor is a universal admin panel and YAML CRUD generator built around
+declarative resource schemas. A backend adapter reads
+`admin/resources/*.yaml`, validates it against `spec/resource.schema.json`,
+generates whitelisted SQL and renders the same React UI through Inertia props
+- the frontend stays completely language-agnostic.
 
 - **Spec** (`spec/`) - the shared TypeScript contract and JSON Schema.
 - **UI core** (`packages/ui/`, `@quaestor/ui`) - React + shadcn/ui + Inertia,
   embedding as a static bundle.
 - **Adapters** (`adapters/`) - Go (reference), PHP and Rust implementations of
   the same contract.
+
+Ready to build your first admin? Start with [Getting started](/getting-started),
+then dive into the [Widgets](/widgets) reference.

@@ -1,6 +1,10 @@
 ---
-description: Laravel-style validation rules in Quaestor YAML - nested validation, server errors and skipped fields.
+title: Validation rules
+keywords: Laravel validation rules Go, YAML validation, required email max regex
+description: Laravel-style validation rules in Quaestor YAML - nested
+  validation, server errors and skipped fields.
 ---
+
 
 # Validation
 
@@ -74,6 +78,9 @@ Validation failures are returned as Inertia errors keyed by field path.
 `FormEngine` applies them to React Hook Form once (`applyServerErrors`), so
 they appear inline under the field and clear on the next submit. Generic
 failure messages are used - SQL and internal errors never reach the client.
+
+Validation messages are currently hardcoded in Russian in both the Go and the
+UI validators; localization is not wired yet.
 
 ## Skipped fields
 

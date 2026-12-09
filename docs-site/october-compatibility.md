@@ -1,6 +1,10 @@
 ---
-description: October CMS compatibility - update/create/tab/vendor field suffixes, aliases and normalization rules.
+title: October CMS compatibility
+keywords: October CMS compatibility, fields.yaml aliases, @update @create field suffix
+description: October CMS compatibility - update/create/tab/vendor field
+  suffixes, aliases and normalization rules.
 ---
+
 
 # October CMS compatibility
 

@@ -47,29 +47,40 @@ export default defineConfig({
   lang: "en",
   base: BASE,
   head: [
-    ["meta", { name: "keywords", content: KEYWORDS }],
     ["meta", { name: "robots", content: "index, follow" }],
     ["meta", { name: "author", content: "Quaestor" }],
     ["meta", { property: "og:type", content: "website" }],
     ["meta", { property: "og:site_name", content: "Quaestor" }],
     ["meta", { property: "og:locale", content: "en_US" }],
-    ["meta", { property: "og:image", content: `${SITE}logo.svg` }],
-    ["meta", { name: "twitter:card", content: "summary" }],
+    ["meta", { property: "og:image", content: `${SITE}og.png` }],
+    ["meta", { property: "og:image:width", content: "1200" }],
+    ["meta", { property: "og:image:height", content: "630" }],
+    ["meta", { name: "twitter:card", content: "summary_large_image" }],
+    ["meta", { name: "twitter:image", content: `${SITE}og.png` }],
     ["link", { rel: "icon", type: "image/svg+xml", href: `${BASE}logo.svg` }],
     ["script", { type: "application/ld+json" }, JSON.stringify(STRUCTURED_DATA)],
   ],
   sitemap: { hostname: SITE },
   transformHead({ pageData, title, description }): HeadConfig[] {
-    const path = (pageData.relativePath ?? "").replace(/(index)?\.md$/, "");
+    // .html matches sitemap.xml and the real static files (cleanUrls is off).
+    const path = (pageData.relativePath ?? "").replace(/index\.md$/, "").replace(/\.md$/, ".html");
     const url = SITE + path;
+    const keywords = pageData.frontmatter?.keywords;
     return [
       ["link", { rel: "canonical", href: url }],
+      ["meta", { name: "keywords", content: keywords ? String(keywords) : KEYWORDS }],
       ["meta", { property: "og:title", content: title }],
       ["meta", { property: "og:description", content: description }],
       ["meta", { property: "og:url", content: url }],
       ["meta", { name: "twitter:title", content: title }],
       ["meta", { name: "twitter:description", content: description }],
     ];
+  },
+  transformHtml(code, id): string | void {
+    // The generated 404 page must not be indexed.
+    if (id.endsWith("404.html")) {
+      return code.replace("</head>", '<meta name="robots" content="noindex">\n</head>');
+    }
   },
   themeConfig: {
     logo: "/logo.svg",
