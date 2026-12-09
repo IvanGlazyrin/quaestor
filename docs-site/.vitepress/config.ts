@@ -104,7 +104,9 @@ export default defineConfig({
         text: "Reference",
         items: [
           { text: "Examples", link: "/examples" },
+          { text: "Lists", link: "/list" },
           { text: "Widgets", link: "/widgets" },
+          { text: "Customization", link: "/customization" },
           { text: "Relations", link: "/relations" },
           { text: "Validation", link: "/validation" },
           { text: "October compatibility", link: "/october-compatibility" },
