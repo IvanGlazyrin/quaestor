@@ -8,8 +8,21 @@ export default defineConfig({
   description: "Universal schema-driven admin panel (October CMS style)",
   base,
   themeConfig: {
-    nav: [{ text: "GitHub", link: "https://github.com/IvanGlazyrin/quaestor" }],
-    sidebar: [{ text: "Guide", items: [{ text: "Introduction", link: "/" }] }],
+    nav: [
+      { text: "Widgets", link: "/widgets" },
+      { text: "Examples", link: "/examples" },
+      { text: "GitHub", link: "https://github.com/IvanGlazyrin/quaestor" },
+    ],
+    sidebar: [
+      { text: "Guide", items: [{ text: "Introduction", link: "/" }] },
+      {
+        text: "Reference",
+        items: [
+          { text: "Widgets", link: "/widgets" },
+          { text: "Examples", link: "/examples" },
+        ],
+      },
+    ],
     socialLinks: [{ icon: "github", link: "https://github.com/IvanGlazyrin/quaestor" }],
   },
 });
