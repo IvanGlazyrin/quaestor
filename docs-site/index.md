@@ -67,17 +67,17 @@ form page:
 ```yaml
 form:
   fields:
-    fans:
+    tags:
       type: relation
-      label: Fans
+      label: Tags
       relationManager:
         kind: belongsToMany          # hasMany | belongsToMany | belongsTo | morphMany | morphToMany
-        relatedTable: fans
+        relatedTable: tags
         labelField: name
         valueField: id
-        pivotTable: activator_fan
-        pivotForeignKey: activator_id
-        pivotRelatedKey: fan_id
+        pivotTable: todo_tag
+        pivotForeignKey: todo_id
+        pivotRelatedKey: tag_id
         allowCreate: true
         allowDetach: true
 ```

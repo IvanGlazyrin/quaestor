@@ -55,10 +55,10 @@ func TestSaveFormLifecycleOrder(t *testing.T) {
 func TestSaveFormSyncsBelongsToMany(t *testing.T) {
 	db := openTestDB(t)
 	for _, q := range []string{
-		`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
-		`CREATE TABLE todo_shed (todo_id INTEGER, shed_id INTEGER, amount INTEGER)`,
-		`INSERT INTO sheds (id, name) VALUES (1, 'North'), (2, 'South')`,
-		`INSERT INTO todo_shed (todo_id, shed_id, amount) VALUES (1, 1, 5)`,
+		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`CREATE TABLE todo_tag (todo_id INTEGER, tag_id INTEGER, amount INTEGER)`,
+		`INSERT INTO tags (id, name) VALUES (1, 'North'), (2, 'South')`,
+		`INSERT INTO todo_tag (todo_id, tag_id, amount) VALUES (1, 1, 5)`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -66,26 +66,26 @@ func TestSaveFormSyncsBelongsToMany(t *testing.T) {
 	}
 	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
 		"serial": {Type: "text"},
-		"sheds": {Type: "relation", RelationManager: &RelationManager{
-			Kind: "belongsToMany", RelatedTable: "sheds", LabelField: "name", ValueField: "id",
-			PivotTable: "todo_shed", PivotForeignKey: "todo_id", PivotRelatedKey: "shed_id",
+		"tags": {Type: "relation", RelationManager: &RelationManager{
+			Kind: "belongsToMany", RelatedTable: "tags", LabelField: "name", ValueField: "id",
+			PivotTable: "todo_tag", PivotForeignKey: "todo_id", PivotRelatedKey: "tag_id",
 			PivotFields: []FieldSchema{{Name: "amount", Type: "number"}},
 		}},
 	}}}
 	repo := NewSQLRepository(db, DialectMySQL)
 	id, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
 		"serial": "First",
-		"sheds":  []any{"2", map[string]any{"id": "1", "amount": 9}},
+		"tags":   []any{"2", map[string]any{"id": "1", "amount": 9}},
 	}, SaveCreate, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var amount int
-	if err := db.QueryRow(`SELECT amount FROM todo_shed WHERE todo_id = ? AND shed_id = 1`, id).Scan(&amount); err != nil || amount != 9 {
+	if err := db.QueryRow(`SELECT amount FROM todo_tag WHERE todo_id = ? AND tag_id = 1`, id).Scan(&amount); err != nil || amount != 9 {
 		t.Fatalf("pivot amount=%d err=%v", amount, err)
 	}
 	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM todo_shed WHERE todo_id = ?`, id).Scan(&n); err != nil || n != 2 {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM todo_tag WHERE todo_id = ?`, id).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("pivot rows=%d err=%v", n, err)
 	}
 }
@@ -129,9 +129,9 @@ func TestSaveFormUsesNestedFormForHasManyChildren(t *testing.T) {
 func TestSaveFormAttachesBelongsToID(t *testing.T) {
 	db := openTestDB(t)
 	for _, q := range []string{
-		`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
-		`INSERT INTO sheds (id, name) VALUES (1, 'North'), (2, 'South')`,
-		`ALTER TABLE todos ADD COLUMN shed_id INTEGER`,
+		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`INSERT INTO tags (id, name) VALUES (1, 'North'), (2, 'South')`,
+		`ALTER TABLE todos ADD COLUMN tag_id INTEGER`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -139,45 +139,45 @@ func TestSaveFormAttachesBelongsToID(t *testing.T) {
 	}
 	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
 		"serial": {Type: "text"},
-		"shed": {Type: "relation", RelationManager: &RelationManager{
-			Kind: "belongsTo", RelatedTable: "sheds", ForeignKey: "shed_id", LabelField: "name", ValueField: "id",
+		"tag": {Type: "relation", RelationManager: &RelationManager{
+			Kind: "belongsTo", RelatedTable: "tags", ForeignKey: "tag_id", LabelField: "name", ValueField: "id",
 		}},
 	}}}
 	repo := NewSQLRepository(db, DialectMySQL)
 	for i, raw := range []any{"2", map[string]any{"id": "1"}} {
 		id, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
 			"serial": "First",
-			"shed":   raw,
+			"tag":    raw,
 		}, SaveCreate, "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		var fk int
-		if err := db.QueryRow(`SELECT shed_id FROM todos WHERE id = ?`, id).Scan(&fk); err != nil {
+		if err := db.QueryRow(`SELECT tag_id FROM todos WHERE id = ?`, id).Scan(&fk); err != nil {
 			t.Fatal(err)
 		}
 		if want := 2 - i; fk != want {
-			t.Fatalf("shed_id=%d want=%d (id=%v)", fk, want, id)
+			t.Fatalf("tag_id=%d want=%d (id=%v)", fk, want, id)
 		}
 	}
 }
 
 func TestSaveFormRollsBackParentOnRelationError(t *testing.T) {
 	db := openTestDB(t)
-	if _, err := db.Exec(`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`); err != nil {
+	if _, err := db.Exec(`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`); err != nil {
 		t.Fatal(err)
 	}
 	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
 		"serial": {Type: "text"},
-		"sheds": {Type: "relation", RelationManager: &RelationManager{
-			Kind: "belongsToMany", RelatedTable: "sheds", LabelField: "name", ValueField: "id",
-			PivotTable: "missing_todo_shed", PivotForeignKey: "todo_id", PivotRelatedKey: "shed_id",
+		"tags": {Type: "relation", RelationManager: &RelationManager{
+			Kind: "belongsToMany", RelatedTable: "tags", LabelField: "name", ValueField: "id",
+			PivotTable: "missing_todo_tag", PivotForeignKey: "todo_id", PivotRelatedKey: "tag_id",
 		}},
 	}}}
 	repo := NewSQLRepository(db, DialectMySQL)
 	id, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
 		"serial": "First",
-		"sheds":  []any{"1"},
+		"tags":   []any{"1"},
 	}, SaveCreate, "")
 	if err == nil {
 		t.Fatalf("want relation sync error, id=%v", id)
@@ -215,7 +215,7 @@ func TestSaveFormSavesHasManyChildren(t *testing.T) {
 	}
 	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
 		"serial": {Type: "text"},
-		"items": {Type: "repeater", Form: map[string]FieldSchema{"title": {Type: "text"}}, RelationManager: mgr},
+		"items":  {Type: "repeater", Form: map[string]FieldSchema{"title": {Type: "text"}}, RelationManager: mgr},
 	}}}
 	repo := NewSQLRepository(db, DialectMySQL)
 	if _, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
@@ -412,9 +412,9 @@ func TestSaveFormReSavesUnchangedChildWithMySQLStyleRowCount(t *testing.T) {
 func pivotFormResource() *Resource {
 	return &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
 		"serial": {Type: "text"},
-		"sheds": {Type: "relation", RelationManager: &RelationManager{
-			Kind: "belongsToMany", RelatedTable: "sheds", LabelField: "name", ValueField: "id",
-			PivotTable: "todo_shed", PivotForeignKey: "todo_id", PivotRelatedKey: "shed_id",
+		"tags": {Type: "relation", RelationManager: &RelationManager{
+			Kind: "belongsToMany", RelatedTable: "tags", LabelField: "name", ValueField: "id",
+			PivotTable: "todo_tag", PivotForeignKey: "todo_id", PivotRelatedKey: "tag_id",
 			PivotFields: []FieldSchema{{Name: "amount", Type: "number"}},
 		}},
 	}}}
@@ -424,11 +424,11 @@ func pivotPayloadDB(t *testing.T) *SQLRepository {
 	t.Helper()
 	db := openTestDB(t)
 	for _, q := range []string{
-		`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
-		`CREATE TABLE todo_shed (todo_id INTEGER, shed_id INTEGER, amount INTEGER)`,
+		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`CREATE TABLE todo_tag (todo_id INTEGER, tag_id INTEGER, amount INTEGER)`,
 		`INSERT INTO todos (id, serial) VALUES (1, 'Todo')`,
-		`INSERT INTO sheds (id, name) VALUES (1, 'North'), (2, 'South')`,
-		`INSERT INTO todo_shed (todo_id, shed_id, amount) VALUES (1, 1, 5)`,
+		`INSERT INTO tags (id, name) VALUES (1, 'North'), (2, 'South')`,
+		`INSERT INTO todo_tag (todo_id, tag_id, amount) VALUES (1, 1, 5)`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -437,9 +437,9 @@ func pivotPayloadDB(t *testing.T) *SQLRepository {
 	return NewSQLRepository(db, DialectMySQL)
 }
 
-func attachedShedIDs(t *testing.T, db *SQLRepository, ownerID any) []int {
+func attachedTagIDs(t *testing.T, db *SQLRepository, ownerID any) []int {
 	t.Helper()
-	rows, err := db.DB.Query(`SELECT shed_id FROM todo_shed WHERE todo_id = ? ORDER BY shed_id`, ownerID)
+	rows, err := db.DB.Query(`SELECT tag_id FROM todo_tag WHERE todo_id = ? ORDER BY tag_id`, ownerID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,12 +474,12 @@ func TestSaveFormSyncsPivotStringSliceAndScalarPayloads(t *testing.T) {
 			res := pivotFormResource()
 			if _, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
 				"serial": "Todo",
-				"sheds":  tc.payload,
+				"tags":   tc.payload,
 			}, SaveUpdate, "1"); err != nil {
 				t.Fatalf("SaveForm payload %T %v: %v", tc.payload, tc.payload, err)
 			}
-			if got := attachedShedIDs(t, repo, "1"); !reflect.DeepEqual(got, []int{2}) {
-				t.Fatalf("pivot shed ids=%v want [2] (must not detach all)", got)
+			if got := attachedTagIDs(t, repo, "1"); !reflect.DeepEqual(got, []int{2}) {
+				t.Fatalf("pivot tag ids=%v want [2] (must not detach all)", got)
 			}
 		})
 	}
@@ -501,12 +501,12 @@ func TestSaveFormRejectsUnsupportedPivotPayloadShape(t *testing.T) {
 			res := pivotFormResource()
 			if _, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
 				"serial": "Todo",
-				"sheds":  tc.payload,
+				"tags":   tc.payload,
 			}, SaveUpdate, "1"); err == nil {
 				t.Fatalf("SaveForm payload %T %v: want error", tc.payload, tc.payload)
 			}
-			if got := attachedShedIDs(t, repo, "1"); !reflect.DeepEqual(got, []int{1}) {
-				t.Fatalf("pivot shed ids=%v want [1] unchanged", got)
+			if got := attachedTagIDs(t, repo, "1"); !reflect.DeepEqual(got, []int{1}) {
+				t.Fatalf("pivot tag ids=%v want [1] unchanged", got)
 			}
 		})
 	}

@@ -12,12 +12,12 @@ const resource: ResourceSchema = {
   form: {
     fields: {
       name: { label: "Name", type: "text" },
-      sheds: {
-        label: "Sheds",
+      tags: {
+        label: "Tags",
         type: "relation",
         relationManager: {
-          kind: "belongsToMany", relatedTable: "sheds", labelField: "name",
-          pivotTable: "todo_shed", pivotForeignKey: "todo_id", pivotRelatedKey: "shed_id",
+          kind: "belongsToMany", relatedTable: "tags", labelField: "name",
+          pivotTable: "todo_tag", pivotForeignKey: "todo_id", pivotRelatedKey: "tag_id",
         },
       },
     },
@@ -39,8 +39,8 @@ describe("RelationManager wiring", () => {
 
   it("creates inline through the relation endpoint and renders the response", async () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === "/admin/todos/7/sheds" && init?.method === "POST") {
-        return jsonResponse({ attached: [{ id: 2, name: "New shed" }], available: [] });
+      if (url === "/admin/todos/7/tags" && init?.method === "POST") {
+        return jsonResponse({ attached: [{ id: 2, name: "New tag" }], available: [] });
       }
       throw new Error("unexpected " + url);
     });
@@ -53,21 +53,21 @@ describe("RelationManager wiring", () => {
         mode="edit"
         submitUrl="/admin/todos/7"
         baseUrl="/admin/todos"
-        relationManagers={{ sheds: { attached: [], available: [] } }}
+        relationManagers={{ tags: { attached: [], available: [] } }}
         onSubmit={() => {}}
       />,
     );
 
     fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
-    fireEvent.change(screen.getByPlaceholderText("Название"), { target: { value: "New shed" } });
+    fireEvent.change(screen.getByPlaceholderText("Название"), { target: { value: "New tag" } });
     fireEvent.click(screen.getByRole("button", { name: /Создать/ }));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/sheds", expect.objectContaining({
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/tags", expect.objectContaining({
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ data: { name: "New shed" } }),
+      body: JSON.stringify({ data: { name: "New tag" } }),
     })));
-    expect(await screen.findByText("New shed")).toBeInTheDocument();
+    expect(await screen.findByText("New tag")).toBeInTheDocument();
   });
 
   it("shows an error toast instead of an unhandled rejection when a relation request fails", async () => {
@@ -82,13 +82,13 @@ describe("RelationManager wiring", () => {
         mode="edit"
         submitUrl="/admin/todos/7"
         baseUrl="/admin/todos"
-        relationManagers={{ sheds: { attached: [], available: [] } }}
+        relationManagers={{ tags: { attached: [], available: [] } }}
         onSubmit={() => {}}
       />,
     );
 
     fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
-    fireEvent.change(screen.getByPlaceholderText("Название"), { target: { value: "Broken shed" } });
+    fireEvent.change(screen.getByPlaceholderText("Название"), { target: { value: "Broken tag" } });
     fireEvent.click(screen.getByRole("button", { name: /Создать/ }));
 
     // A rejection here would be reported by Vitest as an unhandled error and fail the file.
@@ -101,25 +101,25 @@ describe("RelationManager wiring", () => {
     const onData = vi.fn();
 
     const { result } = renderHook(() => useRelationActions({
-      baseUrl: "/admin/todos", recordId: "7", relation: "sheds", enabled: true, onData,
+      baseUrl: "/admin/todos", recordId: "7", relation: "tags", enabled: true, onData,
     }));
 
     await act(async () => { await result.current.onAttach!("2"); });
-    expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/sheds", expect.objectContaining({
+    expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/tags", expect.objectContaining({
       method: "POST", body: JSON.stringify({ attach: ["2"] }),
     }));
 
     await act(async () => { await result.current.onDetach!("2"); });
-    expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/sheds/2", expect.objectContaining({ method: "DELETE" }));
+    expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/tags/2", expect.objectContaining({ method: "DELETE" }));
 
     await act(async () => { await result.current.onDelete!(3); });
-    expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/sheds/3", expect.objectContaining({ method: "DELETE" }));
+    expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/tags/3", expect.objectContaining({ method: "DELETE" }));
     expect(onData).toHaveBeenCalledTimes(3);
   });
 
   it("returns no actions when relation management is disabled", () => {
     const { result } = renderHook(() => useRelationActions({
-      baseUrl: "/admin/todos", recordId: "", relation: "sheds", enabled: false, onData: vi.fn(),
+      baseUrl: "/admin/todos", recordId: "", relation: "tags", enabled: false, onData: vi.fn(),
     }));
     expect(result.current).toEqual({});
   });
@@ -132,7 +132,7 @@ describe("RelationManager wiring", () => {
       mode: "edit" as const,
       submitUrl: "/admin/todos/7",
       baseUrl: "/admin/todos",
-      relationManagers: { sheds: data },
+      relationManagers: { tags: data },
       onSubmit: () => {},
     });
 
@@ -140,12 +140,12 @@ describe("RelationManager wiring", () => {
     fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
     expect(screen.getByText("Пусто.")).toBeInTheDocument();
 
-    rerender(<FormEngine {...formProps({ attached: [{ id: 3, name: "Reloaded shed" }], available: [] })} />);
-    expect(await screen.findByText("Reloaded shed")).toBeInTheDocument();
+    rerender(<FormEngine {...formProps({ attached: [{ id: 3, name: "Reloaded tag" }], available: [] })} />);
+    expect(await screen.findByText("Reloaded tag")).toBeInTheDocument();
   });
 
   it("keeps locally updated relation data on an unrelated parent re-render", async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({ attached: [{ id: 2, name: "New shed" }], available: [] }));
+    const fetchMock = vi.fn(async () => jsonResponse({ attached: [{ id: 2, name: "New tag" }], available: [] }));
     vi.stubGlobal("fetch", fetchMock);
     const formProps = () => ({
       resource,
@@ -153,18 +153,18 @@ describe("RelationManager wiring", () => {
       mode: "edit" as const,
       submitUrl: "/admin/todos/7",
       baseUrl: "/admin/todos",
-      relationManagers: { sheds: { attached: [], available: [] } },
+      relationManagers: { tags: { attached: [], available: [] } },
       onSubmit: () => {},
     });
 
     const { rerender } = render(<FormEngine {...formProps()} />);
     fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
-    fireEvent.change(screen.getByPlaceholderText("Название"), { target: { value: "New shed" } });
+    fireEvent.change(screen.getByPlaceholderText("Название"), { target: { value: "New tag" } });
     fireEvent.click(screen.getByRole("button", { name: /Создать/ }));
-    expect(await screen.findByText("New shed")).toBeInTheDocument();
+    expect(await screen.findByText("New tag")).toBeInTheDocument();
 
     // Same prop content, fresh object identity: the local action result must survive.
     rerender(<FormEngine {...formProps()} />);
-    expect(screen.getByText("New shed")).toBeInTheDocument();
+    expect(screen.getByText("New tag")).toBeInTheDocument();
   });
 });

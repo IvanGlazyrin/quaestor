@@ -115,27 +115,27 @@ func TestSchemaLoaderNavigation(t *testing.T) {
 func TestValidateRelationManagerMetadata(t *testing.T) {
 	res := &Resource{Resource: "todos", Table: "todos", Label: "Todos",
 		Form: &FormSchema{Fields: map[string]FieldSchema{
-			"sheds": {Type: "relation", RelationManager: &RelationManager{
-				Kind: "belongsToMany", RelatedTable: "sheds",
-				PivotTable: "todo_shed", PivotForeignKey: "todo_id", PivotRelatedKey: "shed_id",
+			"tags": {Type: "relation", RelationManager: &RelationManager{
+				Kind: "belongsToMany", RelatedTable: "tags",
+				PivotTable: "todo_tag", PivotForeignKey: "todo_id", PivotRelatedKey: "tag_id",
 			}},
 		}}}
 	if err := ValidateResource(res); err != nil {
 		t.Fatalf("valid relation: %v", err)
 	}
 
-	bad := res.Form.Fields["sheds"]
-	bad.RelationManager = &RelationManager{Kind: "belongsToMany", RelatedTable: "sheds; DROP TABLE x",
-		PivotTable: "todo_shed", PivotForeignKey: "todo_id", PivotRelatedKey: "shed_id"}
-	res.Form.Fields["sheds"] = bad
+	bad := res.Form.Fields["tags"]
+	bad.RelationManager = &RelationManager{Kind: "belongsToMany", RelatedTable: "tags; DROP TABLE x",
+		PivotTable: "todo_tag", PivotForeignKey: "todo_id", PivotRelatedKey: "tag_id"}
+	res.Form.Fields["tags"] = bad
 	if err := ValidateResource(res); err == nil {
 		t.Fatal("want error for invalid relatedTable")
 	}
 
-	bad = res.Form.Fields["sheds"]
-	bad.RelationManager = &RelationManager{Kind: "belongsToMany", RelatedTable: "sheds",
-		PivotTable: "todo_shed", PivotForeignKey: "todo_id"} // missing pivotRelatedKey
-	res.Form.Fields["sheds"] = bad
+	bad = res.Form.Fields["tags"]
+	bad.RelationManager = &RelationManager{Kind: "belongsToMany", RelatedTable: "tags",
+		PivotTable: "todo_tag", PivotForeignKey: "todo_id"} // missing pivotRelatedKey
+	res.Form.Fields["tags"] = bad
 	if err := ValidateResource(res); err == nil {
 		t.Fatal("want error for missing pivotRelatedKey")
 	}

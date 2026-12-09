@@ -9,10 +9,10 @@ func relationTestDB(t *testing.T) *SQLRepository {
 	t.Helper()
 	db := openTestDB(t)
 	for _, q := range []string{
-		`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, is_active INTEGER DEFAULT 1)`,
-		`CREATE TABLE todo_shed (todo_id INTEGER, shed_id INTEGER, amount INTEGER)`,
-		`INSERT INTO sheds (id, name) VALUES (1, 'North'), (2, 'South')`,
-		`INSERT INTO todo_shed (todo_id, shed_id, amount) VALUES (10, 1, 5)`,
+		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, is_active INTEGER DEFAULT 1)`,
+		`CREATE TABLE todo_tag (todo_id INTEGER, tag_id INTEGER, amount INTEGER)`,
+		`INSERT INTO tags (id, name) VALUES (1, 'North'), (2, 'South')`,
+		`INSERT INTO todo_tag (todo_id, tag_id, amount) VALUES (10, 1, 5)`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -23,8 +23,8 @@ func relationTestDB(t *testing.T) *SQLRepository {
 
 func pivotRelation() RelationManager {
 	return RelationManager{
-		Kind: "belongsToMany", RelatedTable: "sheds", LabelField: "name", ValueField: "id",
-		PivotTable: "todo_shed", PivotForeignKey: "todo_id", PivotRelatedKey: "shed_id",
+		Kind: "belongsToMany", RelatedTable: "tags", LabelField: "name", ValueField: "id",
+		PivotTable: "todo_tag", PivotForeignKey: "todo_id", PivotRelatedKey: "tag_id",
 		PivotFields: []FieldSchema{{Type: "number"}},
 	}
 }
@@ -65,8 +65,8 @@ func TestRelationRepositoryPivot(t *testing.T) {
 
 	// injection attempt: identifiers come from YAML and are validated
 	bad := rc
-	bad.Manager = &RelationManager{Kind: "belongsToMany", RelatedTable: `sheds; DROP TABLE sheds`,
-		PivotTable: "todo_shed", PivotForeignKey: "todo_id", PivotRelatedKey: "shed_id"}
+	bad.Manager = &RelationManager{Kind: "belongsToMany", RelatedTable: `tags; DROP TABLE tags`,
+		PivotTable: "todo_tag", PivotForeignKey: "todo_id", PivotRelatedKey: "tag_id"}
 	if _, err := repo.Related(ctx, bad); err == nil {
 		t.Fatal("want invalid identifier error")
 	}
@@ -168,12 +168,12 @@ func TestRelationRepositorySyncNilPivotKeepsValues(t *testing.T) {
 	m.PivotFields[0].Name = "amount"
 	rc := RelationContext{Manager: &m, Owner: &Resource{Resource: "todos", Table: "todos"}, OwnerID: "10"}
 	ctx := context.Background()
-	// Existing pivot row: todo 10 -> shed 1, amount 5. A nil pivot must not wipe it.
+	// Existing pivot row: todo 10 -> tag 1, amount 5. A nil pivot must not wipe it.
 	if err := repo.Sync(ctx, rc, []string{"1"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	var amount int
-	if err := repo.DB.QueryRow(`SELECT amount FROM todo_shed WHERE todo_id = ? AND shed_id = ?`, "10", "1").Scan(&amount); err != nil {
+	if err := repo.DB.QueryRow(`SELECT amount FROM todo_tag WHERE todo_id = ? AND tag_id = ?`, "10", "1").Scan(&amount); err != nil {
 		t.Fatal(err)
 	}
 	if amount != 5 {
@@ -244,10 +244,10 @@ func TestRelationRepositoryMorphToManyUpdateDetach(t *testing.T) {
 func TestRelationRepositoryHasManyAndBelongsTo(t *testing.T) {
 	db := openTestDB(t)
 	for _, q := range []string{
-		`CREATE TABLE owners (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, shed_id INTEGER)`,
-		`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, owner_id INTEGER)`,
-		`INSERT INTO owners (id, name, shed_id) VALUES (1, 'Owner', 2)`,
-		`INSERT INTO sheds (id, name) VALUES (1, 'North'), (2, 'South')`,
+		`CREATE TABLE owners (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, tag_id INTEGER)`,
+		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, owner_id INTEGER)`,
+		`INSERT INTO owners (id, name, tag_id) VALUES (1, 'Owner', 2)`,
+		`INSERT INTO tags (id, name) VALUES (1, 'North'), (2, 'South')`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -256,20 +256,20 @@ func TestRelationRepositoryHasManyAndBelongsTo(t *testing.T) {
 	repo := NewSQLRepository(db, DialectMySQL)
 	ctx := context.Background()
 	ownerRes := &Resource{Resource: "owners", Table: "owners"}
-	relatedRes := &Resource{Resource: "sheds", Table: "sheds", Form: &FormSchema{Fields: map[string]FieldSchema{
-		"name":    {Type: "text"},
+	relatedRes := &Resource{Resource: "tags", Table: "tags", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"name":     {Type: "text"},
 		"owner_id": {Type: "number"},
 	}}}
 
-	// hasMany: sheds.owner_id -> owners.id
-	hm := RelationManager{Kind: "hasMany", RelatedTable: "sheds", ForeignKey: "owner_id", LabelField: "name"}
+	// hasMany: tags.owner_id -> owners.id
+	hm := RelationManager{Kind: "hasMany", RelatedTable: "tags", ForeignKey: "owner_id", LabelField: "name"}
 	rc := RelationContext{Manager: &hm, Owner: ownerRes, OwnerID: "1", Related: relatedRes}
 
-	if _, err := repo.CreateRelated(ctx, rc, map[string]any{"name": "New shed"}); err != nil {
+	if _, err := repo.CreateRelated(ctx, rc, map[string]any{"name": "New tag"}); err != nil {
 		t.Fatal(err)
 	}
 	related, err := repo.Related(ctx, rc)
-	if err != nil || len(related) != 1 || toString(related[0]["name"]) != "New shed" {
+	if err != nil || len(related) != 1 || toString(related[0]["name"]) != "New tag" {
 		t.Fatalf("hasMany related=%v err=%v", related, err)
 	}
 	id := toString(related[0]["id"])
@@ -277,7 +277,7 @@ func TestRelationRepositoryHasManyAndBelongsTo(t *testing.T) {
 		t.Fatal(err)
 	}
 	var updatedName string
-	if err := repo.DB.QueryRow(`SELECT name FROM sheds WHERE id = ?`, id).Scan(&updatedName); err != nil {
+	if err := repo.DB.QueryRow(`SELECT name FROM tags WHERE id = ?`, id).Scan(&updatedName); err != nil {
 		t.Fatal(err)
 	}
 	if updatedName != "Renamed" {
@@ -291,23 +291,23 @@ func TestRelationRepositoryHasManyAndBelongsTo(t *testing.T) {
 		t.Fatalf("after delete: %v", related)
 	}
 
-	// belongsTo: owners.shed_id -> sheds.id
-	bt := RelationManager{Kind: "belongsTo", RelatedTable: "sheds", ForeignKey: "shed_id", LabelField: "name"}
+	// belongsTo: owners.tag_id -> tags.id
+	bt := RelationManager{Kind: "belongsTo", RelatedTable: "tags", ForeignKey: "tag_id", LabelField: "name"}
 	rc = RelationContext{Manager: &bt, Owner: ownerRes, OwnerID: "1", Related: relatedRes}
 	rel, err := repo.Related(ctx, rc)
 	if err != nil || len(rel) != 1 || toString(rel[0]["name"]) != "South" {
 		t.Fatalf("belongsTo related=%v err=%v", rel, err)
 	}
 	// belongsTo create: insert the related row, then point the owner FK at it.
-	if _, err := repo.CreateRelated(ctx, rc, map[string]any{"name": "Solo shed"}); err != nil {
+	if _, err := repo.CreateRelated(ctx, rc, map[string]any{"name": "Solo tag"}); err != nil {
 		t.Fatal(err)
 	}
-	var shedID int64
-	if err := repo.DB.QueryRow(`SELECT shed_id FROM owners WHERE id = ?`, "1").Scan(&shedID); err != nil {
+	var tagID int64
+	if err := repo.DB.QueryRow(`SELECT tag_id FROM owners WHERE id = ?`, "1").Scan(&tagID); err != nil {
 		t.Fatal(err)
 	}
-	if shedID != 4 {
-		t.Fatalf("belongsTo create should set owner fk to the new related id, got %d", shedID)
+	if tagID != 4 {
+		t.Fatalf("belongsTo create should set owner fk to the new related id, got %d", tagID)
 	}
 	if err := repo.DeleteRelated(ctx, rc, "4"); err != nil {
 		t.Fatal(err)
@@ -334,12 +334,12 @@ func TestRelationRepositoryHasManyAndBelongsTo(t *testing.T) {
 	if err := repo.DeleteRelated(ctx, rc, "2"); err != nil {
 		t.Fatal(err)
 	}
-	var shedRowCount int
-	if err := repo.DB.QueryRow(`SELECT COUNT(*) FROM sheds WHERE id = ?`, "2").Scan(&shedRowCount); err != nil {
+	var tagRowCount int
+	if err := repo.DB.QueryRow(`SELECT COUNT(*) FROM tags WHERE id = ?`, "2").Scan(&tagRowCount); err != nil {
 		t.Fatal(err)
 	}
-	if shedRowCount != 0 {
-		t.Fatalf("belongsTo delete should remove related row, got %d", shedRowCount)
+	if tagRowCount != 0 {
+		t.Fatalf("belongsTo delete should remove related row, got %d", tagRowCount)
 	}
 	if rel, _ = repo.Related(ctx, rc); len(rel) != 0 {
 		t.Fatalf("belongsTo after delete: %v", rel)
@@ -377,10 +377,10 @@ func TestRelationRepositoryMorphToManyAvailable(t *testing.T) {
 func TestRelationRepositoryUpdateRelatedPivotRequiresAttachment(t *testing.T) {
 	db := openTestDB(t)
 	for _, q := range []string{
-		`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
-		`CREATE TABLE todo_shed (todo_id INTEGER, shed_id INTEGER)`,
-		`INSERT INTO sheds (id, name) VALUES (1, 'North'), (2, 'South'), (3, 'East')`,
-		`INSERT INTO todo_shed (todo_id, shed_id) VALUES (10, 1), (99, 3)`,
+		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`CREATE TABLE todo_tag (todo_id INTEGER, tag_id INTEGER)`,
+		`INSERT INTO tags (id, name) VALUES (1, 'North'), (2, 'South'), (3, 'East')`,
+		`INSERT INTO todo_tag (todo_id, tag_id) VALUES (10, 1), (99, 3)`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -391,27 +391,27 @@ func TestRelationRepositoryUpdateRelatedPivotRequiresAttachment(t *testing.T) {
 	m.PivotFields = nil
 	rc := RelationContext{Manager: &m, Owner: &Resource{Resource: "todos", Table: "todos"}, OwnerID: "10"}
 	ctx := context.Background()
-	relatedShed := &Resource{Resource: "sheds", Table: "sheds", Form: &FormSchema{Fields: map[string]FieldSchema{
+	relatedTag := &Resource{Resource: "tags", Table: "tags", Form: &FormSchema{Fields: map[string]FieldSchema{
 		"name": {Type: "text"},
 	}}}
-	rc.Related = relatedShed
+	rc.Related = relatedTag
 	for _, id := range []string{"2", "3"} {
 		if err := repo.UpdateRelated(ctx, rc, id, map[string]any{"name": "stolen"}); err == nil {
-			t.Fatalf("update unattached shed %s: want error", id)
+			t.Fatalf("update unattached tag %s: want error", id)
 		}
 	}
 	var name string
-	if err := db.QueryRow(`SELECT name FROM sheds WHERE id = 2`).Scan(&name); err != nil || name != "South" {
-		t.Fatalf("unattached shed mutated: name=%q err=%v", name, err)
+	if err := db.QueryRow(`SELECT name FROM tags WHERE id = 2`).Scan(&name); err != nil || name != "South" {
+		t.Fatalf("unattached tag mutated: name=%q err=%v", name, err)
 	}
-	if err := db.QueryRow(`SELECT name FROM sheds WHERE id = 3`).Scan(&name); err != nil || name != "East" {
-		t.Fatalf("other owner's shed mutated: name=%q err=%v", name, err)
+	if err := db.QueryRow(`SELECT name FROM tags WHERE id = 3`).Scan(&name); err != nil || name != "East" {
+		t.Fatalf("other owner's tag mutated: name=%q err=%v", name, err)
 	}
 	if err := repo.UpdateRelated(ctx, rc, "1", map[string]any{"name": "Renamed"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRow(`SELECT name FROM sheds WHERE id = 1`).Scan(&name); err != nil || name != "Renamed" {
-		t.Fatalf("attached shed not updated: name=%q err=%v", name, err)
+	if err := db.QueryRow(`SELECT name FROM tags WHERE id = 1`).Scan(&name); err != nil || name != "Renamed" {
+		t.Fatalf("attached tag not updated: name=%q err=%v", name, err)
 	}
 }
 
@@ -457,43 +457,43 @@ func TestRelationRepositoryUpdateRelatedMorphToManyRequiresAttachment(t *testing
 func TestRelationRepositoryUpdateRelatedBelongsToRequiresOwnerFK(t *testing.T) {
 	db := openTestDB(t)
 	for _, q := range []string{
-		`CREATE TABLE owners (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, shed_id INTEGER)`,
-		`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
-		`INSERT INTO owners (id, name, shed_id) VALUES (1, 'Owner', 1)`,
-		`INSERT INTO sheds (id, name) VALUES (1, 'North'), (2, 'South')`,
+		`CREATE TABLE owners (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, tag_id INTEGER)`,
+		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`INSERT INTO owners (id, name, tag_id) VALUES (1, 'Owner', 1)`,
+		`INSERT INTO tags (id, name) VALUES (1, 'North'), (2, 'South')`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
 		}
 	}
 	repo := NewSQLRepository(db, DialectMySQL)
-	bt := RelationManager{Kind: "belongsTo", RelatedTable: "sheds", ForeignKey: "shed_id", LabelField: "name"}
-	relatedRes := &Resource{Resource: "sheds", Table: "sheds", Form: &FormSchema{Fields: map[string]FieldSchema{
+	bt := RelationManager{Kind: "belongsTo", RelatedTable: "tags", ForeignKey: "tag_id", LabelField: "name"}
+	relatedRes := &Resource{Resource: "tags", Table: "tags", Form: &FormSchema{Fields: map[string]FieldSchema{
 		"name": {Type: "text"},
 	}}}
 	rc := RelationContext{Manager: &bt, Owner: &Resource{Resource: "owners", Table: "owners"}, OwnerID: "1", Related: relatedRes}
 	ctx := context.Background()
 	if err := repo.UpdateRelated(ctx, rc, "2", map[string]any{"name": "stolen"}); err == nil {
-		t.Fatal("update shed not referenced by owner: want error")
+		t.Fatal("update tag not referenced by owner: want error")
 	}
 	var name string
-	if err := db.QueryRow(`SELECT name FROM sheds WHERE id = 2`).Scan(&name); err != nil || name != "South" {
-		t.Fatalf("unreferenced shed mutated: name=%q err=%v", name, err)
+	if err := db.QueryRow(`SELECT name FROM tags WHERE id = 2`).Scan(&name); err != nil || name != "South" {
+		t.Fatalf("unreferenced tag mutated: name=%q err=%v", name, err)
 	}
 	if err := repo.UpdateRelated(ctx, rc, "1", map[string]any{"name": "Renamed"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRow(`SELECT name FROM sheds WHERE id = 1`).Scan(&name); err != nil || name != "Renamed" {
-		t.Fatalf("referenced shed not updated: name=%q err=%v", name, err)
+	if err := db.QueryRow(`SELECT name FROM tags WHERE id = 1`).Scan(&name); err != nil || name != "Renamed" {
+		t.Fatalf("referenced tag not updated: name=%q err=%v", name, err)
 	}
 }
 
 func TestRelationRepositoryDeleteRelatedHasManyAndMorphManyRequiresOwnership(t *testing.T) {
 	db := openTestDB(t)
 	for _, q := range []string{
-		`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, owner_id INTEGER)`,
+		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, owner_id INTEGER)`,
 		`CREATE TABLE comments (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT, commentable_type TEXT, commentable_id INTEGER)`,
-		`INSERT INTO sheds (id, name, owner_id) VALUES (1, 'mine', 1), (2, 'foreign', 2)`,
+		`INSERT INTO tags (id, name, owner_id) VALUES (1, 'mine', 1), (2, 'foreign', 2)`,
 		`INSERT INTO comments (id, body, commentable_type, commentable_id) VALUES (1, 'mine', 'App\Todo', 5), (2, 'foreign', 'App\Other', 5), (3, 'foreign', 'App\Todo', 9)`,
 	} {
 		if _, err := db.Exec(q); err != nil {
@@ -510,18 +510,18 @@ func TestRelationRepositoryDeleteRelatedHasManyAndMorphManyRequiresOwnership(t *
 		return n
 	}
 
-	hm := RelationManager{Kind: "hasMany", RelatedTable: "sheds", ForeignKey: "owner_id", LabelField: "name"}
+	hm := RelationManager{Kind: "hasMany", RelatedTable: "tags", ForeignKey: "owner_id", LabelField: "name"}
 	rc := RelationContext{Manager: &hm, Owner: &Resource{Resource: "owners", Table: "owners"}, OwnerID: "1"}
 	if err := repo.DeleteRelated(ctx, rc, "2"); err == nil {
 		t.Fatal("delete foreign hasMany child: want error")
 	}
-	if count(`SELECT COUNT(*) FROM sheds WHERE id = ?`, "2") != 1 {
+	if count(`SELECT COUNT(*) FROM tags WHERE id = ?`, "2") != 1 {
 		t.Fatal("foreign hasMany child was deleted")
 	}
 	if err := repo.DeleteRelated(ctx, rc, "1"); err != nil {
 		t.Fatal(err)
 	}
-	if count(`SELECT COUNT(*) FROM sheds WHERE id = ?`, "1") != 0 {
+	if count(`SELECT COUNT(*) FROM tags WHERE id = ?`, "1") != 0 {
 		t.Fatal("owned hasMany child was not deleted")
 	}
 
@@ -547,12 +547,12 @@ func TestRelationRepositoryDeleteRelatedHasManyAndMorphManyRequiresOwnership(t *
 func TestRelationRepositoryDeleteRelatedPivotRequiresAttachment(t *testing.T) {
 	db := openTestDB(t)
 	for _, q := range []string{
-		`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
-		`CREATE TABLE todo_shed (todo_id INTEGER, shed_id INTEGER)`,
+		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`CREATE TABLE todo_tag (todo_id INTEGER, tag_id INTEGER)`,
 		`CREATE TABLE comments (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT)`,
 		`CREATE TABLE todo_comment (todo_id INTEGER, comment_id INTEGER, commentable_type TEXT)`,
-		`INSERT INTO sheds (id, name) VALUES (1, 'North'), (2, 'South'), (3, 'East')`,
-		`INSERT INTO todo_shed (todo_id, shed_id) VALUES (10, 1), (99, 2)`,
+		`INSERT INTO tags (id, name) VALUES (1, 'North'), (2, 'South'), (3, 'East')`,
+		`INSERT INTO todo_tag (todo_id, tag_id) VALUES (10, 1), (99, 2)`,
 		`INSERT INTO comments (id, body) VALUES (1, 'c1'), (2, 'c2'), (3, 'c3')`,
 		`INSERT INTO todo_comment (todo_id, comment_id, commentable_type) VALUES (5, 1, 'App\Todo'), (5, 1, 'App\Other'), (5, 2, 'App\Other')`,
 	} {
@@ -576,20 +576,20 @@ func TestRelationRepositoryDeleteRelatedPivotRequiresAttachment(t *testing.T) {
 	// 2 attached to another owner only; 3 unattached.
 	for _, id := range []string{"2", "3"} {
 		if err := repo.DeleteRelated(ctx, rc, id); err == nil {
-			t.Fatalf("delete unattached shed %s: want error", id)
+			t.Fatalf("delete unattached tag %s: want error", id)
 		}
-		if count(`SELECT COUNT(*) FROM sheds WHERE id = ?`, id) != 1 {
-			t.Fatalf("unattached shed %s was deleted", id)
+		if count(`SELECT COUNT(*) FROM tags WHERE id = ?`, id) != 1 {
+			t.Fatalf("unattached tag %s was deleted", id)
 		}
 	}
-	if count(`SELECT COUNT(*) FROM todo_shed WHERE todo_id = 99 AND shed_id = 2`) != 1 {
+	if count(`SELECT COUNT(*) FROM todo_tag WHERE todo_id = 99 AND tag_id = 2`) != 1 {
 		t.Fatal("other owner's pivot row was removed")
 	}
 	if err := repo.DeleteRelated(ctx, rc, "1"); err != nil {
 		t.Fatal(err)
 	}
-	if count(`SELECT COUNT(*) FROM sheds WHERE id = 1`) != 0 || count(`SELECT COUNT(*) FROM todo_shed WHERE todo_id = 10 AND shed_id = 1`) != 0 {
-		t.Fatal("attached shed/pivot was not deleted")
+	if count(`SELECT COUNT(*) FROM tags WHERE id = 1`) != 0 || count(`SELECT COUNT(*) FROM todo_tag WHERE todo_id = 10 AND tag_id = 1`) != 0 {
+		t.Fatal("attached tag/pivot was not deleted")
 	}
 
 	// morphToMany: membership must match the owner morph type. Comment 1 is
@@ -624,39 +624,39 @@ func TestRelationRepositoryDeleteRelatedPivotRequiresAttachment(t *testing.T) {
 func TestRelationRepositoryDeleteRelatedBelongsToRequiresOwnerFK(t *testing.T) {
 	db := openTestDB(t)
 	for _, q := range []string{
-		`CREATE TABLE owners (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, shed_id INTEGER)`,
-		`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
-		`INSERT INTO owners (id, name, shed_id) VALUES (1, 'Owner', 1)`,
-		`INSERT INTO sheds (id, name) VALUES (1, 'North'), (2, 'South')`,
+		`CREATE TABLE owners (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, tag_id INTEGER)`,
+		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`INSERT INTO owners (id, name, tag_id) VALUES (1, 'Owner', 1)`,
+		`INSERT INTO tags (id, name) VALUES (1, 'North'), (2, 'South')`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
 		}
 	}
 	repo := NewSQLRepository(db, DialectMySQL)
-	bt := RelationManager{Kind: "belongsTo", RelatedTable: "sheds", ForeignKey: "shed_id", LabelField: "name"}
+	bt := RelationManager{Kind: "belongsTo", RelatedTable: "tags", ForeignKey: "tag_id", LabelField: "name"}
 	rc := RelationContext{Manager: &bt, Owner: &Resource{Resource: "owners", Table: "owners"}, OwnerID: "1"}
 	ctx := context.Background()
 
 	if err := repo.DeleteRelated(ctx, rc, "2"); err == nil {
-		t.Fatal("delete shed not referenced by owner: want error")
+		t.Fatal("delete tag not referenced by owner: want error")
 	}
 	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM sheds WHERE id = 2`).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("unreferenced shed deleted: count=%d err=%v", n, err)
+	if err := db.QueryRow(`SELECT COUNT(*) FROM tags WHERE id = 2`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("unreferenced tag deleted: count=%d err=%v", n, err)
 	}
 	var fk any
-	if err := db.QueryRow(`SELECT shed_id FROM owners WHERE id = 1`).Scan(&fk); err != nil || toString(fk) != "1" {
-		t.Fatalf("owner FK cleared by deleting another shed: fk=%v err=%v", fk, err)
+	if err := db.QueryRow(`SELECT tag_id FROM owners WHERE id = 1`).Scan(&fk); err != nil || toString(fk) != "1" {
+		t.Fatalf("owner FK cleared by deleting another tag: fk=%v err=%v", fk, err)
 	}
 
 	if err := repo.DeleteRelated(ctx, rc, "1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRow(`SELECT COUNT(*) FROM sheds WHERE id = 1`).Scan(&n); err != nil || n != 0 {
-		t.Fatalf("referenced shed not deleted: count=%d err=%v", n, err)
+	if err := db.QueryRow(`SELECT COUNT(*) FROM tags WHERE id = 1`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("referenced tag not deleted: count=%d err=%v", n, err)
 	}
-	if err := db.QueryRow(`SELECT shed_id FROM owners WHERE id = 1`).Scan(&fk); err != nil || fk != nil {
+	if err := db.QueryRow(`SELECT tag_id FROM owners WHERE id = 1`).Scan(&fk); err != nil || fk != nil {
 		t.Fatalf("owner FK not cleared after delete: fk=%v err=%v", fk, err)
 	}
 }

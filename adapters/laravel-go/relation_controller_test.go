@@ -12,10 +12,10 @@ import (
 func TestRelationControllerEndpoints(t *testing.T) {
 	db := openTestDB(t)
 	for _, q := range []string{
-		`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
-		`CREATE TABLE todo_shed (todo_id INTEGER, shed_id INTEGER, amount INTEGER)`,
-		`INSERT INTO sheds (id, name) VALUES (1, 'North'), (2, 'South')`,
-		`INSERT INTO todo_shed (todo_id, shed_id, amount) VALUES (10, 1, 5)`,
+		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`CREATE TABLE todo_tag (todo_id INTEGER, tag_id INTEGER, amount INTEGER)`,
+		`INSERT INTO tags (id, name) VALUES (1, 'North'), (2, 'South')`,
+		`INSERT INTO todo_tag (todo_id, tag_id, amount) VALUES (10, 1, 5)`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -28,16 +28,16 @@ table: todos
 label: Todos
 form:
   fields:
-    sheds:
+    tags:
       type: relation
       relationManager:
         kind: belongsToMany
-        relatedTable: sheds
+        relatedTable: tags
         labelField: name
         valueField: id
-        pivotTable: todo_shed
+        pivotTable: todo_tag
         pivotForeignKey: todo_id
-        pivotRelatedKey: shed_id
+        pivotRelatedKey: tag_id
 `
 	if err := os.WriteFile(filepath.Join(dir, "todos.yaml"), []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ form:
 	a.RegisterRoutes(mux)
 
 	// GET relation data
-	r := httptest.NewRequest("GET", "/admin/todos/10/sheds", nil)
+	r := httptest.NewRequest("GET", "/admin/todos/10/tags", nil)
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "North") {
@@ -59,7 +59,7 @@ form:
 	}
 
 	// POST attach
-	r = httptest.NewRequest("POST", "/admin/todos/10/sheds", strings.NewReader(`{"attach":["2"]}`))
+	r = httptest.NewRequest("POST", "/admin/todos/10/tags", strings.NewReader(`{"attach":["2"]}`))
 	r.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -68,7 +68,7 @@ form:
 	}
 
 	// DELETE detach
-	r = httptest.NewRequest("DELETE", "/admin/todos/10/sheds/2", nil)
+	r = httptest.NewRequest("DELETE", "/admin/todos/10/tags/2", nil)
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
 	if w.Code != 200 {
@@ -94,16 +94,16 @@ table: todos
 label: Todos
 form:
   fields:
-    sheds:
+    tags:
       type: relation
       relationManager:
         kind: belongsToMany
-        relatedTable: missing_sheds
+        relatedTable: missing_tags
         labelField: name
         valueField: id
-        pivotTable: todo_shed
+        pivotTable: todo_tag
         pivotForeignKey: todo_id
-        pivotRelatedKey: shed_id
+        pivotRelatedKey: tag_id
 `
 	if err := os.WriteFile(filepath.Join(dir, "todos.yaml"), []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
@@ -116,7 +116,7 @@ form:
 	a := &Adapter{Loader: loader, Repo: NewSQLRepository(db, DialectMySQL), Hooks: NewHooks(), BaseURL: "/admin", Env: "local"}
 	a.RegisterRoutes(mux)
 
-	r := httptest.NewRequest("GET", "/admin/todos/10/sheds", nil)
+	r := httptest.NewRequest("GET", "/admin/todos/10/tags", nil)
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
 	if w.Code != http.StatusInternalServerError {

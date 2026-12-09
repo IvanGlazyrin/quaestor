@@ -323,10 +323,10 @@ list:
 func TestResourceFormIncludesRelationManagers(t *testing.T) {
 	db := openTestDB(t)
 	for _, q := range []string{
-		`CREATE TABLE sheds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
-		`CREATE TABLE todo_shed (todo_id INTEGER, shed_id INTEGER)`,
-		`INSERT INTO sheds (id, name) VALUES (1, 'North')`,
-		`INSERT INTO todo_shed (todo_id, shed_id) VALUES (7, 1)`,
+		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`CREATE TABLE todo_tag (todo_id INTEGER, tag_id INTEGER)`,
+		`INSERT INTO tags (id, name) VALUES (1, 'North')`,
+		`INSERT INTO todo_tag (todo_id, tag_id) VALUES (7, 1)`,
 		`INSERT INTO todos (id, serial, location, is_active) VALUES (7, 'Todo', NULL, 1)`,
 	} {
 		if _, err := db.Exec(q); err != nil {
@@ -341,15 +341,15 @@ label: Todos
 form:
   fields:
     name: { type: text }
-    sheds:
+    tags:
       type: relation
       relationManager:
         kind: belongsToMany
-        relatedTable: sheds
+        relatedTable: tags
         labelField: name
-        pivotTable: todo_shed
+        pivotTable: todo_tag
         pivotForeignKey: todo_id
-        pivotRelatedKey: shed_id
+        pivotRelatedKey: tag_id
 `
 	if err := os.WriteFile(filepath.Join(dir, "todos.yaml"), []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
