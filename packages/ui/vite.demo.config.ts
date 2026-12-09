@@ -15,7 +15,10 @@ export default defineConfig({
     outDir: fileURLToPath(new URL("../../docs-site/public/widget-demo", import.meta.url)),
     emptyOutDir: true,
     rollupOptions: {
-      input: fileURLToPath(new URL("./demo/index.html", import.meta.url)),
+      input: [
+        fileURLToPath(new URL("./demo/index.html", import.meta.url)),
+        fileURLToPath(new URL("./demo/validation.html", import.meta.url)),
+      ],
     },
   },
 });

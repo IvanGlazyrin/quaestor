@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { withBase } from "vitepress";
 
-withDefaults(defineProps<{ height?: string; title?: string }>(), {
+const props = withDefaults(defineProps<{ height?: string; title?: string; page?: string }>(), {
   height: "820px",
-  title: "Live widget preview",
+  title: "Live preview",
+  page: "/widget-demo/demo/index.html",
 });
 
-const src = withBase("/widget-demo/demo/index.html");
+const src = withBase(props.page);
 </script>
 
 <template>

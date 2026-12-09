@@ -1,10 +1,8 @@
 ---
 title: Validation rules
 keywords: Laravel validation rules Go, YAML validation, required email max regex
-description: Laravel-style validation rules in Quaestor YAML - nested
-  validation, server errors and skipped fields.
+description: Laravel-style validation rules in Quaestor YAML - nested validation, server errors and skipped fields.
 ---
-
 
 # Validation
 
@@ -17,6 +15,11 @@ form:
     email: { label: Email, type: email, rules: "required|email|max:255" }
     age: { label: Age, type: number, rules: "nullable|integer|between:0,150" }
 ```
+
+<WidgetPreview page="/widget-demo/demo/validation.html" height="700px" title="Validation preview" />
+
+The form above runs the same `validateValue` the admin uses - submit it empty,
+then fix the fields one by one.
 
 ## Supported rules
 
@@ -45,7 +48,34 @@ The client validator implements the same core plus `date`, `size`,
 `not_regex`. Rules with missing parameters (for example a bare `max`) are
 ignored instead of panicking.
 
-## `required` shorthand
+## Rule examples
+
+| Rule | Value | Result |
+| --- | --- | --- |
+| `required` | `""` | ❌ error |
+| `required` | `"x"` | ✅ ok |
+| `email` | `"a@b.co"` | ✅ ok |
+| `email` | `"nope"` | ❌ error |
+| `integer` | `"42"` | ✅ ok |
+| `integer` | `"4.5"` | ❌ error |
+| `between:0,150` | `"151"` | ❌ error |
+| `in:alpha,beta` | `"gamma"` | ❌ error |
+| `regex:/^[a-z]+$/` | `"ABC"` | ❌ error |
+| `max:5` | `"abcdef"` | ❌ error |
+
+## More YAML examples
+
+### Regex and enumerated values
+
+```yaml
+form:
+  fields:
+    handle: { label: Handle, type: text, rules: "required|regex:/^[a-z0-9_]+$/" }
+    status: { label: Status, type: select, rules: "required|in:open,done", options: { open: Open, done: Done } }
+    slug: { label: Slug, type: text, rules: "required|not_in:admin,api" }
+```
+
+### `required` shorthand
 
 `required: true` prepends the `required` rule to `rules` if it is not already
 there - so both styles are equivalent:
@@ -57,7 +87,19 @@ form:
     slug: { label: Slug, type: text, rules: "required|max:64" }
 ```
 
-## Nested fields
+### Nullable and optional
+
+```yaml
+form:
+  fields:
+    website: { label: Website, type: url, rules: "nullable|url" }
+    age: { label: Age, type: number, rules: "nullable|integer|between:0,150" }
+```
+
+Empty `nullable`/optional values pass the remaining rules; `required` still
+fails on empty input.
+
+### Nested fields
 
 Repeaters and nested forms validate recursively, with dot paths in the
 error map (`items.0.name`, `address.city`):
