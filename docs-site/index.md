@@ -60,3 +60,7 @@ generates whitelisted SQL and renders the same React UI through Inertia props
 
 Ready to build your first admin? Start with [Getting started](/getting-started),
 then dive into the [Widgets](/widgets) reference.
+
+---
+
+<small>More projects: [Adonis AI Kit](https://ivanglazyrin.github.io/adonis-ai-kit/).</small>

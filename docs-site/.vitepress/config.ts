@@ -126,6 +126,10 @@ export default defineConfig({
     ],
     search: { provider: "local" },
     socialLinks: [{ icon: "github", link: "https://github.com/IvanGlazyrin/quaestor" }],
-    footer: { message: "Released under the MIT License", copyright: "Quaestor" },
+    footer: {
+      message:
+        'Released under the MIT License · More from Ivan: <a href="https://ivanglazyrin.github.io/adonis-ai-kit/">Adonis AI Kit</a>',
+      copyright: "Quaestor",
+    },
   },
 });
