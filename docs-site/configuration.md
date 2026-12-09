@@ -1,0 +1,91 @@
+# Configuration
+
+All adapter options are optional; the defaults are sensible for local
+development.
+
+## Adapter fields
+
+| Field | Default | Purpose |
+| --- | --- | --- |
+| `Loader` | required | `*SchemaLoader` reading `admin/resources` |
+| `Repo` | required | `Repository` implementation (SQL or custom) |
+| `Hooks` | `NewHooks()` | extension hooks |
+| `Perms` | allow all | permission checker `func(*http.Request, string) bool` |
+| `Dialect` | `DialectPostgres` | SQL dialect (`DialectPostgres`, `DialectMySQL`) |
+| `BaseURL` | `/admin` | admin route prefix |
+| `AssetURL` | `/_quaestor/assets` | embedded UI asset base |
+| `UploadDir` | temp dir | uploaded file storage |
+| `UploadURL` | `/_quaestor/uploads` | upload serve base |
+| `UploadPermission` | - | permission key for upload + serve |
+| `MaxUploadBytes` | 16 MB | upload size limit |
+| `Env` | - | `local`/`development` enables the Builder |
+| `Introspector` | - | enables the Builder database tab |
+| `ResourceDir` | `admin/resources` | where the Builder writes YAML |
+
+```go
+adapter := &laravelgo.Adapter{
+    Loader:           loader,
+    Repo:             laravelgo.NewSQLRepository(db, laravelgo.DialectMySQL),
+    Hooks:            laravelgo.NewHooks(),
+    Perms:            myPermissionChecker,
+    BaseURL:          "/admin",
+    UploadPermission: "uploads.manage",
+    Env:              os.Getenv("APP_ENV"),
+    Introspector:     laravelgo.NewSQLIntrospector(db, laravelgo.DialectMySQL),
+    ResourceDir:      "admin/resources",
+}
+```
+
+## Schema loading
+
+```go
+loader := laravelgo.NewSchemaLoader("admin/resources", devMode)
+err := loader.Load()      // parse + validate every YAML file
+res, ok := loader.Get("todos")
+all := loader.Resources()  // navigation order
+loader.Reload()           // re-read from disk (dev mode)
+```
+
+- `devMode = true` enables hot reload and the Builder.
+- Unknown keys and invalid identifiers make `Load` fail loudly.
+
+## Routing
+
+```go
+mux := http.NewServeMux()
+adapter.RegisterRoutes(mux)
+// or mount the whole handler yourself:
+http.Handle("/admin", adapter.Handler())
+```
+
+See the [Go adapter](/adapters-go#routing) page for the full route list.
+
+## Database
+
+`SQLRepository` supports PostgreSQL and MySQL/MariaDB:
+
+```go
+repo := laravelgo.NewSQLRepository(db, laravelgo.DialectMySQL)
+```
+
+Identifiers are whitelisted from YAML; values are always bound parameters.
+
+## Permissions
+
+`Perms` decides access to resources and actions. Read
+[Permissions & auth](/permissions).
+
+## Uploads
+
+`UploadDir`, `UploadURL`, `UploadPermission` and `MaxUploadBytes` configure file
+handling. Read [Uploads & security](/uploads).
+
+## Builder
+
+The Builder mounts only when `Env` is `local` or `development`, and its
+database tab needs an `Introspector`. Read [Builder](/builder).
+
+## Environment
+
+In development set `Env=local`; in production leave it empty or
+`production` - the Builder is then never registered.

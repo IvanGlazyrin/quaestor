@@ -21,13 +21,15 @@ export default defineConfig({
         items: [
           { text: "Introduction", link: "/" },
           { text: "Getting started", link: "/getting-started" },
+          { text: "Configuration", link: "/configuration" },
+          { text: "Resource schema", link: "/resource-schema" },
         ],
       },
       {
         text: "Reference",
         items: [
-          { text: "Widgets", link: "/widgets" },
           { text: "Examples", link: "/examples" },
+          { text: "Widgets", link: "/widgets" },
           { text: "Relations", link: "/relations" },
           { text: "Validation", link: "/validation" },
           { text: "October compatibility", link: "/october-compatibility" },

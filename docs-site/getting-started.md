@@ -1,35 +1,52 @@
 # Getting started
 
-## Prerequisites
+This page walks you from zero to a working admin panel, in order:
+requirements → install → configure → first resource → result.
 
-- **Go 1.27** for the reference adapter (`adapters/laravel-go`).
-- **Node.js 20+** with npm for the UI package and documentation.
-- Optional: PHP for the `laravel-php` adapter, Rust/cargo for `laravel-rust`.
+## 1. Requirements
 
-## Use the Go adapter in an app
+- **Go 1.27** - the reference adapter (`adapters/laravel-go`).
+- **A SQL database** - PostgreSQL or MySQL/MariaDB (SQLite works in tests).
+- **Node.js 20+** - only if you build the UI or the documentation.
+
+## 2. Install
+
+Add the Go adapter to your application:
+
+```bash
+go get github.com/quaestor/laravel-go
+```
+
+If you are working on this repository instead, see
+[Working on this repository](#working-on-this-repository) at the bottom.
+
+## 3. Configure
+
+Wire the adapter in your application. This is the minimum:
 
 ```go
 import laravelgo "github.com/quaestor/laravel-go"
 
-loader := laravelgo.NewSchemaLoader("admin/resources", true) // true = hot reload in dev
+loader := laravelgo.NewSchemaLoader("admin/resources", true) // true = hot reload
 if err := loader.Load(); err != nil {
     log.Fatal(err)
 }
 
 adapter := &laravelgo.Adapter{
-    Loader:       loader,
-    Repo:         laravelgo.NewSQLRepository(db, laravelgo.DialectPostgres),
-    Hooks:        laravelgo.NewHooks(),
-    Perms:        func(r *http.Request, key string) bool { return true }, // wire your auth here
-    BaseURL:      "/admin",
-    Env:          "local", // Builder mounts only for local/development
-    Introspector: laravelgo.NewSQLIntrospector(db, laravelgo.DialectPostgres),
-    ResourceDir:  "admin/resources",
+    Loader:  loader,
+    Repo:    laravelgo.NewSQLRepository(db, laravelgo.DialectPostgres),
+    Hooks:   laravelgo.NewHooks(),
+    BaseURL: "/admin",
+    Env:     "local", // Builder only in local/development
 }
 
 mux := http.NewServeMux()
 adapter.RegisterRoutes(mux)
 ```
+
+Every option is explained on the [Configuration](/configuration) page.
+
+## 4. First resource
 
 Create `admin/resources/todos.yaml`:
 
@@ -48,26 +65,30 @@ form:
     title: { label: Title, type: text, rules: "required|max:255" }
 ```
 
-Open `http://localhost:8000/admin/todos` - the list, create, edit and delete
-pages are ready with no controller and no React code.
+The table must exist in your database. The full schema reference is on the
+[Resource schema](/resource-schema) page.
 
-## Scaffolding
+## 5. First result
 
-`laravelgo.AdminInstall(resourceDir, uiDistDir, uiSource)` creates the resource
-directory, optionally copies the UI bundle and writes an example resource.
-Wrap it in a console command (for example `admin:install`) and run it once:
+Run your app and open `http://localhost:8000/admin/todos`:
 
-```go
-func (*AdminInstall) Run(ctx context.Context, c *console.Console) error {
-    res, err := laravelgo.AdminInstall("admin/resources", "", "")
-    if err != nil {
-        return err
-    }
-    c.Line("admin:install complete")
-    c.Line("  resourceDir: " + res.ResourceDir)
-    return nil
-}
-```
+- `/admin` redirects to the first resource;
+- the list shows your columns, with search, sorting and pagination;
+- create, edit, preview and delete work out of the box;
+- `admin/resources` is re-read on change in dev mode.
+
+If the resource does not appear, check that the YAML validates:
+`loader.Load()` returns an error for unknown or invalid keys.
+
+## Next
+
+1. [Configuration](/configuration) - adapter options.
+2. [Resource schema](/resource-schema) - every YAML key.
+3. [Examples](/examples) - complete resource files.
+4. [Widgets](/widgets) - all field types.
+5. [Relations](/relations), [Validation](/validation), [October compatibility](/october-compatibility).
+6. [Builder](/builder), [Permissions & auth](/permissions), [Uploads & security](/uploads).
+7. [Adapters](/adapters-go) - Go, PHP, Rust.
 
 ## Working on this repository
 
@@ -82,13 +103,5 @@ go test ./...
 go vet ./...
 ```
 
-The UI bundle is embedded in the Go package with `go:embed`
-(`adapters/laravel-go/ui/dist`). After `npm run build`, copy
-`packages/ui/dist` there - the embedded assets are committed.
-
-## Next steps
-
-- [Widgets](/widgets) - every field type with examples.
-- [Examples](/examples) - complete resource files.
-- [Relations](/relations) - relation managers and relation saving.
-- [Builder](/builder) - the dev-only visual constructor.
+The embedded UI lives in `adapters/laravel-go/ui/dist`; after `npm run build`
+copy `packages/ui/dist` there (the assets are committed).

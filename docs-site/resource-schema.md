@@ -1,0 +1,97 @@
+# Resource schema
+
+One file per resource: `admin/resources/{name}.yaml`. It is the single source
+of truth - nothing about it is stored in the database.
+
+## Top-level keys
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `resource` | ✅ | unique resource key / URL segment (`^[a-z][a-z0-9_]*$`) |
+| `table` | ✅ | database table |
+| `label` | ✅ | human label |
+| `icon` | - | menu icon name |
+| `permissions` | - | `view`, `manage`, `modelView`, `modelCreate`, `modelUpdate`, `modelDelete` |
+| `navigation` | - | `group`, `order`, `hidden`, `url` |
+| `list` | - | list schema (see below) |
+| `form` | - | form schema (see below) |
+| `name` | - | alternate resource name (October) |
+| `modelClass` | - | model class name (October) |
+| `requiredPermissions` | - | October permission list |
+| `customMessages` | - | `notFound`, `flashSave`, `flashCreate`, `flashUpdate`, `flashDelete` |
+| `create` / `update` / `preview` | - | per-page overrides (`title`, `redirect`, `redirectClose`, `flashSave`, ...) |
+| `defaultRedirect` | - | redirect after save |
+| `design` | - | October form design (`displayMode`, `size`, `sidebarSize`, ...) |
+
+## `list`
+
+| Key | Meaning |
+| --- | --- |
+| `columns` | `{ name, label, type, sortable, searchable }` - `name` may be a dot-path (`project.name`) |
+| `filters` | `{ name, label, type, model, labelField, options, scope }` |
+| `searchable` | columns searched by the search box |
+| `defaultSort` | `{ field, dir }` (or October `{ column, direction }`) |
+| `perPage` | rows per page (or October `recordsPerPage`) |
+| `bulkActions` | extra toolbar actions |
+| `recordsPerPage`, `perPageOptions`, `noRecordsMessage`, `recordUrl`, `recordOnClick`, `showCheckboxes`, `showSorting`, `showSetup`, `showPageNumbers`, `toolbar`, `filter` | October-compatible list options |
+
+## `form`
+
+| Key | Meaning |
+| --- | --- |
+| `fields` | map of field name → field schema |
+| `tabs` | map of tab title → field map |
+| `secondaryTabs` | right-sidebar tabs |
+
+Field schema options are documented on the [Widgets](/widgets) page.
+
+## Annotated example
+
+```yaml
+resource: todos
+table: todos
+label: Todos
+icon: check-square
+navigation: { group: Work, order: 10 }
+permissions: { view: todos.todos.view, manage: todos.todos.manage }
+modelClass: app.models.Todo
+customMessages: { flashSave: Saved, flashDelete: Deleted, notFound: Not found }
+
+list:
+  defaultSort: { field: created_at, dir: desc }
+  perPage: 20
+  searchable: [title, description]
+  columns:
+    - { name: id, label: ID, type: number, sortable: true }
+    - { name: title, label: Title, type: text, sortable: true }
+    - { name: is_done, label: Done, type: switch }
+  filters:
+    - { name: is_done, label: Only done, type: checkbox }
+
+form:
+  fields:
+    title: { label: Title, type: text, span: full, rules: "required|max:255" }
+    is_done: { label: Done, type: switch, default: false }
+  tabs:
+    Details:
+      description: { label: Description, type: textarea }
+  secondaryTabs:
+    Metadata:
+      created_at: { label: Created at, type: datetime, readonly: true }
+```
+
+## Field names and spans
+
+- Field names are column names; `@update`, `@create`, `@tab`, `@vendor` and
+  `@...` suffixes are supported (see [October compatibility](/october-compatibility)).
+- `span` is `left`, `right`, `full`, `adaptive` or `auto`.
+
+## Validation
+
+The Go adapter validates every file on load (`SchemaLoader.Load`):
+
+- unknown top-level or field keys are rejected;
+- table/column/relation identifiers must be valid SQL identifiers;
+- relation managers must declare the metadata required by their kind.
+
+The JSON Schema itself is `spec/resource.schema.json` (draft 2020-12).
