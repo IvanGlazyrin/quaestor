@@ -1,0 +1,60 @@
+# Uploads & security
+
+## Endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/admin/upload` | multipart upload, field `file` |
+| GET | `/_quaestor/uploads/{file}` | serve an uploaded file (default `UploadURL`) |
+
+```bash
+curl -F "file=@photo.png" http://localhost:8000/admin/upload
+```
+
+```json
+{
+  "url": "/_quaestor/uploads/1a2b3c4d5e6f7890-photo.png",
+  "path": "1a2b3c4d5e6f7890-photo.png",
+  "name": "1a2b3c4d5e6f7890-photo.png",
+  "size": 12345,
+  "disk": ""
+}
+```
+
+The stored file name is randomized; the absolute server path is never returned.
+
+## Configuration
+
+| Adapter field | Default | Meaning |
+| --- | --- | --- |
+| `UploadDir` | `os.TempDir()/quaestor-uploads` | storage directory |
+| `UploadURL` | `/_quaestor/uploads` | public base URL |
+| `UploadPermission` | - | permission key required for upload + serve |
+| `MaxUploadBytes` | 16 MB | request size limit |
+
+If `UploadURL` is an absolute URL (CDN/domain), the local serve route is not
+registered - the files are served elsewhere.
+
+## Security defaults
+
+- **Path traversal** is blocked when serving (`{file}` must be a plain file
+  name inside `UploadDir`).
+- **No sniffing**: responses carry `X-Content-Type-Options: nosniff` and
+  `Content-Security-Policy: sandbox`.
+- **Active types download**: HTML, SVG, XML and JavaScript are served with
+  `Content-Disposition: attachment`, so an uploaded file cannot execute in the
+  admin origin (stored-XSS defense). Images, audio, video, PDF and plain text
+  render inline.
+- **Permissions**: see [Permissions & auth](/permissions#uploads) - uploads
+  are fail-closed once a permission checker is configured without an
+  `UploadPermission`.
+
+## File fields
+
+`fileupload` widgets post to `/admin/upload` and store the returned URL:
+
+```yaml
+form:
+  fields:
+    photo: { label: Photo, type: fileupload, mode: image, accept: "image/*", maxSize: 5242880 }
+```

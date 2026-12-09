@@ -22,3 +22,6 @@ docs-site/.vitepress/dist/
 
 # internal design/spec docs (never pushed)
 docs/superpowers/
+
+# widget demo build output (produced by npm run docs:build)
+docs-site/public/widget-demo/

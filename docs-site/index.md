@@ -1,145 +1,55 @@
-# Quaestor
+---
+layout: home
 
-Universal **schema-driven admin panel** in the style of October CMS. One YAML
-file per resource produces a full CRUD UI + API, and the frontend is fully
-decoupled from the backend language.
+hero:
+  name: Quaestor
+  text: Schema-driven admin panel
+  tagline: One YAML file per resource produces a full CRUD UI + API in the style of October CMS. Contract-first spec, React UI core, Go reference adapter.
+  image:
+    src: /logo.svg
+    alt: Quaestor
+  actions:
+    - theme: brand
+      text: Get started
+      link: /getting-started
+    - theme: alt
+      text: Widgets
+      link: /widgets
+    - theme: alt
+      text: GitHub
+      link: https://github.com/IvanGlazyrin/quaestor
 
-The source lives at [github.com/IvanGlazyrin/quaestor](https://github.com/IvanGlazyrin/quaestor).
+features:
+  - icon: 📜
+    title: Contract first
+    details: One TypeScript contract and JSON Schema define every resource, list and form prop - the UI never depends on a backend language.
+  - icon: 🧩
+    title: 37 built-in widgets
+    details: Text, choice, date/time, relations, repeaters, nested forms, rich content and October-compatible aliases - extendable with custom widgets.
+  - icon: 🛡️
+    title: Whitelisted SQL
+    details: Table, column, sort and filter names come from trusted YAML and are identifier-checked; every value is a bound parameter.
+  - icon: ⚙️
+    title: Go reference adapter
+    details: CRUD controller, permissions, hooks, uploads, relation manager and a dev-only Builder - with PHP and Rust adapters alongside.
+  - icon: 🚀
+    title: One YAML, full CRUD
+    details: Add a resource file and get list, create, edit, preview, filters, search, sorting and pagination - no controller, no React.
+  - icon: 🎨
+    title: shadcn/ui
+    details: Every base control comes from shadcn/ui, so the panel fits your design system out of the box.
+---
 
-## Architecture (3 layers)
+## What is Quaestor?
 
-1. **Contract** (`spec/`)
-   - `spec/inertia-contract.ts` - shared TypeScript types: `ResourceSchema`,
-     `ListProps`, `FormProps`, `BuilderProps`, `Paginated`, `NavigationGroup`, ...
-   - `spec/resource.schema.json` - JSON Schema (draft 2020-12) validating
-     `admin/resources/*.yaml`
-   - `spec/examples/todos.yaml` - reference resource
-2. **UI core** (`packages/ui/`, `@quaestor/ui`)
-   - React + TypeScript + Tailwind + shadcn/ui + Inertia.js + TanStack Table +
-     React Hook Form
-   - Depends **only** on `@quaestor/spec` - no Eloquent, Go-struct or Rust-macro
-     coupling
-   - Built with Vite into a static bundle, embedded by backends
-   - Pages: `ResourceIndex`, `ResourceForm`, `Builder`
-   - Engines: `ListEngine`, `FilterEngine`, `FormEngine`, `RelationManager`
-   - `WidgetRegistry` with built-in widgets and `registerCustomWidget`
-   - Laravel-style `rules` validation plus `dependsOn` / `trigger`
-3. **Backend adapters** (`adapters/`)
-   - `adapters/laravel-go/` - reference Go adapter
-   - `adapters/laravel-php/` - partial; `adapters/laravel-rust/` - not implemented yet
+Quaestor is a universal admin panel built around declarative resource
+schemas. A backend adapter reads `admin/resources/*.yaml`, validates it
+against `spec/resource.schema.json`, generates whitelisted SQL and renders the
+same React UI through Inertia props - the frontend stays completely
+language-agnostic.
 
-## Resource schema
-
-```yaml
-resource: todos
-table: todos
-label: Todos
-icon: check-square
-permissions: { view: todos.todos.view, manage: todos.todos.manage }
-
-list:
-  defaultSort: { field: created_at, dir: desc }
-  searchable: [title, description]
-  columns:
-    - { name: id, label: ID, type: number, sortable: true }
-    - { name: title, label: Title, type: text, sortable: true }
-    - { name: is_done, label: Done, type: switch }
-  filters:
-    - { name: is_done, label: Only done, type: checkbox }
-
-form:
-  fields:
-    title: { label: Title, type: text, span: left, rules: "required|max:255" }
-    is_done: { label: Done, type: switch, default: false }
-  tabs:
-    Details:
-      description: { label: Description, type: textarea }
-  secondaryTabs:
-    Status:
-      created_at: { label: Created at, type: datetime, readonly: true }
-```
-
-## Relations
-
-Declare a `relationManager` on a form field to manage related records from the
-form page:
-
-```yaml
-form:
-  fields:
-    tags:
-      type: relation
-      label: Tags
-      relationManager:
-        kind: belongsToMany          # hasMany | belongsToMany | belongsTo | morphMany | morphToMany
-        relatedTable: tags
-        labelField: name
-        valueField: id
-        pivotTable: todo_tag
-        pivotForeignKey: todo_id
-        pivotRelatedKey: tag_id
-        allowCreate: true
-        allowDetach: true
-```
-
-The adapter exposes `GET/POST /admin/{resource}/{id}/{relation}` and
-`PUT/DELETE /admin/{resource}/{id}/{relation}/{relatedId}`. Form submissions
-also synchronize declared relations inside the save transaction (pivot sync,
-nested hasMany/morphMany children, belongsTo, deferred binding). All table and
-column names come from YAML and are identifier-validated; all values are bound
-SQL parameters.
-
-## Guardrails
-
-- **Whitelist security** - table/column/sort/filter names are validated against
-  trusted YAML, identifier-checked, and all values are bound as SQL parameters.
-  Nothing from HTTP is interpolated into SQL.
-- **UI independence** - `packages/ui` depends only on the spec contract.
-- **Single UI kit** - base controls come from shadcn/ui.
-- **Builder dev-only** - `/admin/builder` is registered only when
-  `APP_ENV`/`Env` is `local` or `development`.
-- **YAML source of truth** - form/list settings live in repo files, never the DB.
-
-## Go adapter quick start
-
-```go
-l := laravelgo.NewSchemaLoader("admin/resources", devMode)
-_ = l.Load()
-
-a := &laravelgo.Adapter{
-    Loader:  l,
-    Repo:    laravelgo.NewSQLRepository(db, laravelgo.DialectPostgres),
-    Perms:   func(r *http.Request, key string) bool { /* check user */ return true },
-    Hooks:   laravelgo.NewHooks(),
-    BaseURL: "/admin",
-    Env:     "local",
-}
-
-a.Hooks.ExtendForm("todos", func(f *laravelgo.FormSchema) { /* add fields */ })
-a.Hooks.ExtendList("todos", func(l *laravelgo.ListSchema) { /* add columns */ })
-
-mux := http.NewServeMux()
-a.RegisterRoutes(mux)
-```
-
-A new working CRUD appears after adding one YAML file - no controller, no React.
-
-## Development
-
-```bash
-npm install
-npm test            # JS/TS tests (vitest)
-npm run build       # build @quaestor/ui -> packages/ui/dist
-
-cd adapters/laravel-go
-go test ./...
-go vet ./...
-```
-
-The UI bundle is embedded in the Go package with `go:embed`
-(`adapters/laravel-go/ui/dist`; copy `packages/ui/dist` there after
-`npm run build`).
-
-## License
-
-MIT.
+- **Spec** (`spec/`) - the shared TypeScript contract and JSON Schema.
+- **UI core** (`packages/ui/`, `@quaestor/ui`) - React + shadcn/ui + Inertia,
+  embedding as a static bundle.
+- **Adapters** (`adapters/`) - Go (reference), PHP and Rust implementations of
+  the same contract.

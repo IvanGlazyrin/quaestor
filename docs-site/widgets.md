@@ -5,6 +5,10 @@ the field's `type`. Built-ins are registered eagerly by
 `registerBuiltinWidgets()`; aliases map October CMS names onto the same
 component.
 
+## Live preview
+
+<WidgetPreview />
+
 ## Available widgets
 
 ### Basic

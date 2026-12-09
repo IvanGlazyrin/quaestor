@@ -1,0 +1,78 @@
+# Validation
+
+Rules are declared per field in YAML and are validated both in the React UI
+and on the Go backend:
+
+```yaml
+form:
+  fields:
+    email: { label: Email, type: email, rules: "required|email|max:255" }
+    age: { label: Age, type: number, rules: "nullable|integer|between:0,150" }
+```
+
+## Supported rules
+
+The Go adapter implements:
+
+| Rule | Meaning |
+| --- | --- |
+| `required` | value must be present and non-empty |
+| `nullable` | empty value passes the other rules |
+| `sometimes` | no-op marker for optional fields |
+| `string` | value must be a string |
+| `numeric` | value must parse as a number |
+| `integer` | value must be an integer |
+| `boolean` | value must be boolean-like |
+| `array` | value must be an array |
+| `email` | valid email address |
+| `url` | starts with `http://` or `https://` |
+| `max:n` | length (string/array) or value must be ≤ n |
+| `min:n` | length (string/array) or value must be ≥ n |
+| `between:a,b` | length/value must be within `[a, b]` |
+| `in:a,b,c` | value must be one of the listed values |
+| `not_in:a,b` | value must not be one of the listed values |
+| `regex:/pattern/flags` | value must match the regex |
+
+The client validator implements the same core plus `date`, `size`,
+`not_regex`. Rules with missing parameters (for example a bare `max`) are
+ignored instead of panicking.
+
+## `required` shorthand
+
+`required: true` prepends the `required` rule to `rules` if it is not already
+there - so both styles are equivalent:
+
+```yaml
+form:
+  fields:
+    title: { label: Title, type: text, required: true }
+    slug: { label: Slug, type: text, rules: "required|max:64" }
+```
+
+## Nested fields
+
+Repeaters and nested forms validate recursively, with dot paths in the
+error map (`items.0.name`, `address.city`):
+
+```yaml
+form:
+  fields:
+    items:
+      type: repeater
+      form:
+        name: { type: text, rules: "required" }
+        qty: { type: number, rules: "integer|min:1" }
+```
+
+## Server-side errors
+
+Validation failures are returned as Inertia errors keyed by field path.
+`FormEngine` applies them to React Hook Form once (`applyServerErrors`), so
+they appear inline under the field and clear on the next submit. Generic
+failure messages are used - SQL and internal errors never reach the client.
+
+## Skipped fields
+
+Fields that are non-data (`section`, `partial`), read-only, disabled or
+hidden are not validated. Fields hidden by the current mode
+(`@update`/`@create`) or by `dependsOn`/`trigger` conditions are skipped too.
