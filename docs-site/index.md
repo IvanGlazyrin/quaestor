@@ -63,4 +63,4 @@ then dive into the [Widgets](/widgets) reference.
 
 ---
 
-<small>More projects: [Adonis AI Kit](https://ivanglazyrin.github.io/adonis-ai-kit/).</small>
+<small>More projects: <a href="https://ivanglazyrin.github.io/adonis-ai-kit/" target="_blank" rel="noopener noreferrer">Adonis AI Kit</a>.</small>

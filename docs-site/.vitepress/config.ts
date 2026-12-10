@@ -128,7 +128,7 @@ export default defineConfig({
     socialLinks: [{ icon: "github", link: "https://github.com/IvanGlazyrin/quaestor" }],
     footer: {
       message:
-        'Released under the MIT License · More from Ivan: <a href="https://ivanglazyrin.github.io/adonis-ai-kit/">Adonis AI Kit</a>',
+        'Released under the MIT License · More from Ivan: <a href="https://ivanglazyrin.github.io/adonis-ai-kit/" target="_blank" rel="noopener noreferrer">Adonis AI Kit</a>',
       copyright: "Quaestor",
     },
   },
