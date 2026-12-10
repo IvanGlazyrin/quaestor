@@ -574,20 +574,59 @@ export interface ResourceSchema {
 /* Navigation tree (built by SchemaLoader, Phase 2)                    */
 /* ------------------------------------------------------------------ */
 
+export type NavigationLayoutMode = "sidebar" | "top";
+export type NavigationSide = "left" | "right";
+export type NavigationStyle = "modern" | "classic" | "compact";
+
+export interface NavigationBranding {
+  /** App title; blank falls back to `AppLayout.title`, then `Quaestor`. */
+  title?: string;
+  /** Logo image URL. */
+  logoUrl?: string;
+  /** Logo alt text; empty when decorative beside a visible title. */
+  logoAlt?: string;
+  /** Brand home URL; defaults to `/`. */
+  href?: string;
+  /** Lucide icon name used when `logoUrl` is not set. */
+  icon?: string;
+}
+
+export interface NavigationConfig {
+  /** Navigation placement; default `sidebar`. */
+  layout?: NavigationLayoutMode;
+  /** Sidebar placement; default `left`. */
+  side?: NavigationSide;
+  /** Visual preset; default `classic`. */
+  style?: NavigationStyle;
+  /** Render nested children; default `true`. */
+  tree?: boolean;
+  /** Branch expand/collapse; default `true`. */
+  collapsible?: boolean;
+}
+
 export interface NavigationItem {
   resource: string;
   label: string;
+  /** Lucide icon name (kebab/snake/camel -> PascalCase). */
   icon?: string;
+  /** Custom image icon URL; takes precedence over `icon`. */
+  iconUrl?: string;
   url: string;
   /** Permission key required to see the item. */
   permission?: string;
   order?: number;
+  /** Recursive nested navigation; permission checks apply at every depth. */
+  children?: NavigationItem[];
 }
 
 export interface NavigationGroup {
   label: string;
   items: NavigationItem[];
   order?: number;
+  /** Optional group icon (Lucide name). */
+  icon?: string;
+  /** Optional custom group icon image URL. */
+  iconUrl?: string;
 }
 
 /* ------------------------------------------------------------------ */
@@ -634,6 +673,12 @@ export interface SharedProps {
   navigation?: NavigationGroup[];
   /** String permissions granted to the current user. */
   permissions?: string[];
+  /** Currently active URL used for navigation matching. */
+  currentUrl?: string;
+  /** Navigation layout, hierarchy and visual preset. */
+  navigationConfig?: NavigationConfig;
+  /** Application branding shown in navigation. */
+  branding?: NavigationBranding;
 }
 
 /** Props for the ResourceIndex page (`GET /admin/{resource}`). */

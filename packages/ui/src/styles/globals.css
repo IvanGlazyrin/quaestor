@@ -128,3 +128,412 @@
     @apply font-sans;
     }
 }
+
+/* Quaestor configurable navigation ---------------------------------------- */
+.quaestor-shell,
+.quaestor-mobile-navigation,
+.quaestor-top-popover {
+    --quaestor-sidebar-width: 16rem;
+    --quaestor-nav-row-height: 2.25rem;
+    --quaestor-nav-indent: 0.75rem;
+}
+
+.quaestor-shell .quaestor-navigation-tree,
+.quaestor-shell .navigation-children,
+.quaestor-mobile-navigation .quaestor-navigation-tree,
+.quaestor-mobile-navigation .navigation-children,
+.quaestor-top-popover .quaestor-navigation-tree,
+.quaestor-top-popover .navigation-children {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.quaestor-shell .navigation-children,
+.quaestor-mobile-navigation .navigation-children {
+    margin: 0.2rem 0 0.2rem var(--quaestor-nav-indent);
+    padding-left: 0.35rem;
+    border-left: 1px solid var(--sidebar-border);
+}
+
+.quaestor-shell .navigation-row,
+.quaestor-mobile-navigation .navigation-row,
+.quaestor-top-popover .navigation-row {
+    display: flex;
+    min-height: var(--quaestor-nav-row-height);
+    align-items: center;
+    gap: 0.35rem;
+    border-radius: calc(var(--radius) * 0.8);
+    padding: 0.125rem 0.25rem;
+    color: var(--sidebar-foreground);
+}
+
+.quaestor-shell .navigation-link,
+.quaestor-mobile-navigation .navigation-link,
+.quaestor-top-popover .navigation-link {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: calc(var(--quaestor-nav-row-height) - 0.25rem);
+    border-radius: calc(var(--radius) * 0.8);
+    padding: 0.3rem 0.45rem;
+    color: inherit;
+    font-size: 0.875rem;
+    font-weight: 450;
+    line-height: 1.25rem;
+    text-decoration: none;
+    outline: none;
+    transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+
+.quaestor-shell .navigation-link > span,
+.quaestor-mobile-navigation .navigation-link > span,
+.quaestor-top-popover .navigation-link > span {
+    min-width: 0;
+}
+
+.quaestor-shell .navigation-link > svg,
+.quaestor-mobile-navigation .navigation-link > svg,
+.quaestor-top-popover .navigation-link > svg,
+.quaestor-shell .navigation-link > img,
+.quaestor-mobile-navigation .navigation-link > img,
+.quaestor-top-popover .navigation-link > img {
+    flex: 0 0 auto;
+    color: var(--muted-foreground);
+}
+
+.quaestor-shell .navigation-link:hover,
+.quaestor-mobile-navigation .navigation-link:hover,
+.quaestor-top-popover .navigation-link:hover {
+    background: var(--sidebar-accent);
+    color: var(--sidebar-accent-foreground);
+}
+
+.quaestor-shell .navigation-link:focus-visible,
+.quaestor-mobile-navigation .navigation-link:focus-visible,
+.quaestor-top-popover .navigation-link:focus-visible,
+.quaestor-shell .navigation-toggle:focus-visible,
+.quaestor-mobile-navigation .navigation-toggle:focus-visible,
+.quaestor-top-popover .navigation-toggle:focus-visible,
+.quaestor-shell .navigation-top-group:focus-visible,
+.quaestor-shell .quaestor-brand:focus-visible,
+.quaestor-mobile-navigation .quaestor-brand:focus-visible,
+.quaestor-top-popover :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 25%, transparent);
+}
+
+.quaestor-shell .navigation-link.is-current,
+.quaestor-mobile-navigation .navigation-link.is-current,
+.quaestor-top-popover .navigation-link.is-current,
+.quaestor-shell .navigation-link[aria-current="page"],
+.quaestor-mobile-navigation .navigation-link[aria-current="page"],
+.quaestor-top-popover .navigation-link[aria-current="page"] {
+    background: var(--sidebar-accent);
+    color: var(--sidebar-accent-foreground);
+    font-weight: 600;
+}
+
+.quaestor-shell .navigation-link.has-active,
+.quaestor-mobile-navigation .navigation-link.has-active,
+.quaestor-top-popover .navigation-link.has-active {
+    color: var(--sidebar-accent-foreground);
+}
+
+.quaestor-shell .navigation-link.has-active > svg,
+.quaestor-mobile-navigation .navigation-link.has-active > svg,
+.quaestor-top-popover .navigation-link.has-active > svg,
+.quaestor-shell .navigation-link.is-current > svg,
+.quaestor-mobile-navigation .navigation-link.is-current > svg,
+.quaestor-top-popover .navigation-link.is-current > svg {
+    color: currentColor;
+}
+
+.quaestor-shell .navigation-toggle,
+.quaestor-mobile-navigation .navigation-toggle,
+.quaestor-top-popover .navigation-toggle {
+    display: inline-flex;
+    width: 1.75rem;
+    height: 1.75rem;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+    border-radius: calc(var(--radius) * 0.7);
+    background: transparent;
+    color: var(--muted-foreground);
+    cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
+}
+
+.quaestor-shell .navigation-toggle:hover,
+.quaestor-mobile-navigation .navigation-toggle:hover,
+.quaestor-top-popover .navigation-toggle:hover {
+    background: var(--sidebar-accent);
+    color: var(--sidebar-accent-foreground);
+}
+
+.quaestor-shell .navigation-toggle svg,
+.quaestor-mobile-navigation .navigation-toggle svg,
+.quaestor-top-popover .navigation-toggle svg {
+    transition: transform 120ms ease;
+}
+
+.quaestor-shell .navigation-toggle.is-open svg,
+.quaestor-mobile-navigation .navigation-toggle.is-open svg,
+.quaestor-top-popover .navigation-toggle.is-open svg {
+    transform: rotate(90deg);
+}
+
+.quaestor-shell .navigation-group,
+.quaestor-mobile-navigation .navigation-group {
+    min-width: 0;
+}
+
+.quaestor-shell .navigation-group + .navigation-group,
+.quaestor-mobile-navigation .navigation-group + .navigation-group {
+    padding-top: 0.35rem;
+    border-top: 1px solid var(--sidebar-border);
+}
+
+.quaestor-shell .navigation-group-label,
+.quaestor-mobile-navigation .navigation-group-label {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 1.5rem;
+    padding: 0.35rem 0.45rem 0.3rem;
+    color: var(--muted-foreground);
+    font-size: 0.6875rem;
+    font-weight: 650;
+    letter-spacing: 0.055em;
+    text-transform: uppercase;
+}
+
+.quaestor-shell .navigation-group-title,
+.quaestor-mobile-navigation .navigation-group-title {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.quaestor-shell .navigation-group-icon,
+.quaestor-mobile-navigation .navigation-group-icon {
+    color: var(--muted-foreground);
+}
+
+.quaestor-shell .quaestor-brand,
+.quaestor-mobile-navigation .quaestor-brand {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.65rem;
+    border-radius: calc(var(--radius) * 0.8);
+    color: var(--sidebar-foreground);
+    font-size: 0.9375rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    text-decoration: none;
+    outline: none;
+}
+
+.quaestor-shell .quaestor-brand-title,
+.quaestor-mobile-navigation .quaestor-brand-title {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.quaestor-shell .quaestor-brand-logo,
+.quaestor-mobile-navigation .quaestor-brand-logo {
+    width: 1.75rem;
+    height: 1.75rem;
+    flex: 0 0 auto;
+    border-radius: calc(var(--radius) * 0.65);
+    object-fit: contain;
+}
+
+.quaestor-shell .quaestor-brand-icon,
+.quaestor-mobile-navigation .quaestor-brand-icon {
+    color: var(--sidebar-primary);
+}
+
+.quaestor-shell[data-navigation-layout="sidebar"][data-navigation-side="left"] aside {
+    border-right-color: var(--sidebar-border);
+}
+
+.quaestor-shell[data-navigation-layout="sidebar"][data-navigation-side="right"] aside {
+    border-left-color: var(--sidebar-border);
+    order: 99;
+}
+
+@media (min-width: 768px) {
+    .quaestor-shell[data-navigation-layout="sidebar"][data-navigation-side="right"] aside {
+        order: 99;
+    }
+}
+
+.quaestor-shell[data-navigation-style="modern"] aside,
+.quaestor-mobile-navigation {
+    background: var(--sidebar);
+    color: var(--sidebar-foreground);
+}
+
+.quaestor-shell[data-navigation-style="modern"] .navigation-link {
+    padding-top: 0.4rem;
+    padding-bottom: 0.4rem;
+}
+
+.quaestor-shell[data-navigation-style="modern"] .navigation-link.is-current,
+.quaestor-mobile-navigation .navigation-link.is-current,
+.quaestor-shell[data-navigation-style="modern"] .navigation-link[aria-current="page"],
+.quaestor-mobile-navigation .navigation-link[aria-current="page"] {
+    background: var(--sidebar-accent);
+    box-shadow: inset 3px 0 0 var(--sidebar-primary);
+}
+
+.quaestor-shell[data-navigation-layout="sidebar"][data-navigation-side="right"][data-navigation-style="modern"] .navigation-link.is-current,
+.quaestor-shell[data-navigation-layout="sidebar"][data-navigation-side="right"][data-navigation-style="modern"] .navigation-link[aria-current="page"] {
+    box-shadow: inset -3px 0 0 var(--sidebar-primary);
+}
+
+.quaestor-shell[data-navigation-style="modern"] .navigation-link.has-active {
+    background: color-mix(in oklab, var(--sidebar-accent) 65%, transparent);
+}
+
+.quaestor-shell[data-navigation-style="modern"] .navigation-group-label,
+.quaestor-shell[data-navigation-style="modern"] .navigation-group-icon {
+    color: var(--muted-foreground);
+}
+
+.quaestor-shell[data-navigation-style="modern"] aside .quaestor-branding {
+    background: color-mix(in oklab, var(--sidebar) 92%, var(--sidebar-primary));
+}
+
+.quaestor-shell[data-navigation-style="modern"] aside .quaestor-brand-logo,
+.quaestor-mobile-navigation .quaestor-brand-logo {
+    border: 1px solid var(--sidebar-border);
+}
+
+/* Reserve room for the absolutely positioned Sheet close button over branding. */
+.quaestor-mobile-navigation .quaestor-branding {
+    padding-right: 3rem;
+}
+
+.quaestor-shell[data-navigation-style="compact"] {
+    --quaestor-nav-row-height: 1.85rem;
+    --quaestor-nav-indent: 0.55rem;
+}
+
+.quaestor-shell[data-navigation-style="compact"] .navigation-link {
+    padding-top: 0.2rem;
+    padding-bottom: 0.2rem;
+    font-size: 0.8125rem;
+}
+
+.quaestor-shell[data-navigation-style="compact"] .navigation-group-label {
+    min-height: 1.25rem;
+    padding-top: 0.25rem;
+    padding-bottom: 0.2rem;
+}
+
+.quaestor-shell[data-navigation-style="compact"] .navigation-group + .navigation-group {
+    padding-top: 0.25rem;
+}
+
+.quaestor-shell[data-navigation-style="compact"] .quaestor-branding {
+    padding-top: 0.55rem;
+    padding-bottom: 0.55rem;
+}
+
+.quaestor-shell .quaestor-mobile-trigger {
+    flex: 0 0 auto;
+}
+
+.quaestor-top-popover .navigation-children {
+    margin: 0.2rem 0 0.25rem var(--quaestor-nav-indent);
+    border-left-color: var(--border);
+}
+
+.quaestor-top-popover .navigation-link,
+.quaestor-top-popover .navigation-row {
+    color: var(--popover-foreground);
+}
+
+.quaestor-top-popover .navigation-link:hover,
+.quaestor-top-popover .navigation-link.is-current,
+.quaestor-top-popover .navigation-link[aria-current="page"] {
+    background: var(--accent);
+    color: var(--accent-foreground);
+}
+
+.quaestor-top-popover .navigation-link.is-current,
+.quaestor-top-popover .navigation-link[aria-current="page"] {
+    font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .quaestor-shell .navigation-link,
+    .quaestor-shell .navigation-toggle,
+    .quaestor-shell .navigation-toggle svg,
+    .quaestor-shell .navigation-top-group,
+    .quaestor-shell .quaestor-mobile-trigger,
+    .quaestor-mobile-navigation,
+    .quaestor-mobile-navigation *,
+    .quaestor-top-popover,
+    .quaestor-top-popover *,
+    [data-slot="sheet-overlay"] {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+@media (forced-colors: active) {
+    .quaestor-shell .navigation-link.is-current,
+    .quaestor-shell .navigation-link[aria-current="page"],
+    .quaestor-shell .navigation-link.has-active,
+    .quaestor-shell .navigation-top-group[aria-expanded="true"],
+    .quaestor-mobile-navigation .navigation-link.is-current,
+    .quaestor-mobile-navigation .navigation-link[aria-current="page"],
+    .quaestor-mobile-navigation .navigation-link.has-active,
+    .quaestor-mobile-navigation .navigation-group-label,
+    .quaestor-top-popover .navigation-link.is-current,
+    .quaestor-top-popover .navigation-link[aria-current="page"],
+    .quaestor-top-popover .navigation-link.has-active,
+    .quaestor-top-popover .navigation-group-label {
+        outline: 2px solid CanvasText;
+        outline-offset: -2px;
+    }
+
+    .quaestor-shell .navigation-link:focus-visible,
+    .quaestor-shell .navigation-toggle:focus-visible,
+    .quaestor-shell .navigation-top-group:focus-visible,
+    .quaestor-shell .quaestor-brand:focus-visible,
+    .quaestor-shell .quaestor-mobile-trigger:focus-visible,
+    .quaestor-mobile-navigation .navigation-link:focus-visible,
+    .quaestor-mobile-navigation .navigation-toggle:focus-visible,
+    .quaestor-mobile-navigation .quaestor-brand:focus-visible,
+    .quaestor-top-popover :focus-visible {
+        outline: 3px solid Highlight;
+        outline-offset: 2px;
+    }
+}
+
+@media (pointer: coarse) {
+    .quaestor-shell .navigation-link,
+    .quaestor-mobile-navigation .navigation-link,
+    .quaestor-top-popover .navigation-link,
+    .quaestor-shell .navigation-toggle,
+    .quaestor-mobile-navigation .navigation-toggle,
+    .quaestor-top-popover .navigation-toggle,
+    .quaestor-shell .navigation-top-group,
+    .quaestor-shell .quaestor-mobile-trigger,
+    .quaestor-shell .quaestor-brand,
+    .quaestor-mobile-navigation .quaestor-brand,
+    .quaestor-mobile-navigation button:has(> .sr-only) {
+        min-height: 2.75rem;
+        min-width: 2.75rem;
+    }
+}

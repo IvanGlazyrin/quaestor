@@ -79,7 +79,10 @@ export default function Builder(props: BuilderProps) {
       title="Quaestor"
       navigation={props.navigation ?? []}
       permissions={props.permissions}
+      currentUrl={props.currentUrl}
       flash={props.flash}
+      navigationConfig={props.navigationConfig}
+      branding={props.branding}
       breadcrumbs={[{ label: "Builder" }]}
     >
       <div className="mb-4 flex items-center justify-between">

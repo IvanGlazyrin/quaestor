@@ -22,6 +22,11 @@ type Adapter struct {
 	UploadPermission string // optional permission key checked on POST /admin/upload
 	MaxUploadBytes   int64
 	Env              string // local|development|production; Builder only in local/development
+	NavigationConfig *NavigationConfig
+	Branding         *NavigationBranding
+	// Permissions optionally exposes the granted permission keys to the UI so it
+	// can enforce per-item (especially recursive child) visibility.
+	Permissions func(*http.Request) []string
 
 	// Phase 3 Builder
 	Introspector Introspector // DB introspection; nil disables Database tab data

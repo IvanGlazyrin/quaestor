@@ -18,6 +18,8 @@ export default function ResourceIndex(props: ResourceIndexProps) {
       permissions={permissions}
       currentUrl={currentUrl}
       flash={flash}
+      navigationConfig={props.navigationConfig}
+      branding={props.branding}
       breadcrumbs={breadcrumbs ?? [{ label: resource.label, url: baseUrl }]}
     >
       <div className="mb-4">

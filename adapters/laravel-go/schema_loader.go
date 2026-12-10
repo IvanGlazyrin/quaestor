@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -133,8 +134,11 @@ func (l *SchemaLoader) Navigation(baseURL string, can func(permission string) bo
 	sort.Strings(order)
 	out := make([]NavigationGroup, 0, len(order))
 	for _, g := range order {
-		items := groups[g]
-		sort.SliceStable(items, func(i, j int) bool { return items[i].Order < items[j].Order })
+		items := filterNavigationItems(groups[g], can)
+		if len(items) == 0 {
+			continue
+		}
+		sortNavigation(items)
 		label := g
 		if label == "" {
 			label = "Основное"
@@ -142,6 +146,62 @@ func (l *SchemaLoader) Navigation(baseURL string, can func(permission string) bo
 		out = append(out, NavigationGroup{Label: label, Items: items})
 	}
 	return out
+}
+
+// filterNavigationItems enforces permissions recursively. A denied parent is kept
+// only as a branch when a permitted descendant survives; leaves are removed.
+func filterNavigationItems(items []NavigationItem, can func(string) bool) []NavigationItem {
+	return filterNavigationItemsSafe(items, can, map[uintptr]bool{})
+}
+
+func filterNavigationItemsSafe(items []NavigationItem, can func(string) bool, ancestors map[uintptr]bool) []NavigationItem {
+	if items == nil {
+		return nil
+	}
+	identity := reflect.ValueOf(items).Pointer()
+	if identity != 0 {
+		if ancestors[identity] {
+			return nil
+		}
+		ancestors[identity] = true
+		defer delete(ancestors, identity)
+	}
+	out := make([]NavigationItem, 0, len(items))
+	for _, item := range items {
+		children := filterNavigationItemsSafe(item.Children, can, ancestors)
+		visible := item.Permission == "" || can == nil || can(item.Permission)
+		if !visible && len(children) == 0 {
+			continue
+		}
+		item.Children = children
+		out = append(out, item)
+	}
+	return out
+}
+
+// sortNavigation applies stable `order` sorting recursively. Children are optional.
+func sortNavigation(items []NavigationItem) {
+	sortNavigationSafe(items, map[uintptr]bool{})
+}
+
+func sortNavigationSafe(items []NavigationItem, ancestors map[uintptr]bool) {
+	if len(items) == 0 {
+		return
+	}
+	identity := reflect.ValueOf(items).Pointer()
+	if identity != 0 {
+		if ancestors[identity] {
+			return
+		}
+		ancestors[identity] = true
+		defer delete(ancestors, identity)
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].Order < items[j].Order })
+	for i := range items {
+		if len(items[i].Children) > 0 {
+			sortNavigationSafe(items[i].Children, ancestors)
+		}
+	}
 }
 
 // ValidateResource checks required fields + identifier safety + schema sanity.

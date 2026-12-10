@@ -29,6 +29,16 @@ development.
 | `Env` | - | `local`/`development` enables the Builder |
 | `Introspector` | - | enables the Builder database tab |
 | `ResourceDir` | `admin/resources` | where the Builder writes YAML |
+| `NavigationConfig` | - | `*NavigationConfig`: `layout`, `side`, `style`, `tree`, `collapsible` |
+| `Branding` | - | `*NavigationBranding`: `title`, `logoUrl`, `logoAlt`, `href`, `icon` |
+| `Permissions` | - | optional `func(*http.Request) []string` forwarded as the `permissions` shared prop |
+
+### Navigation shared props
+
+The Go adapter forwards `navigationConfig` + `branding` Inertia props when
+these fields are set, plus `currentUrl` for active navigation matching. See [Customization → Navigation](/customization#navigation-layout-branding)
+for recursive `children`, `icon` / `iconUrl`, layouts, permissions, responsive
+behavior and a complete React example.
 
 ```go
 adapter := &laravelgo.Adapter{
@@ -42,6 +52,26 @@ adapter := &laravelgo.Adapter{
     Introspector:     laravelgo.NewSQLIntrospector(db, laravelgo.DialectMySQL),
     ResourceDir:      "admin/resources",
 }
+
+tree := false
+collapsible := true
+
+adapter.NavigationConfig = &laravelgo.NavigationConfig{
+    Layout:      "top",     // "sidebar" | "top"
+    Side:        "left",    // "left" | "right"
+    Style:       "modern",  // "classic" | "modern" | "compact"
+    Tree:        &tree,     // pointers preserve explicit `false`
+    Collapsible: &collapsible,
+}
+adapter.Branding = &laravelgo.NavigationBranding{
+    Title:   "Farm Admin",
+    LogoURL: "/images/logo.svg", // JSON `logoUrl`
+    LogoAlt: "Farm Admin",       // JSON `logoAlt`
+    Href:    "/admin",
+    Icon:    "sprout",           // Lucide fallback when no logo
+}
+// Optional: expose granted keys so the UI can enforce recursive child permissions.
+adapter.Permissions = func(r *http.Request) []string { return grantedPermissions(r) }
 ```
 
 ## Schema loading

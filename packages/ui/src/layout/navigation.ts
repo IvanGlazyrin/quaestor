@@ -1,0 +1,190 @@
+import type { NavigationConfig, NavigationGroup, NavigationItem } from "@quaestor/spec";
+
+const defaults = {
+  layout: "sidebar",
+  side: "left",
+  style: "classic",
+  tree: true,
+  collapsible: true,
+} as const satisfies Required<NavigationConfig>;
+
+export type NormalizedNavigationConfig = Required<NavigationConfig>;
+
+export function normalizeNavigationConfig(config?: NavigationConfig): Required<NavigationConfig> {
+  const value = config ?? {};
+  return {
+    layout: value.layout === "top" ? "top" : "sidebar",
+    side: value.side === "right" ? "right" : "left",
+    style: value.style === "modern" || value.style === "compact" ? value.style : "classic",
+    tree: typeof value.tree === "boolean" ? value.tree : true,
+    collapsible: typeof value.collapsible === "boolean" ? value.collapsible : true,
+  };
+}
+
+/** Remove query + hash suffixes without changing the path itself. */
+export function stripUrlSuffix(url: string): string {
+  if (typeof url !== "string") return "";
+  return url.replace(/[?#].*$/, "");
+}
+
+function cleanPath(url: string | undefined): string {
+  if (typeof url !== "string") return "";
+  let value = stripUrlSuffix(url.trim());
+  if (!value) return "";
+
+  if (/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(value)) {
+    try {
+      value = new URL(value).pathname;
+    } catch {
+      return "";
+    }
+  } else if (value.startsWith("//")) {
+    try {
+      value = new URL(`http:${value}`).pathname;
+    } catch {
+      return "";
+    }
+  }
+
+  // Query/hash may remain after origin extraction in exotic URLs; strip once more.
+  value = stripUrlSuffix(value);
+  if (value.length > 1 && value.endsWith("/")) value = value.slice(0, -1);
+  return value || "/";
+}
+
+/** Safe navigation href. Invalid runtime values fall back; dangerous schemes are rejected. */
+export function safeLinkHref(value: unknown, fallback = "/"): string {
+  if (typeof value !== "string") return fallback;
+  const trimmed = value.trim();
+  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return fallback;
+
+  // Remove embedded whitespace/control bytes only for scheme detection.
+  const schemeProbe = trimmed.replace(/[\u0000-\u0020\u007f-\u00a0]+/g, "").toLowerCase();
+  if (/^(javascript|vbscript|data):/.test(schemeProbe)) return fallback;
+
+  const hasScheme = /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed);
+  try {
+    if (hasScheme) new URL(trimmed);
+    else new URL(trimmed, "http://quaestor.local");
+  } catch {
+    return fallback;
+  }
+  return trimmed;
+}
+
+/** True for relative/same-app hrefs that Inertia should handle; false for external URLs and non-http schemes. */
+export function isInternalHref(value: unknown): boolean {
+  if (typeof value !== "string") return true;
+  const href = value.trim();
+  if (!href) return true;
+  // WHATWG treats backslashes as slashes in special URLs: `\evil.com` and
+  // `/\evil.com` resolve to `//evil.com`, so they must not be intercepted.
+  const leading = href.match(/^[\\/]+/)?.[0] ?? "";
+  if (leading.includes("\\") || leading.length >= 2) return false;
+  if (leading === "/") return true;
+  return !/^[a-zA-Z][a-zA-Z\d+.-]*:/.test(href);
+}
+
+/** Validate image/asset URLs; reject markup, whitespace and unsafe schemes. */
+export function safeAssetUrl(value: unknown, fallback = ""): string {
+  if (typeof value !== "string") return fallback;
+  const trimmed = value.trim();
+  if (!trimmed || /[\s<>"'`\\]/.test(trimmed)) return fallback;
+  const href = safeLinkHref(trimmed, "");
+  return href || fallback;
+}
+
+/** Exact current-page match. */
+export function isCurrentPage(url: string, currentUrl?: string): boolean {
+  if (!currentUrl) return false;
+  const target = cleanPath(url);
+  const current = cleanPath(currentUrl);
+  return Boolean(target && current && current === target);
+}
+
+/** Exact current-page match or child-page match at a `/` boundary. */
+export function isCurrent(url: string, currentUrl?: string): boolean {
+  if (!currentUrl) return false;
+  const target = cleanPath(url);
+  const current = cleanPath(currentUrl);
+  if (!target || !current) return false;
+  if (current === target) return true;
+  if (target === "/") return false; // root is not a global ancestor of every page
+  return current.startsWith(`${target}/`);
+}
+
+function permissionGranted(permission: string | undefined, permissions: Set<string>): boolean {
+  if (!permission) return true;
+  if (permissions.size === 0) return true; // no info -> show
+  return permissions.has(permission);
+}
+
+export function canSeeNavigation(item: NavigationItem, permissions: Set<string> = new Set()): boolean {
+  if (!item) return false;
+  if ((item as NavigationItem & { hidden?: boolean }).hidden === true) return false;
+  return permissionGranted(item.permission, permissions ?? new Set());
+}
+
+export function itemContainsCurrent(
+  item: NavigationItem,
+  currentUrl?: string,
+  permissions: Set<string> = new Set(),
+  ancestors: NavigationItem[] = [],
+): boolean {
+  if (!item || !currentUrl || ancestors.includes(item)) return false;
+  const perms = permissions ?? new Set<string>();
+  const currentOwnPage = canSeeNavigation(item, perms) && isCurrent(item.url, currentUrl);
+  if (currentOwnPage) return true;
+  const nextAncestors = [...ancestors, item];
+  return (Array.isArray(item.children) ? item.children : []).some((child) =>
+    Boolean(child) && itemContainsCurrent(child, currentUrl, perms, nextAncestors),
+  );
+}
+
+function filterNavigationItem(item: NavigationItem, permissions: Set<string>, ancestors: NavigationItem[] = []): NavigationItem | null {
+  if (!item || typeof item !== "object") return null;
+  if ((item as NavigationItem & { hidden?: boolean }).hidden === true) return null;
+  if (ancestors.includes(item)) return null;
+
+  const sourceChildren = Array.isArray(item.children) ? item.children : [];
+  const children = sourceChildren
+    .map((child) => filterNavigationItem(child, permissions, [...ancestors, item]))
+    .filter((child): child is NavigationItem => child !== null);
+
+  const canSee = canSeeNavigation(item, permissions);
+  if (!canSee && children.length === 0) return null;
+
+  const output: NavigationItem = { ...item };
+  if (item.children !== undefined) output.children = children;
+  return output;
+}
+
+export function filterNavigationGroups(groups: NavigationGroup[], permissions: Set<string>): NavigationGroup[] {
+  const perms = permissions ?? new Set<string>();
+  const sourceGroups = Array.isArray(groups) ? groups : [];
+  const output: NavigationGroup[] = [];
+  for (const group of sourceGroups) {
+    if (!group || typeof group !== "object") continue;
+    const sourceItems = Array.isArray(group.items) ? group.items : [];
+    const items = sourceItems
+      .map((item) => filterNavigationItem(item, perms))
+      .filter((item): item is NavigationItem => item !== null);
+    if (items.length === 0) continue; // Empty groups are removed; empty navigation itself remains safe.
+    output.push({ ...group, items });
+  }
+  return output;
+}
+
+function safeId(value: unknown): string {
+  const cleaned = String(value ?? "")
+    .replace(/[^a-zA-Z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return cleaned || "item";
+}
+
+/** Stable, collision-resistant branch ID; labels are not identity. */
+export function navigationItemId(item: NavigationItem, path: string): string {
+  return `nav-${safeId(item.url)}-${safeId(item.label)}-${safeId(item.resource)}-${safeId(path)}`;
+}
+
+export { defaults as navigationDefaults };

@@ -9,7 +9,25 @@ func (a *Adapter) navigation(r *http.Request) []NavigationGroup {
 }
 
 func (a *Adapter) sharedProps(w http.ResponseWriter, r *http.Request) map[string]any {
-	props := map[string]any{"navigation": a.navigation(r)}
+	currentURL := r.URL.RequestURI()
+	if currentURL == "" {
+		currentURL = r.URL.Path
+	}
+	props := map[string]any{
+		"navigation": a.navigation(r),
+		"currentUrl": currentURL,
+	}
+	if a.NavigationConfig != nil {
+		props["navigationConfig"] = a.NavigationConfig
+	}
+	if a.Branding != nil {
+		props["branding"] = a.Branding
+	}
+	if a.Permissions != nil {
+		if granted := a.Permissions(r); granted != nil {
+			props["permissions"] = granted
+		}
+	}
 	if flash := takeFlash(w, r); flash != nil {
 		props["flash"] = flash
 	}

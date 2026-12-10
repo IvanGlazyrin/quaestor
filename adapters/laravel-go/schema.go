@@ -220,18 +220,40 @@ type RelationManager struct {
 
 // NavigationItem / NavigationGroup for the built nav tree (matches contract).
 type NavigationItem struct {
-	Resource   string `json:"resource"`
-	Label      string `json:"label"`
-	Icon       string `json:"icon,omitempty"`
-	URL        string `json:"url"`
-	Permission string `json:"permission,omitempty"`
-	Order      int    `json:"order,omitempty"`
+	Resource   string           `json:"resource"`
+	Label      string           `json:"label"`
+	Icon       string           `json:"icon,omitempty"`
+	IconURL    string           `json:"iconUrl,omitempty"`
+	URL        string           `json:"url"`
+	Permission string           `json:"permission,omitempty"`
+	Order      int              `json:"order,omitempty"`
+	Children   []NavigationItem `json:"children,omitempty"`
 }
 
 type NavigationGroup struct {
-	Label string           `json:"label"`
-	Items []NavigationItem `json:"items"`
-	Order int              `json:"order,omitempty"`
+	Label   string           `json:"label"`
+	Items   []NavigationItem `json:"items"`
+	Order   int              `json:"order,omitempty"`
+	Icon    string           `json:"icon,omitempty"`
+	IconURL string           `json:"iconUrl,omitempty"`
+}
+
+// NavigationConfig controls recursive navigation placement + visual preset.
+type NavigationConfig struct {
+	Layout      string `json:"layout,omitempty"`
+	Side        string `json:"side,omitempty"`
+	Style       string `json:"style,omitempty"`
+	Tree        *bool  `json:"tree,omitempty"`
+	Collapsible *bool  `json:"collapsible,omitempty"`
+}
+
+// NavigationBranding customizes app title + logo shown by navigation layouts.
+type NavigationBranding struct {
+	Title   string `json:"title,omitempty"`
+	LogoURL string `json:"logoUrl,omitempty"`
+	LogoAlt string `json:"logoAlt,omitempty"`
+	Href    string `json:"href,omitempty"`
+	Icon    string `json:"icon,omitempty"`
 }
 
 func sprint(v any) string {

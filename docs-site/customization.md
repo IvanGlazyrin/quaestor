@@ -130,6 +130,127 @@ variables so both themes work:
 Prefer Tailwind tokens (`bg-card`, `text-muted-foreground`, `border`) or the
 raw CSS variables (`var(--border)`, `var(--foreground)`) over hardcoded colors.
 
+## Navigation layout + branding
+
+`AppLayout` accepts recursive `navigation`, optional `navigationConfig`, and
+optional `branding`. `ResourceIndex`, `ResourceForm`, and `Builder` forward
+the same shared props. Every new field is optional; the defaults stay
+`sidebar` / `left` / `classic` with the existing `title` + `icon` contract.
+The recursive renderer and responsive drawer are additive but do change
+markup for nested items and add a mobile navigation trigger.
+
+```tsx
+import { AppLayout } from "@quaestor/ui";
+import type { NavigationGroup } from "@quaestor/spec";
+
+const navigation: NavigationGroup[] = [
+  {
+    label: "Operations",
+    icon: "folder",
+    order: 10,
+    items: [
+      {
+        resource: "sheds",
+        label: "Sheds",
+        url: "/admin/shed",
+        icon: "check-square",       // Lucide icon name
+        order: 10,
+        permission: "farm.sheds.view",
+        children: [
+          {
+            resource: "shed-archive",
+            label: "Archived sheds",
+            url: "/admin/shed/archive",
+            iconUrl: "/images/archive.svg", // custom image icon
+            children: [
+              { resource: "shed-2025", label: "2025", url: "/admin/shed/archive/2025" },
+            ],
+          },
+        ],
+      },
+      { resource: "tags", label: "Tags", url: "/admin/tag", iconUrl: "/images/tag.svg" },
+    ],
+  },
+];
+
+<AppLayout
+  title="Farm"
+  navigation={navigation}
+  currentUrl="/admin/shed/archive/2025"
+  permissions={["farm.sheds.view"]}
+  navigationConfig={{
+    layout: "sidebar",      // "sidebar" (default) | "top"
+    side: "left",           // "left" (default) | "right"; sidebar placement
+    style: "modern",        // "classic" (default) | "modern" | "compact"
+    tree: true,             // render recursive children; default true
+    collapsible: true,      // expand/collapse branches; default true
+  }}
+  branding={{
+    title: "Farm Admin",    // overrides `title`
+    logoUrl: "/images/logo.svg",
+    logoAlt: "Farm Admin",
+    href: "/admin",
+    icon: "sprout",         // Lucide fallback when no logoUrl
+  }}
+>
+  {/* page content */}
+</AppLayout>
+```
+
+### Layouts and placement
+
+- `layout: "sidebar"` renders a desktop sidebar + responsive drawer.
+- `layout: "top"` renders a sticky horizontal header + nested Popover
+  navigation + responsive drawer.
+- `side: "right"` moves the sidebar to the right (and the mobile drawer to
+  the right); `side: "left"` is the default.
+- `sidebar` uses `--quaestor-sidebar-width`, defaulting to `16rem`.
+- `style: "classic"` keeps the default preset; `modern` and `compact` are
+  opt-in presets that add density/surface changes.
+- `style: "modern"` adds surfaces, branding, active accent, hover/focus
+  styling and spacing. `style: "compact"` reduces row + group density.
+
+### Tree semantics
+
+Every `NavigationItem` can contain `children`; recursive permission checks
+apply at every level. `order` sorts siblings in adapters that sort navigation;
+you can also pre-sort. `aria-current="page"` marks the exact current page. Active matching
+additionally includes a `/` child-page boundary (`/admin/todosX` and
+`/admin/todos-old/1` are not active when `/admin/todos` is the target), and
+`/admin/todos/1`, `/admin/todos/1/edit`, query strings, hashes, and trailing
+slashes count when appropriate. Active ancestors are marked + expanded when
+`currentUrl` enters a permitted descendant; permission-only re-renders never
+reopen explicitly collapsed branches. Expansion + user choices persist in
+browser `localStorage`. Invalid runtime values are safe; malformed links fall
+back to `/`, and `branding.title=""` uses the next title fallback.
+`tree: false` hides descendants; `collapsible: false` renders permitted
+descendants expanded without chevrons. Unknown icons, empty `children`, empty
+navigation, invalid images, and cycles are rendered safely.
+
+`icon` uses a Lucide icon name. `iconUrl` uses an image URL and takes
+precedence; `NavigationGroup` supports the same icons. Custom React icon
+components are not injected through backend schemas; no arbitrary HTML or SVG
+is embedded. Group `label`, per-resource `navigation.group`, `navigation.order`,
+`navigation.hidden`, and item `permission` keep their existing meanings.
+Permission checks require the named permission only when permissions are known;
+items without `permission` remain visible. A denied parent is kept only as a
+non-link branch when a permitted descendant survives; the parent's permission
+never grants its children access.
+
+The adapter supplies `currentUrl` for active matching. Hosts that build nested
+navigation themselves should also supply `permissions` (the Go adapter's
+optional `Permissions` provider) so child permissions can be enforced in the UI.
+
+The Go reference adapter currently builds flat navigation from
+`admin/resources/*.yaml`: recursive `children`, item `iconUrl` and group icons
+are contract fields available to hosts that construct `NavigationGroup`
+values themselves.
+
+Keyboard navigation uses native links + buttons, `aria-current="page"`,
+`aria-expanded`, `aria-controls`, focus-visible styling, responsive drawer,
+`prefers-reduced-motion`, `forced-colors`, and coarse-pointer targets. This
+is navigation, not `role="menu"`.
+
 ## Theming the panel
 
 The base design tokens live in `packages/ui/src/styles/globals.css`
