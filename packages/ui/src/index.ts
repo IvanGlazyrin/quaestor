@@ -31,6 +31,14 @@ export { widgetRegistry, registerWidget, WidgetRegistry } from "./widgets/widget
 export type { WidgetProps, WidgetComponent } from "./widgets/widget-registry";
 export { registerBuiltinWidgets } from "./widgets/register-builtins";
 
+/* i18n */
+export { I18nProvider, useT, useLocale, translate, localeDictionary, ru, en } from "./lib/i18n";
+export type { TranslationKey, TranslationParams, TranslationOverrides, TFunction } from "./lib/i18n";
+
+/* Runtime customization (window.Quaestor) */
+export { installQuaestorRuntime, createRuntimeApi } from "./runtime";
+export type { QuaestorRuntimeApi } from "./runtime";
+
 /* Layout */
 export { AppLayout } from "./layout/AppLayout";
 export type { AppLayoutProps } from "./layout/AppLayout";

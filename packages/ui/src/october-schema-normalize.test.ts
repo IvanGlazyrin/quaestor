@@ -65,4 +65,16 @@ describe("October CMS schema normalization", () => {
     expect(result.customMessages).toMatchObject({ flashSave: "Saved", flashDelete: "Deleted", notFound: "Missing" });
     expect(result.create?.title).toBe("Create");
   });
+
+  it("resolves contradictory sort aliases canonically", () => {
+    const result = normalizeResource({
+      resource: "todos",
+      table: "todos",
+      label: "Todos",
+      list: { defaultSort: { field: "created_at", dir: "asc", column: "updated_at", direction: "desc" } },
+    });
+    expect(result.list?.defaultSort).toMatchObject({
+      field: "created_at", dir: "asc", column: "created_at", direction: "asc",
+    });
+  });
 });

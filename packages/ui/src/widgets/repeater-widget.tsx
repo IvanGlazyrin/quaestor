@@ -10,9 +10,10 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FieldRenderer } from "@/engines/form/field-renderer";
 import { normalizeNested } from "@/lib/nested-form";
+import { useT } from "@/lib/i18n";
 import type { WidgetProps } from "./widget-registry";
 
-export function RepeaterWidget({ name, schema, control, disabled, readonly, uploadUrl, options, onRelationSearch, renderRelationManager }: WidgetProps) {
+export function RepeaterWidget({ name, schema, control, disabled, readonly, uploadUrl, resourceName, options, onRelationSearch, renderRelationManager }: WidgetProps) {
   const ctrl = control as Control;
   const { fields, append, remove, move } = useFieldArray({ control: ctrl, name });
   const nested = normalizeNested(schema.form);
@@ -21,6 +22,7 @@ export function RepeaterWidget({ name, schema, control, disabled, readonly, uplo
   const canAdd = !disabled && !readonly && fields.length < maxItems;
   const sortable = schema.sortableItems !== false && !readonly;
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const t = useT();
 
   function onDrop(toIndex: number) {
     if (dragIndex != null && dragIndex !== toIndex) move(dragIndex, toIndex);
@@ -29,7 +31,7 @@ export function RepeaterWidget({ name, schema, control, disabled, readonly, uplo
 
   return (
     <div className="space-y-2">
-      {fields.length === 0 && <p className="text-sm text-muted-foreground">Нет элементов.</p>}
+      {fields.length === 0 && <p className="text-sm text-muted-foreground">{t("repeater.empty")}</p>}
       {fields.map((field, index) => (
         <Card
           key={field.id}
@@ -49,6 +51,7 @@ export function RepeaterWidget({ name, schema, control, disabled, readonly, uplo
                 control={ctrl}
                 disabled={disabled || readonly}
                 uploadUrl={uploadUrl}
+                resourceName={resourceName}
                 relationOptions={options}
                 onRelationSearch={onRelationSearch}
                 renderRelationManager={renderRelationManager}
@@ -59,16 +62,16 @@ export function RepeaterWidget({ name, schema, control, disabled, readonly, uplo
             {sortable && <GripVertical className="mr-auto size-4 cursor-grab text-muted-foreground" aria-hidden />}
             {sortable && (
               <>
-                <Button type="button" variant="ghost" size="sm" disabled={index === 0} onClick={() => move(index, index - 1)} aria-label="Вверх">
+                <Button type="button" variant="ghost" size="sm" disabled={index === 0} onClick={() => move(index, index - 1)} aria-label={t("common.moveUp")}>
                   <ChevronUp className="size-4" />
                 </Button>
-                <Button type="button" variant="ghost" size="sm" disabled={index === fields.length - 1} onClick={() => move(index, index + 1)} aria-label="Вниз">
+                <Button type="button" variant="ghost" size="sm" disabled={index === fields.length - 1} onClick={() => move(index, index + 1)} aria-label={t("common.moveDown")}>
                   <ChevronDown className="size-4" />
                 </Button>
               </>
             )}
             {!readonly && !disabled && fields.length > minItems && (
-              <Button type="button" variant="ghost" size="sm" onClick={() => remove(index)} aria-label="Удалить строку">
+              <Button type="button" variant="ghost" size="sm" onClick={() => remove(index)} aria-label={t("common.removeRow")}>
                 <Trash2 className="size-4" />
               </Button>
             )}
@@ -77,7 +80,7 @@ export function RepeaterWidget({ name, schema, control, disabled, readonly, uplo
       ))}
       {canAdd && (
         <Button type="button" variant="outline" size="sm" onClick={() => append(buildEmpty(nested))}>
-          <Plus className="mr-1 size-4" /> Добавить
+          <Plus className="mr-1 size-4" /> {t("repeater.add")}
         </Button>
       )}
     </div>

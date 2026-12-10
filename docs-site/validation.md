@@ -128,4 +128,8 @@ UI validators; localization is not wired yet.
 
 Fields that are non-data (`section`, `partial`), read-only, disabled or
 hidden are not validated. Fields hidden by the current mode
-(`@update`/`@create`) or by `dependsOn`/`trigger` conditions are skipped too.
+(`@update`/`@create`) are skipped by the Go validator too. Conditional
+visibility (`dependsOn`/`trigger`) and deeply nested structures are fully
+handled by the client-side resolver; the Go validator evaluates only the
+create/update mode and one nesting level, so do not rely on it alone for
+conditional fields.

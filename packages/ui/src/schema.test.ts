@@ -86,6 +86,65 @@ describe("resource.schema.json", () => {
     expect(ok).toBe(true);
   });
 
+  it("accepts currency/options columns and nested group filters", () => {
+    const doc = {
+      resource: "x",
+      table: "x",
+      label: "X",
+      list: {
+        columns: [
+          { name: "price", type: "currency", currency: "EUR", width: "120px" },
+          { name: "status", type: "selectable", options: { open: "Open", done: "Done" } },
+        ],
+        filters: {
+          range: { type: "daterange" },
+          meta: {
+            type: "group",
+            filters: {
+              state: { type: "select", options: ["open", "done"], emptyOption: "Any" },
+              qty: { type: "number" },
+            },
+          },
+        },
+      },
+    };
+    const ok = validate(doc);
+    expect(validate.errors ?? []).toEqual([]);
+    expect(ok).toBe(true);
+  });
+
+  it("accepts list import/export flags", () => {
+    expect(validate({ resource: "x", table: "x", label: "X", list: { importable: true, exportable: true } })).toBe(true);
+    expect(validate({ resource: "x", table: "x", label: "X", list: { importable: "yes" } })).toBe(false);
+  });
+
+  it("accepts morph relation managers and named pivot fields", () => {
+    const doc = {
+      resource: "todos",
+      table: "todos",
+      label: "Todos",
+      form: {
+        fields: {
+          tags: {
+            type: "relation",
+            relationManager: {
+              kind: "morphToMany",
+              relatedTable: "tags",
+              pivotTable: "taggables",
+              pivotForeignKey: "todo_id",
+              pivotRelatedKey: "tag_id",
+              morphName: "taggable",
+              pivotFields: [{ name: "weight", type: "number" }],
+            },
+          },
+        },
+      },
+    };
+    const ok = validate(doc);
+    expect(validate.errors ?? []).toEqual([]);
+    expect(ok).toBe(true);
+  });
+
   it("accepts repeater nested form + trigger/dependsOn", () => {
     const doc = {
       resource: "x",

@@ -18,6 +18,11 @@ export function buildListParams(query: ListQuery): Record<string, string> {
       if (v.length) params[`filters[${k}]`] = v.map(String).join(",");
     } else if (v === true) {
       params[`filters[${k}]`] = "1";
+    } else if (typeof v === "object") {
+      const range = v as { from?: unknown; to?: unknown };
+      const from = range.from == null ? "" : String(range.from);
+      const to = range.to == null ? "" : String(range.to);
+      if (from || to) params[`filters[${k}]`] = `${from}|${to}`;
     } else {
       params[`filters[${k}]`] = String(v);
     }

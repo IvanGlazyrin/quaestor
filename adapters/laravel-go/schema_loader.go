@@ -232,10 +232,15 @@ func ValidateResource(r *Resource) error {
 			if c.Name == "" {
 				return fmt.Errorf("resource %q: column name required", r.Resource)
 			}
+			for _, part := range strings.Split(c.Name, ".") {
+				if !IsValidIdentifier(part) {
+					return fmt.Errorf("resource %q: invalid column %q", r.Resource, c.Name)
+				}
+			}
 		}
 		for _, f := range r.List.Filters {
-			if f.Name == "" || f.Type == "" {
-				return fmt.Errorf("resource %q: filter name+type required", r.Resource)
+			if err := validateFilter(f); err != nil {
+				return fmt.Errorf("resource %q: %w", r.Resource, err)
 			}
 		}
 	}
@@ -273,6 +278,30 @@ func validateFields(fields map[string]FieldSchema) error {
 		if f.Span != "" && f.Span != "left" && f.Span != "right" && f.Span != "full" && f.Span != "adaptive" && f.Span != "auto" {
 			return fmt.Errorf("field %q: invalid span %q", name, f.Span)
 		}
+	}
+	return nil
+}
+
+func validateFilter(f Filter) error {
+	if f.Type == "" {
+		return fmt.Errorf("filter %q: type required", f.Name)
+	}
+	if f.Type == "group" {
+		if len(f.Filters) == 0 {
+			return fmt.Errorf("filter %q: group requires nested filters", f.Name)
+		}
+		for _, nested := range f.Filters {
+			if err := validateFilter(nested); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if f.Name == "" {
+		return fmt.Errorf("filter name required")
+	}
+	if !IsValidIdentifier(f.Name) {
+		return fmt.Errorf("filter %q: invalid name", f.Name)
 	}
 	return nil
 }

@@ -16,7 +16,7 @@ from backend language.
    - Built with Vite into a static bundle (`dist/`), embedded by backends.
    - Pages: `ResourceIndex`, `ResourceForm`, `Builder`
    - Engines: `ListEngine`, `FilterEngine`, `FormEngine`, `RelationManager`
-   - `WidgetRegistry` (`text`, `textarea`, `number`, `switch`, `select`, `date`, `repeater`, `relation`, `fileupload`, + `registerCustomWidget`)
+   - `WidgetRegistry` (`text`, `textarea`, `number`, `switch`, `select`, `date`, `repeater`, `relation`, `fileupload`, `richtext`, `codeeditor`, + `registerWidget` / `WidgetRegistry.registerCustomWidget`)
    - Layout: sidebar nav groups, breadcrumbs, Sonner notifications, theme toggle
    - Laravel-style `rules` validation (`required|max:64|email|…`) + `dependsOn` / `trigger`
 3. **Backend adapters** — [`adapters/`](./adapters)
@@ -101,6 +101,8 @@ a.RegisterRoutes(mux)
 // PATCH  /admin/{resource}/{id}
 // DELETE /admin/{resource}/{id}
 // POST   /admin/{resource}/bulk-delete
+// GET    /admin/{resource}/export
+// POST   /admin/{resource}/import
 // GET    /admin/{resource}/{id}/{relation}
 // POST   /admin/{resource}/{id}/{relation}
 // PUT    /admin/{resource}/{id}/{relation}/{relatedId}
@@ -117,8 +119,10 @@ A new working CRUD appears after adding one YAML file — no controller, no Reac
 
 ```bash
 npm install
-npm test            # JS/TS tests (vitest)
-npm run build       # build @quaestor/ui -> packages/ui/dist
+npm test                # JS/TS tests (vitest)
+npm run build           # build @quaestor/ui -> packages/ui/dist
+npm run build:go-assets # rebuild + sync the embedded Go UI bundle
+npm run check:go-assets # verify the embedded bundle is in sync (CI)
 
 # Go adapter
 cd adapters/laravel-go
@@ -127,4 +131,4 @@ go vet ./...
 ```
 
 UI bundle is embedded in the Go package via `go:embed`
-(`adapters/laravel-go/ui/dist`; copy `packages/ui/dist` there after `npm run build`).
+(`adapters/laravel-go/ui/dist`; `npm run build:go-assets` rebuilds and copies it).

@@ -51,6 +51,56 @@ available at `/admin/builder` **only** when `Env` is `local` or
 | POST | `/admin/builder/permissions` | permission keys |
 | POST | `/admin/builder/model` | model stub |
 
+## API examples
+
+```bash
+# list tables
+curl http://localhost:8000/admin/builder/tables
+
+# introspect one table
+curl -H "Content-Type: application/json" \
+  -d '{"name":"todos"}' http://localhost:8000/admin/builder/introspect
+```
+
+```json
+{
+  "name": "todos",
+  "columns": [
+    { "name": "id", "dbType": "bigint", "type": "number", "nullable": false, "primary": true, "autoIncrement": true },
+    { "name": "title", "dbType": "varchar(255)", "type": "text", "nullable": false }
+  ],
+  "primaryKey": ["id"]
+}
+```
+
+```bash
+# diff current vs desired schema
+curl -H "Content-Type: application/json" \
+  -d '{"current":{"name":"todos","columns":[...]},"desired":{"name":"todos","columns":[...]}}' \
+  http://localhost:8000/admin/builder/diff
+# -> {"changes":[{"type":"add_column","table":"todos","column":{"name":"due_at","dbType":"timestamp","type":"datetime","nullable":true}}]}
+
+# generate migration SQL from the diff
+curl -H "Content-Type: application/json" \
+  -d '{"changes":[...],"dialect":"postgres"}' \
+  http://localhost:8000/admin/builder/migration
+# -> {"sql":"ALTER TABLE \"todos\" ADD COLUMN \"due_at\" TIMESTAMP"}
+
+# create a table (apply: true runs the SQL)
+curl -H "Content-Type: application/json" \
+  -d '{"table":{"name":"notes","columns":[{"name":"id","dbType":"bigint","type":"number","primary":true,"autoIncrement":true},{"name":"body","dbType":"text","type":"textarea","nullable":true}]},"apply":true}' \
+  http://localhost:8000/admin/builder/table
+# -> {"sql":"CREATE TABLE ...","applied":true}
+
+# apply a schema diff
+curl -H "Content-Type: application/json" \
+  -d '{"changes":[...]}' http://localhost:8000/admin/builder/apply
+# -> {"applied":true,"sql":"ALTER TABLE ..."}
+```
+
+`POST /admin/builder/introspect` returns `503` when no `Introspector` is
+configured (the Database tab is empty then).
+
 ## Guardrails
 
 - The Builder never stores schema in the database - YAML in the repository is

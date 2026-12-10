@@ -12,6 +12,8 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "build:ui": "npm run build --workspace @quaestor/ui",
+    "build:go-assets": "npm run build:ui && node scripts/sync-ui-assets.mjs",
+    "check:go-assets": "node scripts/sync-ui-assets.mjs --check",
     "test": "npm test --workspaces --if-present",
     "test:ui": "npm test --workspace @quaestor/ui",
     "docs:dev": "npm run demo:build --workspace @quaestor/ui && vitepress dev docs-site",

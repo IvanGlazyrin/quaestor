@@ -16,6 +16,9 @@ const (
 	DialectMySQL    Dialect = "mysql"
 )
 
+// maxPerPage caps normal list requests; exports use a separate limit.
+const maxPerPage = 500
+
 // ListQuery is the normalized, sanitized list request.
 type ListQuery struct {
 	Page    int
@@ -34,10 +37,20 @@ func ParseListQuery(r *http.Request, res *Resource) ListQuery {
 	if res.List != nil {
 		if res.List.PerPage > 0 {
 			q.PerPage = res.List.PerPage
+		} else if res.List.RecordsPerPage > 0 {
+			q.PerPage = res.List.RecordsPerPage
 		}
 		if res.List.DefaultSort != nil {
 			q.Sort = res.List.DefaultSort.Field
-			if res.List.DefaultSort.Dir == "desc" {
+			if q.Sort == "" {
+				q.Sort = res.List.DefaultSort.Column
+			}
+			// Canonical keys win over October aliases (same as the UI normalizer).
+			dir := res.List.DefaultSort.Dir
+			if dir == "" {
+				dir = res.List.DefaultSort.Direction
+			}
+			if dir == "desc" {
 				q.Dir = "desc"
 			}
 		}
@@ -48,6 +61,9 @@ func ParseListQuery(r *http.Request, res *Resource) ListQuery {
 	}
 	if pp := atoi(v.Get("perPage")); pp > 0 {
 		q.PerPage = pp
+	}
+	if q.PerPage > maxPerPage {
+		q.PerPage = maxPerPage
 	}
 	if s := v.Get("search"); s != "" {
 		q.Search = s
@@ -113,10 +129,19 @@ func allowedFilters(res *Resource) map[string]Filter {
 	if res.List == nil {
 		return out
 	}
-	for _, f := range res.List.Filters {
-		out[f.Name] = f
-	}
+	walkFilters(res.List.Filters, func(f Filter) { out[f.Name] = f })
 	return out
+}
+
+// walkFilters visits every non-group filter, descending into groups.
+func walkFilters(filters []Filter, visit func(Filter)) {
+	for _, f := range filters {
+		if f.Type == "group" {
+			walkFilters(f.Filters, visit)
+			continue
+		}
+		visit(f)
+	}
 }
 
 func searchableFields(res *Resource) []string {
@@ -203,15 +228,31 @@ func BuildSelect(res *Resource, q ListQuery, dialect Dialect) (sql, countSQL str
 		}
 		col := quoteIdent(dialect, res.Table+"."+name)
 		val := q.Filters[name]
-		n := len(wargs) + 1
 		switch f.Type {
+		case "group":
+			continue
 		case "checkbox", "switch":
+			n := len(wargs) + 1
 			where = append(where, fmt.Sprintf("%s = %s", col, placeholder(dialect, n)))
 			wargs = append(wargs, boolFromStr(val))
 		case "text":
+			n := len(wargs) + 1
 			where = append(where, fmt.Sprintf("%s LIKE %s", col, placeholder(dialect, n)))
 			wargs = append(wargs, "%"+val+"%")
-		default: // relation, select, date, ...
+		case "daterange":
+			from, to := splitDateRange(val)
+			if from != "" {
+				n := len(wargs) + 1
+				where = append(where, fmt.Sprintf("%s >= %s", col, placeholder(dialect, n)))
+				wargs = append(wargs, from)
+			}
+			if to != "" {
+				n := len(wargs) + 1
+				where = append(where, fmt.Sprintf("%s <= %s", col, placeholder(dialect, n)))
+				wargs = append(wargs, to)
+			}
+		default: // relation, select, date, number, ...
+			n := len(wargs) + 1
 			where = append(where, fmt.Sprintf("%s = %s", col, placeholder(dialect, n)))
 			wargs = append(wargs, val)
 		}
@@ -255,6 +296,17 @@ func boolFromStr(s string) bool {
 		return true
 	}
 	return false
+}
+
+// splitDateRange parses the UI's "from|to" date-range filter encoding.
+func splitDateRange(s string) (string, string) {
+	parts := strings.SplitN(s, "|", 2)
+	from := strings.TrimSpace(parts[0])
+	to := ""
+	if len(parts) == 2 {
+		to = strings.TrimSpace(parts[1])
+	}
+	return from, to
 }
 
 // SafeColumns returns the set of whitelisted column names for INSERT/UPDATE,
@@ -359,11 +411,11 @@ func RelationPreloads(res *Resource) []string {
 				add(c.Relation)
 			}
 		}
-		for _, f := range res.List.Filters {
+		walkFilters(res.List.Filters, func(f Filter) {
 			if f.Type == "relation" && f.Model != "" {
 				add(f.Model)
 			}
-		}
+		})
 	}
 	for _, field := range FlattenFields(res.Form) {
 		if field.Type == "relation" && field.Relation != "" {

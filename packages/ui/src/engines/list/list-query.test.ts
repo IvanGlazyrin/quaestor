@@ -25,6 +25,16 @@ describe("buildListParams", () => {
     expect(p["filters[q]"]).toBeUndefined();
     expect(p["filters[skip]"]).toBeUndefined();
   });
+
+  it("serializes daterange objects as from|to", () => {
+    const p = buildListParams({
+      page: 1,
+      perPage: 15,
+      filters: { period: { from: "2024-01-01", to: "2024-01-31" }, open: { from: "", to: "" } },
+    });
+    expect(p["filters[period]"]).toBe("2024-01-01|2024-01-31");
+    expect(p["filters[open]"]).toBeUndefined();
+  });
 });
 
 describe("toggleSort", () => {

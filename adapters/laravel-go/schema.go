@@ -15,14 +15,15 @@ type Resource struct {
 	Form        *FormSchema `yaml:"form,omitempty" json:"form,omitempty"`
 	Navigation  *Navigation `yaml:"navigation,omitempty" json:"navigation,omitempty"`
 
-	Name            string          `yaml:"name,omitempty" json:"name,omitempty"`
-	ModelClass      string          `yaml:"modelClass,omitempty" json:"modelClass,omitempty"`
-	Create          *FormPage       `yaml:"create,omitempty" json:"create,omitempty"`
-	Update          *FormPage       `yaml:"update,omitempty" json:"update,omitempty"`
-	Preview         *FormPage       `yaml:"preview,omitempty" json:"preview,omitempty"`
-	DefaultRedirect string          `yaml:"defaultRedirect,omitempty" json:"defaultRedirect,omitempty"`
-	CustomMessages  *CustomMessages `yaml:"customMessages,omitempty" json:"customMessages,omitempty"`
-	Design          *FormDesign     `yaml:"design,omitempty" json:"design,omitempty"`
+	Name                string          `yaml:"name,omitempty" json:"name,omitempty"`
+	ModelClass          string          `yaml:"modelClass,omitempty" json:"modelClass,omitempty"`
+	Create              *FormPage       `yaml:"create,omitempty" json:"create,omitempty"`
+	Update              *FormPage       `yaml:"update,omitempty" json:"update,omitempty"`
+	Preview             *FormPage       `yaml:"preview,omitempty" json:"preview,omitempty"`
+	DefaultRedirect     string          `yaml:"defaultRedirect,omitempty" json:"defaultRedirect,omitempty"`
+	CustomMessages      *CustomMessages `yaml:"customMessages,omitempty" json:"customMessages,omitempty"`
+	Design              *FormDesign     `yaml:"design,omitempty" json:"design,omitempty"`
+	RequiredPermissions []string        `yaml:"requiredPermissions,omitempty" json:"requiredPermissions,omitempty"`
 }
 
 type Permissions struct {
@@ -42,39 +43,81 @@ type Navigation struct {
 }
 
 type ListSchema struct {
-	DefaultSort *Sort    `yaml:"defaultSort,omitempty" json:"defaultSort,omitempty"`
-	PerPage     int      `yaml:"perPage,omitempty" json:"perPage,omitempty"`
-	Searchable  []string `yaml:"searchable,omitempty" json:"searchable,omitempty"`
-	Columns     []Column `yaml:"columns,omitempty" json:"columns,omitempty"`
-	Filters     []Filter `yaml:"filters,omitempty" json:"filters,omitempty"`
-	BulkActions []string `yaml:"bulkActions,omitempty" json:"bulkActions,omitempty"`
+	DefaultSort      *Sort    `yaml:"defaultSort,omitempty" json:"defaultSort,omitempty"`
+	PerPage          int      `yaml:"perPage,omitempty" json:"perPage,omitempty"`
+	RecordsPerPage   int      `yaml:"recordsPerPage,omitempty" json:"recordsPerPage,omitempty"`
+	PerPageOptions   []int    `yaml:"perPageOptions,omitempty" json:"perPageOptions,omitempty"`
+	Searchable       []string `yaml:"searchable,omitempty" json:"searchable,omitempty"`
+	Columns          []Column `yaml:"columns,omitempty" json:"columns,omitempty"`
+	Filters          []Filter `yaml:"filters,omitempty" json:"filters,omitempty"`
+	BulkActions      []string `yaml:"bulkActions,omitempty" json:"bulkActions,omitempty"`
+	NoRecordsMessage string   `yaml:"noRecordsMessage,omitempty" json:"noRecordsMessage,omitempty"`
+	RecordURL        string   `yaml:"recordUrl,omitempty" json:"recordUrl,omitempty"`
+	RecordOnClick    string   `yaml:"recordOnClick,omitempty" json:"recordOnClick,omitempty"`
+	ShowCheckboxes   *bool    `yaml:"showCheckboxes,omitempty" json:"showCheckboxes,omitempty"`
+	ShowSorting      *bool    `yaml:"showSorting,omitempty" json:"showSorting,omitempty"`
+	ShowSetup        *bool    `yaml:"showSetup,omitempty" json:"showSetup,omitempty"`
+	ShowPageNumbers  *bool    `yaml:"showPageNumbers,omitempty" json:"showPageNumbers,omitempty"`
+	Importable       bool     `yaml:"importable,omitempty" json:"importable,omitempty"`
+	Exportable       bool     `yaml:"exportable,omitempty" json:"exportable,omitempty"`
+	Toolbar          any      `yaml:"toolbar,omitempty" json:"toolbar,omitempty"`
+	Filter           any      `yaml:"filter,omitempty" json:"filter,omitempty"`
+	ModelClass       string   `yaml:"modelClass,omitempty" json:"modelClass,omitempty"`
+	Name             string   `yaml:"name,omitempty" json:"name,omitempty"`
+	Title            string   `yaml:"title,omitempty" json:"title,omitempty"`
+	Context          string   `yaml:"context,omitempty" json:"context,omitempty"`
 }
 
 type Sort struct {
-	Field string `yaml:"field" json:"field"`
-	Dir   string `yaml:"dir" json:"dir"` // asc|desc
+	Field     string `yaml:"field" json:"field"`
+	Dir       string `yaml:"dir" json:"dir"` // asc|desc
+	Column    string `yaml:"column,omitempty" json:"column,omitempty"`
+	Direction string `yaml:"direction,omitempty" json:"direction,omitempty"`
 }
 
 type Column struct {
-	Name       string `yaml:"name" json:"name"`
-	Label      string `yaml:"label,omitempty" json:"label,omitempty"`
-	Type       string `yaml:"type,omitempty" json:"type,omitempty"`
-	Sortable   bool   `yaml:"sortable,omitempty" json:"sortable,omitempty"`
-	Searchable bool   `yaml:"searchable,omitempty" json:"searchable,omitempty"`
-	Renderer   string `yaml:"renderer,omitempty" json:"renderer,omitempty"`
-	Relation   string `yaml:"relation,omitempty" json:"relation,omitempty"`
+	Name       string   `yaml:"name" json:"name"`
+	Label      string   `yaml:"label,omitempty" json:"label,omitempty"`
+	Type       string   `yaml:"type,omitempty" json:"type,omitempty"`
+	Sortable   bool     `yaml:"sortable,omitempty" json:"sortable,omitempty"`
+	Searchable bool     `yaml:"searchable,omitempty" json:"searchable,omitempty"`
+	Renderer   string   `yaml:"renderer,omitempty" json:"renderer,omitempty"`
+	Relation   string   `yaml:"relation,omitempty" json:"relation,omitempty"`
+	Invisible  bool     `yaml:"invisible,omitempty" json:"invisible,omitempty"`
+	CssClass   string   `yaml:"cssClass,omitempty" json:"cssClass,omitempty"`
+	Width      string   `yaml:"width,omitempty" json:"width,omitempty"`
+	Format     string   `yaml:"format,omitempty" json:"format,omitempty"`
+	ValueFrom  string   `yaml:"valueFrom,omitempty" json:"valueFrom,omitempty"`
+	Select     string   `yaml:"select,omitempty" json:"select,omitempty"`
+	Clickable  bool     `yaml:"clickable,omitempty" json:"clickable,omitempty"`
+	Conditions any      `yaml:"conditions,omitempty" json:"conditions,omitempty"`
+	Scope      string   `yaml:"scope,omitempty" json:"scope,omitempty"`
+	OrderBy    string   `yaml:"orderBy,omitempty" json:"orderBy,omitempty"`
+	Order      string   `yaml:"order,omitempty" json:"order,omitempty"`
+	NameFrom   string   `yaml:"nameFrom,omitempty" json:"nameFrom,omitempty"`
+	Path       string   `yaml:"path,omitempty" json:"path,omitempty"`
+	Currency   string   `yaml:"currency,omitempty" json:"currency,omitempty"`
+	Options    []Option `yaml:"options,omitempty" json:"options,omitempty"`
 }
 
 type Filter struct {
-	Name       string   `yaml:"name" json:"name"`
-	Label      string   `yaml:"label,omitempty" json:"label,omitempty"`
-	Type       string   `yaml:"type" json:"type"`
-	Model      string   `yaml:"model,omitempty" json:"model,omitempty"`
-	LabelField string   `yaml:"labelField,omitempty" json:"labelField,omitempty"`
-	ValueField string   `yaml:"valueField,omitempty" json:"valueField,omitempty"`
-	Options    []Option `yaml:"options,omitempty" json:"options,omitempty"`
-	Scope      string   `yaml:"scope,omitempty" json:"scope,omitempty"`
-	Default    any      `yaml:"default,omitempty" json:"default,omitempty"`
+	Name        string   `yaml:"name" json:"name"`
+	Label       string   `yaml:"label,omitempty" json:"label,omitempty"`
+	Type        string   `yaml:"type" json:"type"`
+	Model       string   `yaml:"model,omitempty" json:"model,omitempty"`
+	ModelClass  string   `yaml:"modelClass,omitempty" json:"modelClass,omitempty"`
+	LabelField  string   `yaml:"labelField,omitempty" json:"labelField,omitempty"`
+	ValueField  string   `yaml:"valueField,omitempty" json:"valueField,omitempty"`
+	NameFrom    string   `yaml:"nameFrom,omitempty" json:"nameFrom,omitempty"`
+	Options     []Option `yaml:"options,omitempty" json:"options,omitempty"`
+	Scope       string   `yaml:"scope,omitempty" json:"scope,omitempty"`
+	Default     any      `yaml:"default,omitempty" json:"default,omitempty"`
+	Conditions  any      `yaml:"conditions,omitempty" json:"conditions,omitempty"`
+	Order       string   `yaml:"order,omitempty" json:"order,omitempty"`
+	OrderBy     string   `yaml:"orderBy,omitempty" json:"orderBy,omitempty"`
+	EmptyOption string   `yaml:"emptyOption,omitempty" json:"emptyOption,omitempty"`
+	// Filters nests filters when Type is "group".
+	Filters []Filter `yaml:"filters,omitempty" json:"filters,omitempty"`
 }
 
 // Option accepts either a scalar or {value,label}. Custom UnmarshalYAML.

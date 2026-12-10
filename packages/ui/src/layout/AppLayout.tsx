@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/breadcrumb";
 import { ThemeProvider, useTheme, type Theme } from "./theme";
 import { cn } from "@/lib/utils";
+import { I18nProvider, useT } from "@/lib/i18n";
 import type {
   Breadcrumb as Crumb,
   NavigationBranding,
@@ -60,6 +61,10 @@ export interface AppLayoutProps {
   navigationConfig?: NavigationConfig;
   /** Application branding shown in navigation. */
   branding?: NavigationBranding;
+  /** UI locale (default `ru`). */
+  locale?: string;
+  /** Flat translation overrides merged over the built-in dictionary. */
+  translations?: Record<string, string>;
 }
 
 function nonBlank(value: unknown): value is string {
@@ -68,12 +73,14 @@ function nonBlank(value: unknown): value is string {
 
 export function AppLayout(props: AppLayoutProps) {
   return (
-    <ThemeProvider>
-      <TooltipProvider>
-        <AppLayoutInner {...props} />
-        <Toaster richColors position="top-right" />
-      </TooltipProvider>
-    </ThemeProvider>
+    <I18nProvider locale={props.locale} translations={props.translations}>
+      <ThemeProvider>
+        <TooltipProvider>
+          <AppLayoutInner {...props} />
+          <Toaster richColors position="top-right" />
+        </TooltipProvider>
+      </ThemeProvider>
+    </I18nProvider>
   );
 }
 
@@ -90,6 +97,7 @@ function AppLayoutInner({
   branding,
 }: AppLayoutProps) {
   const { theme, setTheme } = useTheme();
+  const t = useT();
   const perms = new Set(Array.isArray(permissions) ? permissions : []);
   const config = normalizeNavigationConfig(navigationConfig);
   const filteredNavigation = filterNavigationGroups(Array.isArray(navigation) ? navigation : [], perms);
@@ -284,6 +292,7 @@ function TopNavigation({
   onNavigate?: () => void;
   sidebarFooter?: ReactNode;
 }) {
+  const t = useT();
   return (
     <header className="quaestor-top sticky top-0 z-40 flex h-16 items-center gap-4 border-b bg-background/95 px-4 backdrop-blur md:px-6">
       <NavigationBrandingView branding={branding} title={title} />
@@ -299,7 +308,7 @@ function TopNavigation({
             />
           ) : null,
         )}
-        {groups.length === 0 && <span className="px-2 text-sm text-muted-foreground">Нет ресурсов.</span>}
+        {groups.length === 0 && <span className="px-2 text-sm text-muted-foreground">{t("nav.noResources")}</span>}
       </nav>
       <div className="ml-auto flex items-center gap-1">
         {sidebarFooter && <div className="hidden md:block">{sidebarFooter}</div>}
@@ -418,13 +427,14 @@ function SidebarContent({
   onNavigate?: () => void;
   sidebarFooter?: ReactNode;
 }) {
+  const t = useT();
   return (
     <div className="quaestor-sidebar-inner flex h-full min-h-0 flex-col">
       <div className="quaestor-branding border-b px-4 py-3">{branding}</div>
       <ScrollArea className="quaestor-sidebar-scroll min-h-0 flex-1">
         <nav className="quaestor-navigation p-3" aria-label="Primary navigation">
           <NavigationGroups groups={groups} namespace={namespace} navigationProps={navigationProps} onNavigate={onNavigate} />
-          {groups.length === 0 && <p className="px-2 text-sm text-muted-foreground">Нет ресурсов.</p>}
+          {groups.length === 0 && <p className="px-2 text-sm text-muted-foreground">{t("nav.noResources")}</p>}
         </nav>
       </ScrollArea>
       {sidebarFooter && <div className="quaestor-sidebar-footer border-t p-3">{sidebarFooter}</div>}
@@ -561,10 +571,11 @@ function collectActiveBranchIds(
 }
 
 function ThemeToggle({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => void }) {
+  const t = useT();
   const next: Theme = theme === "light" ? "dark" : theme === "dark" ? "system" : "light";
   const IconCmp = theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
   return (
-    <Button variant="ghost" size="icon" onClick={() => setTheme(next)} aria-label="Переключить тему">
+    <Button variant="ghost" size="icon" onClick={() => setTheme(next)} aria-label={t("theme.toggle")}>
       <IconCmp className="size-4" />
     </Button>
   );

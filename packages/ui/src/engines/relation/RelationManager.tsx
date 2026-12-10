@@ -3,14 +3,18 @@
  * inside a form. Framework-agnostic; emits intents via callbacks.
  */
 import { useState } from "react";
-import { Plus, Link2Off, Trash2 } from "lucide-react";
+import { Plus, Link2Off, Trash2, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import type { ColumnSchema, RelationKind, RelationManagerSchema, ResourceRecord, SelectOption } from "@quaestor/spec";
-import { formatCellValue, humanize } from "@/lib/format";
+import type { ColumnSchema, FieldSchema, RelationKind, RelationManagerSchema, ResourceRecord, SelectOption } from "@quaestor/spec";
+import { formatCellValue, getPath, humanize } from "@/lib/format";
+import { normalizeRawOptions, type RawOptions } from "@/lib/options";
+import { useT, useLocale } from "@/lib/i18n";
 
 export interface RelationManagerProps {
   schema: RelationManagerSchema;
@@ -20,10 +24,12 @@ export interface RelationManagerProps {
   attached?: ResourceRecord[];
   /** All attachable options (for belongsToMany). */
   available?: SelectOption[];
-  /** Attach an existing record by id. */
-  onAttach?: (id: string | number) => void | Promise<void>;
+  /** Attach an existing record by id; pivot values are sent for pivot relations. */
+  onAttach?: (id: string | number, pivot?: Record<string, unknown>) => void | Promise<void>;
   /** Detach a record. */
   onDetach?: (id: string | number) => void | Promise<void>;
+  /** Update pivot fields for an already attached record. */
+  onUpdatePivot?: (id: string | number, pivot: Record<string, unknown>) => void | Promise<void>;
   /** Create a new related record (hasMany / belongsToMany). */
   onCreate?: (values: ResourceRecord) => void | Promise<void>;
   /** Delete a related record. */
@@ -33,13 +39,15 @@ export interface RelationManagerProps {
 }
 
 export function RelationManager(props: RelationManagerProps) {
-  const { schema, relation, attached = [], available = [], onAttach, onDetach, onCreate, onDelete, triggerLabel } = props;
+  const { schema, relation, attached = [], available = [], onAttach, onDetach, onUpdatePivot, onCreate, onDelete, triggerLabel } = props;
+  const t = useT();
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const kind: RelationKind = schema.kind;
-  const columns = schema.columns ?? defaultColumns(attached);
+  const columns = schema.columns ?? defaultColumns(attached, t("common.name"));
   const allowCreate = schema.allowCreate !== false;
-  // `kind === 'belongsToMany'` checked at render site; no duplicate `allowDetach`.
   const canDetach = schema.allowDetach !== false;
+  const pivotFields = schema.pivotFields ?? [];
 
   const attachedIds = new Set(attached.map((r) => String(r.id ?? "")));
   const attachable = available.filter((o) => !attachedIds.has(String(o.value)));
@@ -48,7 +56,7 @@ export function RelationManager(props: RelationManagerProps) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button type="button" variant="outline" size="sm">
-          {triggerLabel ?? `Управлять ${relation}`}
+          {triggerLabel ?? t("relation.manage", { relation })}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-2xl">
@@ -70,23 +78,31 @@ export function RelationManager(props: RelationManagerProps) {
               {attached.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={columns.length + 1} className="text-center text-muted-foreground">
-                    Пусто.
+                    {t("relation.empty")}
                   </TableCell>
                 </TableRow>
               )}
               {attached.map((rec) => (
                 <TableRow key={String(rec.id ?? JSON.stringify(rec))}>
                   {columns.map((c) => (
-                    <TableCell key={c.name}>{formatCellValue(get(rec, c.name), c.type)}</TableCell>
+                    <TableCell key={c.name}>{formatCellValue(getPath(rec, c.name), c.type, c.format, undefined, locale)}</TableCell>
                   ))}
                   <TableCell className="flex justify-end gap-1">
-                    {canDetach && kind === "belongsToMany" && (
-                      <Button type="button" variant="ghost" size="sm" onClick={() => onDetach?.(idOf(rec))} aria-label="Отвязать">
+                    {pivotFields.length > 0 && onUpdatePivot && (
+                      <PivotDialog
+                        fields={pivotFields}
+                        record={rec}
+                        onSave={(pivot) => onUpdatePivot(idOf(rec), pivot)}
+                        trigger={<Button type="button" variant="ghost" size="sm" aria-label={t("relation.editPivot")}><Settings2 className="size-4" /></Button>}
+                      />
+                    )}
+                    {canDetach && (kind === "belongsToMany" || kind === "morphToMany") && (
+                      <Button type="button" variant="ghost" size="sm" onClick={() => onDetach?.(idOf(rec))} aria-label={t("relation.detach")}>
                         <Link2Off className="size-4" />
                       </Button>
                     )}
-                    {onDelete && (
-                      <Button type="button" variant="ghost" size="sm" onClick={() => onDelete(idOf(rec))} aria-label="Удалить">
+                    {onDelete && canDetach && (
+                      <Button type="button" variant="ghost" size="sm" onClick={() => onDelete(idOf(rec))} aria-label={t("common.remove")}>
                         <Trash2 className="size-4" />
                       </Button>
                     )}
@@ -98,8 +114,8 @@ export function RelationManager(props: RelationManagerProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {kind === "belongsToMany" && attachable.length > 0 && (
-            <AttachPicker attachable={attachable} onAttach={onAttach} />
+          {(kind === "belongsToMany" || kind === "morphToMany") && attachable.length > 0 && (
+            <AttachPicker attachable={attachable} pivotFields={pivotFields} onAttach={onAttach} />
           )}
           {allowCreate && kind !== "belongsTo" && (
             <CreateInline onCreate={onCreate} />
@@ -110,22 +126,44 @@ export function RelationManager(props: RelationManagerProps) {
   );
 }
 
-function AttachPicker({ attachable, onAttach }: { attachable: SelectOption[]; onAttach?: (id: string | number) => void | Promise<void> }) {
+function AttachPicker({
+  attachable, pivotFields, onAttach,
+}: {
+  attachable: SelectOption[];
+  pivotFields: FieldSchema[];
+  onAttach?: (id: string | number, pivot?: Record<string, unknown>) => void | Promise<void>;
+}) {
   const [value, setValue] = useState("");
+  const [pivot, setPivot] = useState<Record<string, unknown>>({});
+  const t = useT();
   return (
-    <div className="flex items-center gap-2">
-      <Select value={value} onValueChange={setValue}>
-        <SelectTrigger className="h-8 w-48">
-          <SelectValue placeholder="Выберите…" />
-        </SelectTrigger>
-        <SelectContent>
-          {attachable.map((o) => (
-            <SelectItem key={String(o.value)} value={String(o.value)}>
-              {o.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+    <div className="flex flex-wrap items-end gap-2">
+      <div className="flex flex-col gap-1">
+        <Label className="text-xs">{t("relation.record")}</Label>
+        <Select value={value} onValueChange={(v) => { setValue(v); setPivot({}); }}>
+          <SelectTrigger className="h-8 w-48">
+            <SelectValue placeholder={t("relation.selectPlaceholder")} />
+          </SelectTrigger>
+          <SelectContent>
+            {attachable.map((o) => (
+              <SelectItem key={String(o.value)} value={String(o.value)}>
+                {o.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {pivotFields.map((f) => {
+        const name = pivotFieldName(f);
+        return (
+          <PivotFieldInput
+            key={name}
+            field={f}
+            value={pivot[name]}
+            onChange={(v) => setPivot((prev) => ({ ...prev, [name]: v }))}
+          />
+        );
+      })}
       <Button
         type="button"
         size="sm"
@@ -133,11 +171,12 @@ function AttachPicker({ attachable, onAttach }: { attachable: SelectOption[]; on
         disabled={!value}
         onClick={() => {
           if (!value) return;
-          void onAttach?.(value);
+          void onAttach?.(value, pivot);
           setValue("");
+          setPivot({});
         }}
       >
-        Привязать
+        {t("relation.attach")}
       </Button>
     </div>
   );
@@ -145,9 +184,10 @@ function AttachPicker({ attachable, onAttach }: { attachable: SelectOption[]; on
 
 function CreateInline({ onCreate }: { onCreate?: (values: ResourceRecord) => void | Promise<void> }) {
   const [name, setName] = useState("");
+  const t = useT();
   return (
     <div className="flex items-center gap-2">
-      <Input placeholder="Название" value={name} onChange={(e) => setName(e.target.value)} className="h-8 w-48" />
+      <Input placeholder={t("relation.namePlaceholder")} value={name} onChange={(e) => setName(e.target.value)} className="h-8 w-48" />
       <Button
         type="button"
         size="sm"
@@ -157,25 +197,133 @@ function CreateInline({ onCreate }: { onCreate?: (values: ResourceRecord) => voi
           setName("");
         }}
       >
-        <Plus className="mr-1 size-4" /> Создать
+        <Plus className="mr-1 size-4" /> {t("common.create")}
       </Button>
     </div>
   );
 }
 
-function defaultColumns(attached: ResourceRecord[]): ColumnSchema[] {
-  if (attached.length === 0) return [{ name: "name", label: "Название" }];
-  const keys = Object.keys(attached[0]).filter((k) => k !== "id" && typeof attached[0][k] !== "object");
+function PivotDialog({
+  fields, record, onSave, trigger,
+}: {
+  fields: FieldSchema[];
+  record: ResourceRecord;
+  onSave: (pivot: Record<string, unknown>) => void | Promise<void>;
+  trigger: React.ReactNode;
+}) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const initial = (record._pivot as Record<string, unknown> | undefined) ?? {};
+  const [values, setValues] = useState<Record<string, unknown>>(initial);
+  const [saving, setSaving] = useState(false);
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setValues((record._pivot as Record<string, unknown> | undefined) ?? {});
+      }}
+    >
+      <DialogTrigger asChild>{trigger}</DialogTrigger>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t("relation.pivotTitle")}</DialogTitle>
+        </DialogHeader>
+        <div className="grid gap-3">
+          {fields.map((f) => {
+            const name = pivotFieldName(f);
+            return (
+              <PivotFieldInput
+                key={name}
+                field={f}
+                value={values[name]}
+                onChange={(v) => setValues((prev) => ({ ...prev, [name]: v }))}
+              />
+            );
+          })}
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={() => setOpen(false)}>{t("common.cancel")}</Button>
+          <Button
+            type="button"
+            disabled={saving}
+            onClick={async () => {
+              setSaving(true);
+              try {
+                await onSave(values);
+                setOpen(false);
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            {saving ? t("common.saving") : t("common.save")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PivotFieldInput({
+  field, value, onChange,
+}: {
+  field: FieldSchema;
+  value: unknown;
+  onChange: (value: unknown) => void;
+}) {
+  const name = pivotFieldName(field);
+  const label = field.label ?? humanize(name);
+  if (field.type === "hidden") return null;
+  if (field.type === "switch" || field.type === "checkbox") {
+    return (
+      <label className="flex items-center gap-2 text-sm">
+        <Checkbox checked={value === true || value === "1"} onCheckedChange={(v) => onChange(v === true)} />
+        {label}
+      </label>
+    );
+  }
+  if (field.type === "select" || field.type === "relation" || field.type === "dropdown") {
+    const options = normalizeRawOptions((field.options ?? []) as RawOptions);
+    return (
+      <div className="flex flex-col gap-1">
+        <Label className="text-xs">{label}</Label>
+        <Select value={value == null ? "" : String(value)} onValueChange={(v) => onChange(v)}>
+          <SelectTrigger className="h-8"><SelectValue placeholder="—" /></SelectTrigger>
+          <SelectContent>
+            {options.map((o) => <SelectItem key={String(o.value)} value={String(o.value)}>{o.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      <Label className="text-xs">{label}</Label>
+      <Input
+        className="h-8"
+        type={field.type === "number" ? "number" : field.type === "date" ? "date" : field.type === "datetime" ? "datetime-local" : "text"}
+        value={value == null ? "" : String(value)}
+        onChange={(e) => onChange(field.type === "number" && e.target.value !== "" ? Number(e.target.value) : e.target.value)}
+      />
+    </div>
+  );
+}
+
+function pivotFieldName(field: FieldSchema): string {
+  return String(field.name ?? "");
+}
+
+function defaultColumns(attached: ResourceRecord[], nameLabel: string): ColumnSchema[] {
+  if (attached.length === 0) return [{ name: "name", label: nameLabel }];
+  const keys = Object.keys(attached[0]).filter((k) => k !== "id" && k !== "_pivot" && typeof attached[0][k] !== "object");
   const cols = keys.slice(0, 4).map((k) => ({ name: k, label: humanize(k) }));
-  return cols.length ? cols : [{ name: "name", label: "Название" }];
+  return cols.length ? cols : [{ name: "name", label: nameLabel }];
 }
 
 function idOf(rec: ResourceRecord): string | number {
   return (rec.id as string | number) ?? "";
-}
-
-function get(rec: ResourceRecord, path: string): unknown {
-  return path.split(".").reduce<unknown>((acc, p) => (acc && typeof acc === "object" ? (acc as Record<string, unknown>)[p] : undefined), rec);
 }
 
 // Re-export shadcn Sheet-based drawer variant name for parity.

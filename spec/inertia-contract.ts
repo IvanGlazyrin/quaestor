@@ -341,6 +341,10 @@ export interface ColumnSchema {
   nameFrom?: string;
   /** October partial `path`. */
   path?: string;
+  /** Currency code for `currency` columns (default USD). */
+  currency?: string;
+  /** Options for `selectable` columns. */
+  options?: Array<SelectOption | string | number> | Record<string, string | number | SelectOption>;
   [key: string]: unknown;
 }
 
@@ -352,7 +356,9 @@ export interface FilterSchema {
   model?: string;
   labelField?: string;
   valueField?: string;
-  options?: Array<SelectOption | string | number>;
+  options?: Array<SelectOption | string | number> | Record<string, string | number | SelectOption>;
+  /** Label for the empty option (October `emptyOption`). */
+  emptyOption?: string;
   /** Named backend scope hook. */
   scope?: string;
   /** Default value. */
@@ -367,6 +373,8 @@ export interface FilterSchema {
   orderBy?: string;
   /** October `order`. */
   order?: string;
+  /** Nested filters when `type: group`. */
+  filters?: FilterSchema[];
   [key: string]: unknown;
 }
 
@@ -398,6 +406,10 @@ export interface ListSchema {
   showSetup?: boolean;
   /** October `showPageNumbers`. */
   showPageNumbers?: boolean;
+  /** Enable CSV import from the list toolbar. */
+  importable?: boolean;
+  /** Enable CSV export from the list toolbar. */
+  exportable?: boolean;
   /** October `toolbar`. */
   toolbar?: unknown;
   /** October `filter`. */
@@ -679,6 +691,14 @@ export interface SharedProps {
   navigationConfig?: NavigationConfig;
   /** Application branding shown in navigation. */
   branding?: NavigationBranding;
+  /** Admin base URL (Adapter.BaseURL), e.g. `/admin`. */
+  adminUrl?: string;
+  /** Upload endpoint; backends may override the default `${baseUrl}/upload`. */
+  uploadUrl?: string;
+  /** UI locale (default `ru`). */
+  locale?: string;
+  /** Flat translation overrides merged over the built-in dictionary. */
+  translations?: Record<string, string>;
 }
 
 /** Props for the ResourceIndex page (`GET /admin/{resource}`). */
@@ -696,6 +716,12 @@ export interface ListProps extends SharedProps {
   canManage?: boolean;
   /** Whether the current user may view. */
   canView?: boolean;
+  /** Whether the current user may create records (manage + modelCreate). */
+  canCreate?: boolean;
+  /** Whether the current user may update records (manage + modelUpdate). */
+  canUpdate?: boolean;
+  /** Whether the current user may delete records (manage + modelDelete). */
+  canDelete?: boolean;
 }
 
 export interface RelationManagerData {
@@ -723,6 +749,10 @@ export interface FormProps extends SharedProps {
   baseUrl: string;
   breadcrumbs?: Breadcrumb[];
   canManage?: boolean;
+  /** Whether the current user may create records. */
+  canCreate?: boolean;
+  /** Whether the current user may update records. */
+  canUpdate?: boolean;
 }
 
 export interface Breadcrumb {

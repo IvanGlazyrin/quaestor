@@ -134,9 +134,29 @@ func inlineSafeContentType(ctype string) bool {
 		strings.HasPrefix(ct, "video/") || ct == "application/pdf" || ct == "text/plain"
 }
 
+// authorizeServe guards reading uploaded files. Stored names are unguessable
+// capabilities, so reads are public by default (like October's public uploads);
+// set UploadPermission or pass ?resource=<name> to enforce permissions.
+func (a *Adapter) authorizeServe(r *http.Request) bool {
+	if a.UploadPermission != "" {
+		return a.can(r, a.UploadPermission)
+	}
+	if resName := r.URL.Query().Get("resource"); resName != "" {
+		if a.Loader == nil {
+			return a.Perms == nil
+		}
+		res, ok := a.Loader.Get(resName)
+		if !ok {
+			return false
+		}
+		return a.can(r, res.Permissions.Manage)
+	}
+	return true
+}
+
 // ServeUpload serves uploaded files from uploadDir under GET {base}/_uploads/{file}.
 func (a *Adapter) ServeUpload(w http.ResponseWriter, r *http.Request) {
-	if !a.authorizeUpload(r) {
+	if !a.authorizeServe(r) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

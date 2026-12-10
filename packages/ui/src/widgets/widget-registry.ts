@@ -24,46 +24,11 @@ export interface WidgetProps<V = unknown> {
   control?: Control;
   /** Base URL for the upload endpoint. */
   uploadUrl?: string;
+  /** Resource name, used for upload permission scoping. */
+  resourceName?: string;
   /** Called to fetch relation options for async search. */
   onRelationSearch?: (query: string) => Promise<SelectOption[]>;
   /** Render a RelationManager trigger. */
-  renderRelationManager?: () => React.ReactNode;
-}
-
-/** Option-bearing widgets (select/radio/relation). */
-export interface OptionsWidgetProps<V = unknown> extends WidgetProps<V> {
-  options?: SelectOption[];
-}
-
-/** Relation widgets. */
-export interface RelationWidgetProps<V = unknown> extends OptionsWidgetProps<V> {
-  /** Called to fetch relation options for async search. */
-  onRelationSearch?: (query: string) => Promise<SelectOption[]>;
-  /** Render a RelationManager trigger. */
-  renderRelationManager?: () => React.ReactNode;
-}
-
-/** Repeater widget (manages nested arrays). */
-export interface RepeaterWidgetProps<V = unknown> extends WidgetProps<V> {
-  /** RHF control for nested `useFieldArray`. */
-  control?: Control;
-}
-
-/** fileupload widget. */
-export interface UploadWidgetProps<V = unknown> extends WidgetProps<V> {
-  /** Base URL for the upload endpoint. */
-  uploadUrl?: string;
-}
-
-/**
- * Superset passed by FieldRenderer; individual widgets take only what they
- * need (they structurally accept this superset).
- */
-export interface AnyWidgetProps<V = unknown> extends WidgetProps<V> {
-  options?: SelectOption[];
-  control?: Control;
-  uploadUrl?: string;
-  onRelationSearch?: (query: string) => Promise<SelectOption[]>;
   renderRelationManager?: () => React.ReactNode;
 }
 

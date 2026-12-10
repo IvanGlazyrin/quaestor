@@ -25,7 +25,10 @@ form:
 ```
 
 Options: `relation`, `model`, `labelField`, `valueField`, `multiple`.
-The adapter preloads `relationOptions` into the form props.
+The adapter preloads `relationOptions` into the form props (up to 50 options
+per relation). `relationSearchUrl` is part of the contract and
+`RelationWidget` supports `onRelationSearch`, but the built-in pages do not
+wire it yet - hosts can pass it through `FormEngine`.
 
 ## Relation managers
 
@@ -64,7 +67,14 @@ Implemented by the Go adapter:
 | `morphToMany` | same as belongsToMany + `morphName` | pivot scoped by morph type |
 
 All table and column names are validated as identifiers, and all values are
-bound SQL parameters.
+bound SQL parameters. For morph relations, the `<morphName>_type` column
+stores the owner's `ModelClass` when it is set, otherwise the owner resource
+name. `hasOne` and `morphTo` are accepted by the schema, but the Go repository
+does not implement them yet (the form saver ignores them) - use the other
+kinds or implement the repository methods.
+
+Every `pivotFields` entry must have a `name`: it is the pivot column read and
+written by that field. Entries without a name are skipped.
 
 ### HTTP endpoints
 
@@ -72,12 +82,27 @@ bound SQL parameters.
 | --- | --- | --- |
 | GET | `/admin/{resource}/{id}/{relation}` | attached records + attachable options |
 | POST | `/admin/{resource}/{id}/{relation}` | attach (`{ "attach": ["1", "2"], "pivot": {...} }`) or create (`{ "data": {...} }`) |
-| PUT | `/admin/{resource}/{id}/{relation}/{relatedId}` | update a related record |
+| PUT | `/admin/{resource}/{id}/{relation}/{relatedId}` | update a related record and/or pivot columns (`{ "pivot": {...} }`) |
 | DELETE | `/admin/{resource}/{id}/{relation}/{relatedId}` | detach (pivot) or delete (hasMany) |
 
 The GET response is `{ "attached": [...], "available": [{ "value": 1, "label": "..." }] }`.
+For pivot relations each attached record carries its pivot columns under
+`_pivot`:
+
+```json
+{
+  "attached": [{ "id": 2, "name": "urgent", "_pivot": { "weight": 5 } }],
+  "available": [{ "value": 3, "label": "later" }]
+}
+```
+
+The PUT body may contain `{ "pivot": { ... } }`, `{ "data": { ... } }`, or both;
+a bare record body is treated as `data` for backwards compatibility.
+
 Routes require the resource's `manage` permission. Mutations are
-owner-scoped: a related id that does not belong to the owner is rejected.
+owner-scoped: a related id that does not belong to the owner is rejected, and
+`allowCreate` / `allowDetach` are enforced on the server (`create` related and
+detach/delete respectively).
 
 ### Saving relations with the form
 
@@ -109,8 +134,8 @@ are always taken from the owner, never from the request.
 ## UI behavior
 
 - `allowCreate` / `allowDetach` (`*bool`, default `true`) control the buttons
-  in the relation manager.
+  in the relation manager and are enforced by the server.
 - Attached records and attachable options come from the `relationManagers`
   prop preloaded on the form page.
-- Pivot-field editing in the UI is a later iteration; the backend contract
-  (`pivotFields`, pivot payloads, sync) already supports it.
+- Pivot fields can be edited on attach and for already attached records; the
+  updated values come back in the `_pivot` object of each record.

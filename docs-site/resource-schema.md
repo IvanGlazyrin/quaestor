@@ -36,12 +36,13 @@ of truth - nothing about it is stored in the database.
 
 | Key | Meaning |
 | --- | --- |
-| `columns` | `{ name, label, type, sortable, searchable }` - `name` may be a dot-path (`project.name`) |
-| `filters` | `{ name, label, type, model, labelField, options, scope }` |
+| `columns` | `{ name, label, type, sortable, searchable, renderer, relation, invisible, cssClass, width, format, currency, options, valueFrom, select, clickable }` - `name` may be a dot-path (`project.name`) |
+| `filters` | `{ name, label, type, model, labelField, valueField, options, emptyOption, scope, default, modelClass, filters }` - sequence or October map; `group` nests `filters` |
 | `searchable` | columns searched by the search box |
 | `defaultSort` | `{ field, dir }` (or October `{ column, direction }`) |
-| `perPage` | rows per page (or October `recordsPerPage`) |
+| `perPage` | rows per page (or October `recordsPerPage`); server cap is 500 |
 | `bulkActions` | extra toolbar actions |
+| `importable`, `exportable` | enable CSV import/export in the list toolbar |
 | `recordsPerPage`, `perPageOptions`, `noRecordsMessage`, `recordUrl`, `recordOnClick`, `showCheckboxes`, `showSorting`, `showSetup`, `showPageNumbers`, `toolbar`, `filter` | October-compatible list options |
 
 ## `form`
@@ -53,6 +54,17 @@ of truth - nothing about it is stored in the database.
 | `secondaryTabs` | right-sidebar tabs |
 
 Field schema options are documented on the [Widgets](/widgets) page.
+
+## Contract-only keys
+
+The shared contract (`spec/inertia-contract.ts` + JSON Schema) is broader than
+what the Go adapter and the bundled UI implement today. These keys are parsed
+but currently have no effect in the Go+UI stack: `sortableItems` and
+`comment` on fields, per-page `title` / `flashSave` overrides (only
+`preview.form` and redirects are applied), `design`, and the list options
+`showSetup`, `showPageNumbers`, `toolbar`, `filter` (only `showCheckboxes` and
+`showSorting` are rendered). `bulkActions` currently only supports `delete`.
+Other adapters may implement them.
 
 ## Annotated example
 

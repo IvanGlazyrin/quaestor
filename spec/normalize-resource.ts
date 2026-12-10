@@ -152,10 +152,10 @@ export function normalizeList(input: unknown): ListSchema | undefined {
     noRecordsMessage: stringValue(raw.noRecordsMessage),
     recordUrl: stringValue(raw.recordUrl),
     recordOnClick: stringValue(raw.recordOnClick),
-    showCheckboxes: raw.showCheckboxes === true,
-    showSorting: raw.showSorting === true,
-    showSetup: raw.showSetup === true,
-    showPageNumbers: raw.showPageNumbers === true,
+    showCheckboxes: optionalBool(raw.showCheckboxes),
+    showSorting: optionalBool(raw.showSorting),
+    showSetup: optionalBool(raw.showSetup),
+    showPageNumbers: optionalBool(raw.showPageNumbers),
     toolbar: raw.toolbar,
     filter: raw.filter,
     modelClass: stringValue(raw.modelClass),
@@ -168,13 +168,17 @@ export function normalizeList(input: unknown): ListSchema | undefined {
 function normalizeSort(input: unknown): ListSchema["defaultSort"] {
   if (input == null) return undefined;
   if (typeof input === "string") {
-    const [field, dir] = input.trim().split(/\s+/);
-    return { field: field || "id", dir: dir === "desc" ? "desc" : "asc", column: field, direction: dir === "desc" ? "desc" : "asc" };
+    const [rawField, rawDir] = input.trim().split(/\s+/);
+    const field = rawField || "id";
+    const dir = rawDir === "desc" ? "desc" : "asc";
+    return { field, dir, column: field, direction: dir };
   }
   const raw = asRecord(input);
   const field = stringValue(raw.field ?? raw.column) || "id";
   const dir = stringValue(raw.dir ?? raw.direction) === "desc" ? "desc" : "asc";
-  return { ...raw, field, dir, column: stringValue(raw.column ?? raw.field), direction: stringValue(raw.direction ?? raw.dir) };
+  // Canonical keys win; aliases mirror the resolved values so the output is
+  // never self-contradictory (dir:"asc" + direction:"desc").
+  return { ...raw, field, dir, column: field, direction: dir };
 }
 
 function normalizeColumns(input: unknown): ColumnSchema[] {
@@ -208,6 +212,8 @@ function normalizeColumn(inputName: string, input: unknown): ColumnSchema {
     order: stringValue(raw.order),
     nameFrom: stringValue(raw.nameFrom),
     path: stringValue(raw.path),
+    currency: stringValue(raw.currency),
+    options: normalizeOptions(raw.options),
   };
 }
 
@@ -235,6 +241,7 @@ function normalizeFilter(inputName: string, input: unknown): FilterSchema {
     conditions: raw.conditions as FilterSchema["conditions"],
     orderBy: stringValue(raw.orderBy),
     order: stringValue(raw.order),
+    filters: normalizeFilters(raw.filters),
   };
 }
 
@@ -328,6 +335,12 @@ function asRecord(input: unknown): Record<string, unknown> {
 
 function stringValue(input: unknown): string {
   return typeof input === "string" ? input : input == null ? "" : String(input);
+}
+
+function optionalBool(input: unknown): boolean | undefined {
+  if (input === true) return true;
+  if (input === false) return false;
+  return undefined;
 }
 
 function numberValue(input: unknown): number | undefined {

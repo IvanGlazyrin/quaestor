@@ -73,6 +73,21 @@ func (a *Adapter) RelationIndex(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, data)
 }
 
+// relationActionAllowed enforces RelationManager flags on the server
+// (the UI also hides the controls, but that is not an authorization boundary).
+func relationActionAllowed(m *RelationManager, action string) bool {
+	if m == nil {
+		return true
+	}
+	switch action {
+	case "create":
+		return m.AllowCreate == nil || *m.AllowCreate
+	case "detach":
+		return m.AllowDetach == nil || *m.AllowDetach
+	}
+	return false
+}
+
 // RelationStore POST -> attach (pivot) or create (hasMany).
 func (a *Adapter) RelationStore(w http.ResponseWriter, r *http.Request) {
 	res, m, ok := a.relation(w, r)
@@ -85,6 +100,12 @@ func (a *Adapter) RelationStore(w http.ResponseWriter, r *http.Request) {
 	}
 	rc := a.relationContext(r, res, m)
 	body := readBody(r)
+	// Check before any side effect: an attach loop must not run when the
+	// create-related action is forbidden.
+	if _, hasData := body["data"].(map[string]any); hasData && !relationActionAllowed(m, "create") {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
 	if ids, ok := relationIDs(body["attach"]); ok {
 		pivot := asMap(body["pivot"])
 		for _, id := range ids {
@@ -108,7 +129,7 @@ func (a *Adapter) RelationStore(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, data)
 }
 
-// RelationUpdate PUT -> update related record.
+// RelationUpdate PUT -> update pivot data and/or the related record.
 func (a *Adapter) RelationUpdate(w http.ResponseWriter, r *http.Request) {
 	res, m, ok := a.relation(w, r)
 	if !ok {
@@ -119,9 +140,33 @@ func (a *Adapter) RelationUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rc := a.relationContext(r, res, m)
-	if err := rr.UpdateRelated(r.Context(), rc, r.PathValue("relatedId"), readBody(r)); err != nil {
-		http.Error(w, "update related error", http.StatusBadRequest)
-		return
+	body := readBody(r)
+	updated := false
+	if pivot, ok := body["pivot"].(map[string]any); ok {
+		pr, ok := rr.(PivotRepository)
+		if !ok {
+			http.Error(w, "update pivot error", http.StatusBadRequest)
+			return
+		}
+		if err := pr.UpdatePivot(r.Context(), rc, r.PathValue("relatedId"), pivot); err != nil {
+			http.Error(w, "update pivot error", http.StatusBadRequest)
+			return
+		}
+		updated = true
+	}
+	if data, ok := body["data"].(map[string]any); ok {
+		if err := rr.UpdateRelated(r.Context(), rc, r.PathValue("relatedId"), data); err != nil {
+			http.Error(w, "update related error", http.StatusBadRequest)
+			return
+		}
+		updated = true
+	}
+	if !updated {
+		// Backwards-compatible: the request body itself was the related record.
+		if err := rr.UpdateRelated(r.Context(), rc, r.PathValue("relatedId"), body); err != nil {
+			http.Error(w, "update related error", http.StatusBadRequest)
+			return
+		}
 	}
 	data, err := a.relationData(r, rr, rc)
 	if err != nil {
@@ -143,6 +188,12 @@ func (a *Adapter) RelationDestroy(w http.ResponseWriter, r *http.Request) {
 	}
 	rc := a.relationContext(r, res, m)
 	relatedID := r.PathValue("relatedId")
+	// allowDetach=false also blocks removing related records: for hasMany the
+	// only way to remove a row from this relation manager is deleting it.
+	if !relationActionAllowed(m, "detach") {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
 	var err error
 	if isPivotKind(m.Kind) {
 		err = rr.Detach(r.Context(), rc, relatedID)

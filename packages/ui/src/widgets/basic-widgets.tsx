@@ -15,6 +15,7 @@ import {
 import type { WidgetProps } from "./widget-registry";
 import type { SelectOption } from "@quaestor/spec";
 import { normalizeOptions } from "@/lib/options";
+import { useT } from "@/lib/i18n";
 
 export function TextWidget({ value, onChange, onBlur, schema, disabled, readonly, name }: WidgetProps<string>) {
   return (
@@ -150,6 +151,7 @@ export function withEmptyOption(opts: SelectOption[], emptyOption?: string): Sel
 }
 
 export function SelectWidget({ value, onChange, schema, disabled, readonly, name, options }: WidgetProps<string | number>) {
+  const t = useT();
   const opts = withEmptyOption(normalizeOptions(schema, options), schema.emptyOption);
   const selected = value == null || value === "" ? (schema.emptyOption ? EMPTY_SELECT_VALUE : "") : String(value);
   return (
@@ -160,7 +162,7 @@ export function SelectWidget({ value, onChange, schema, disabled, readonly, name
       onValueChange={(v) => onChange(v === EMPTY_SELECT_VALUE ? "" : v)}
     >
       <SelectTrigger id={name} className="w-full">
-        <SelectValue placeholder={schema.placeholder ?? "Выберите…"} />
+        <SelectValue placeholder={schema.placeholder ?? t("common.choose")} />
       </SelectTrigger>
       <SelectContent>
         {opts.map((o) => (

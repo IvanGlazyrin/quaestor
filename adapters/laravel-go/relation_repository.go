@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // RelationContext identifies one RelationManager instance for an owner record.
@@ -30,6 +31,14 @@ type RelationRepository interface {
 	UpdateRelated(ctx context.Context, rc RelationContext, relatedID string, data map[string]any) error
 	DeleteRelated(ctx context.Context, rc RelationContext, relatedID string) error
 }
+
+// PivotRepository is the optional capability for updating pivot columns.
+// Kept separate so existing RelationRepository implementations stay valid.
+type PivotRepository interface {
+	UpdatePivot(ctx context.Context, rc RelationContext, relatedID string, pivot map[string]any) error
+}
+
+var _ PivotRepository = (*SQLRepository)(nil)
 
 func (rc RelationContext) validate() error {
 	m := rc.Manager
@@ -107,7 +116,14 @@ func (r *SQLRepository) Related(ctx context.Context, rc RelationContext) ([]map[
 	m := rc.Manager
 	d := r.dialect()
 	if isPivotKind(m.Kind) {
-		sqlStr := fmt.Sprintf("SELECT r.* FROM %s r JOIN %s p ON p.%s = r.%s WHERE p.%s = %s",
+		cols := []string{"r.*"}
+		for _, f := range m.PivotFields {
+			if IsValidIdentifier(f.Name) {
+				cols = append(cols, "p."+quoteIdent(d, f.Name)+" AS "+quoteIdent(d, "__pivot_"+f.Name))
+			}
+		}
+		sqlStr := fmt.Sprintf("SELECT %s FROM %s r JOIN %s p ON p.%s = r.%s WHERE p.%s = %s",
+			strings.Join(cols, ", "),
 			quoteIdent(d, m.RelatedTable), quoteIdent(d, m.PivotTable),
 			quoteIdent(d, m.PivotRelatedKey), quoteIdent(d, m.relatedKey()),
 			quoteIdent(d, m.PivotForeignKey), placeholder(d, 1))
@@ -121,7 +137,11 @@ func (r *SQLRepository) Related(ctx context.Context, rc RelationContext) ([]map[
 			return nil, err
 		}
 		defer rows.Close()
-		return scanRows(rows)
+		records, err := scanRows(rows)
+		if err != nil {
+			return nil, err
+		}
+		return shapePivotRows(records, m.PivotFields), nil
 	}
 	switch m.Kind {
 	case "hasMany", "morphMany":
@@ -149,6 +169,31 @@ func (r *SQLRepository) Related(ctx context.Context, rc RelationContext) ([]map[
 		return scanRows(rows)
 	}
 	return nil, fmt.Errorf("relation kind %q: not implemented", m.Kind)
+}
+
+// shapePivotRows moves `__pivot_*` aliases into a `_pivot` object so the UI can
+// bind pivot fields without leaking internal column names.
+func shapePivotRows(records []map[string]any, fields []FieldSchema) []map[string]any {
+	if len(fields) == 0 {
+		return records
+	}
+	for _, rec := range records {
+		pivot := map[string]any{}
+		for _, f := range fields {
+			if !IsValidIdentifier(f.Name) {
+				continue
+			}
+			key := "__pivot_" + f.Name
+			if v, ok := rec[key]; ok {
+				pivot[f.Name] = v
+				delete(rec, key)
+			}
+		}
+		if len(pivot) > 0 {
+			rec["_pivot"] = pivot
+		}
+	}
+	return records
 }
 
 func (r *SQLRepository) Available(ctx context.Context, rc RelationContext) ([]Option, error) {
@@ -303,6 +348,20 @@ func (r *SQLRepository) Sync(ctx context.Context, rc RelationContext, relatedIDs
 		}
 	}
 	return nil
+}
+
+// UpdatePivot exposes pivot updates through the RelationRepository interface.
+func (r *SQLRepository) UpdatePivot(ctx context.Context, rc RelationContext, relatedID string, pivot map[string]any) error {
+	if err := rc.validate(); err != nil {
+		return err
+	}
+	if !isPivotKind(rc.Manager.Kind) {
+		return fmt.Errorf("update pivot: not a pivot relation")
+	}
+	if relatedID == "" {
+		return fmt.Errorf("update pivot: related id required")
+	}
+	return r.updatePivot(ctx, rc, relatedID, pivot)
 }
 
 // updatePivot writes whitelisted pivot columns for an already-attached relation.

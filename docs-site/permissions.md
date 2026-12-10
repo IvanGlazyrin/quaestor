@@ -25,8 +25,8 @@ adapter := &laravelgo.Adapter{
 With `Perms == nil` everything is allowed (useful for local development).
 Every resource route is wrapped:
 
-- `RequireView` - read routes (list, edit, preview).
-- `RequireManage` - create, store, update, delete, bulk delete and all
+- `RequireView` - read routes (list, preview).
+- `RequireManage` - create, edit, store, update, delete, bulk delete and all
   relation mutations.
 
 ## Resource permission keys
@@ -41,13 +41,16 @@ permissions:
   modelDelete: todos.todos.delete
 ```
 
-`view`/`manage` gate the routes; the `model*` keys are carried into the props
-for finer-grained UI checks. The form and list pages receive `canView` /
-`canManage`, and the UI hides actions accordingly.
+`view`/`manage` gate the routes, and the `model*` keys are enforced on top of
+them: index/preview need `view` + `modelView`, create/store need `manage` +
+`modelCreate`, edit/update need `manage` + `modelUpdate`, delete needs
+`manage` + `modelDelete`. A top-level `requiredPermissions` list is checked on
+every route as well. The pages receive `canView`, `canManage`, `canCreate`,
+`canUpdate` and `canDelete` props, and the UI hides actions accordingly.
 
 ## Uploads
 
-`POST /admin/upload` and `GET /_quaestor/uploads/{file}` are authorized by:
+Upload writes (`POST /admin/upload`) are authorized by:
 
 1. `UploadPermission`, when configured - checked for every request;
 2. otherwise `?resource=<name>` requires that resource's `manage` permission;
@@ -55,7 +58,13 @@ for finer-grained UI checks. The form and list pages receive `canView` /
    (fail closed);
 4. with no checker at all, access is open.
 
-Set `UploadPermission` if your uploads are not tied to a resource:
+Upload reads (`GET /_quaestor/uploads/{file}`) use the randomized file name as
+a capability: they are open by default, while `UploadPermission` or
+`?resource=<name>` enforce permissions when supplied (an unknown resource is
+forbidden).
+
+Set `UploadPermission` if your uploads are not tied to a resource, or if
+stored files must not be readable by URL alone:
 
 ```go
 adapter.UploadPermission = "uploads.manage"
@@ -68,6 +77,22 @@ The Builder (and its API) is registered only when `Env` is `local` or
 
 ## UI helpers
 
-- `canManage` / `canView` props hide create, edit and delete actions.
+- `canView` / `canCreate` / `canUpdate` / `canDelete` (and `canManage`) props
+  hide the matching actions in lists and forms.
 - Permission keys are also passed to the layout for menu filtering
   (`permissions` prop).
+
+Expose the granted keys (optional, enables recursive menu filtering and
+per-item checks):
+
+```go
+adapter.Permissions = func(r *http.Request) []string {
+    return grantedPermissions(r)
+}
+```
+
+Standalone middleware is available for custom routes:
+
+```go
+mux.Handle("GET /admin/reports", laravelgo.RequirePermission("reports.view", checker, reportsHandler))
+```

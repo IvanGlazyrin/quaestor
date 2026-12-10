@@ -33,7 +33,7 @@ features:
     details: Table, column, sort and filter names come from trusted YAML and are identifier-checked; every value is a bound parameter.
   - icon: ⚙️
     title: Go reference adapter
-    details: CRUD controller, permissions, hooks, uploads, relation manager and a dev-only Builder - with PHP and Rust adapters alongside.
+    details: CRUD controller, permissions, hooks, uploads, relation and pivot manager, CSV import/export, i18n and a dev-only Builder - with PHP and Rust adapters alongside.
   - icon: 🚀
     title: One YAML, full CRUD
     details: Add a resource file and get list, create, edit, preview, filters, search, sorting and pagination - no controller, no React.

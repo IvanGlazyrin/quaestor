@@ -13,6 +13,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n";
 import type { SelectOption } from "@quaestor/spec";
 import type { WidgetProps } from "./widget-registry";
 
@@ -22,6 +23,7 @@ export function RelationWidget(props: WidgetProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [asyncOptions, setAsyncOptions] = useState<SelectOption[]>([]);
+  const t = useT();
 
   const baseOptions = options ?? [];
   const combined = dedupe([...baseOptions, ...asyncOptions]);
@@ -79,19 +81,19 @@ export function RelationWidget(props: WidgetProps) {
           >
             {multiple ? (
               <span className="truncate">
-                {selectedValues.length ? `${selectedValues.length} выбрано` : schema.placeholder ?? "Выберите…"}
+                {selectedValues.length ? t("common.selectedCount", { count: selectedValues.length }) : schema.placeholder ?? t("common.choose")}
               </span>
             ) : (
-              <span className="truncate">{selectedValues.length ? labelOf(selectedValues[0]) : schema.placeholder ?? "Выберите…"}</span>
+              <span className="truncate">{selectedValues.length ? labelOf(selectedValues[0]) : schema.placeholder ?? t("common.choose")}</span>
             )}
             <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
           <Command shouldFilter={false}>
-            <CommandInput placeholder="Поиск…" value={search} onValueChange={setSearch} />
+            <CommandInput placeholder={t("common.searchPlaceholder")} value={search} onValueChange={setSearch} />
             <CommandList>
-              <CommandEmpty>Ничего не найдено.</CommandEmpty>
+              <CommandEmpty>{t("common.notFound")}</CommandEmpty>
               <CommandGroup>
                 {filtered.map((o) => (
                   <CommandItem key={String(o.value)} value={String(o.value)} onSelect={() => toggle(String(o.value))}>
@@ -111,7 +113,7 @@ export function RelationWidget(props: WidgetProps) {
             <Badge key={v} variant="secondary" className="gap-1">
               {labelOf(v)}
               {!disabled && !readonly && (
-                <button type="button" onClick={() => toggle(v)} aria-label="Удалить">
+                <button type="button" onClick={() => toggle(v)} aria-label={t("common.remove")}>
                   <X className="size-3" />
                 </button>
               )}

@@ -5,7 +5,7 @@ import { FieldRenderer } from "@/engines/form/field-renderer";
 import { normalizeNested } from "@/lib/nested-form";
 import type { WidgetProps } from "./widget-registry";
 
-export function NestedFormWidget({ name, schema, control, disabled, readonly, uploadUrl, options, onRelationSearch, renderRelationManager }: WidgetProps) {
+export function NestedFormWidget({ name, schema, control, disabled, readonly, uploadUrl, resourceName, options, onRelationSearch, renderRelationManager }: WidgetProps) {
   const ctrl = control as Control;
   const nested = normalizeNested(schema.form);
   return (
@@ -19,6 +19,7 @@ export function NestedFormWidget({ name, schema, control, disabled, readonly, up
             control={ctrl}
             disabled={disabled || readonly}
             uploadUrl={uploadUrl}
+            resourceName={resourceName}
             relationOptions={options}
             onRelationSearch={onRelationSearch}
             renderRelationManager={renderRelationManager}

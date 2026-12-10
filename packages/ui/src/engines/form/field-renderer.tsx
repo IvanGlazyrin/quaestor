@@ -18,6 +18,8 @@ export interface FieldRendererProps {
   rhfError?: unknown;
   disabled?: boolean;
   uploadUrl?: string;
+  /** Resource name, forwarded to upload widgets for permission scoping. */
+  resourceName?: string;
   relationOptions?: SelectOption[];
   onRelationSearch?: (query: string) => Promise<SelectOption[]>;
   renderRelationManager?: (name: string, schema: FieldSchema) => React.ReactNode;
@@ -26,7 +28,7 @@ export interface FieldRendererProps {
 }
 
 export function FieldRenderer(props: FieldRendererProps) {
-  const { name, schema, control, error, disabled, uploadUrl, relationOptions, onRelationSearch, renderRelationManager, bare } = props;
+  const { name, schema, control, error, disabled, uploadUrl, resourceName, relationOptions, onRelationSearch, renderRelationManager, bare } = props;
 
   // Watch whole form to evaluate conditional visibility.
   const values = (useWatch({ control }) ?? {}) as Record<string, unknown>;
@@ -60,6 +62,7 @@ export function FieldRenderer(props: FieldRendererProps) {
           options={relationOptions ?? schemaOptions(schema)}
           // note: widgets normalize again via normalizeOptions
           uploadUrl={uploadUrl}
+          resourceName={resourceName}
           onRelationSearch={onRelationSearch}
           renderRelationManager={schema.relationManager ? () => renderRelationManager?.(name, schema) : undefined}
         />

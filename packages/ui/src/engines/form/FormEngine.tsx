@@ -13,6 +13,7 @@ import { RelationManager } from "@/engines/relation/RelationManager";
 import { useRelationActions } from "@/engines/relation/useRelationActions";
 import { registerBuiltinWidgets } from "@/widgets/register-builtins";
 import { getPath } from "@/lib/format";
+import { useT } from "@/lib/i18n";
 import type { FieldSchema, FormProps, FormFields, RelationManagerData, ResourceRecord } from "@quaestor/spec";
 import { normalizeResource } from "@quaestor/spec/normalize-resource";
 
@@ -23,6 +24,7 @@ export interface FormEngineProps extends Omit<FormProps, "method"> {
   onSubmit?: (values: Record<string, unknown>) => void | Promise<void>;
   onRelationAttach?: (relation: string, id: string | number) => void | Promise<void>;
   onRelationDetach?: (relation: string, id: string | number) => void | Promise<void>;
+  onRelationUpdatePivot?: (relation: string, id: string | number, pivot: Record<string, unknown>) => void | Promise<void>;
   onRelationCreate?: (relation: string, values: ResourceRecord) => void | Promise<void>;
   onRelationDelete?: (relation: string, id: string | number) => void | Promise<void>;
   secondarySidebar?: React.ReactNode;
@@ -38,11 +40,14 @@ export function FormEngine(props: FormEngineProps) {
   const {
     resource, record, mode, errors: serverErrors, relationOptions, relationManagers, submitUrl,
     method = mode === "edit" ? "put" : "post", onSubmit,
-    onRelationAttach, onRelationDetach, onRelationCreate, onRelationDelete,
+    onRelationAttach, onRelationDetach, onRelationUpdatePivot, onRelationCreate, onRelationDelete,
     secondarySidebar, submitLabel, cancelUrl, className, baseUrl,
   } = props;
 
   const form = useMemo(() => normalizeResource(resource).form, [resource]);
+  const adminBase = (props.adminUrl ?? "").replace(/\/$/, "");
+  // baseUrl points at the resource (/admin/todos), not the admin root.
+  const uploadEndpoint = props.uploadUrl ?? (adminBase ? `${adminBase}/upload` : "/admin/upload");
   const [relations, setRelations] = useState<Record<string, RelationManagerData>>(() => relationManagers ?? {});
   // Compare by value: Inertia partial reloads send fresh props objects with unchanged data.
   const relationsKey = JSON.stringify(relationManagers ?? {});
@@ -75,6 +80,7 @@ export function FormEngine(props: FormEngineProps) {
         onData={(d) => setRelations((s) => ({ ...s, [name]: d }))}
         externalOnAttach={onRelationAttach ? (id) => onRelationAttach(relKey, id) : undefined}
         externalOnDetach={onRelationDetach ? (id) => onRelationDetach(relKey, id) : undefined}
+        externalOnUpdatePivot={onRelationUpdatePivot ? (id, pivot) => onRelationUpdatePivot(relKey, id, pivot) : undefined}
         externalOnCreate={onRelationCreate ? (vals) => onRelationCreate(relKey, vals) : undefined}
         externalOnDelete={onRelationDelete ? (id) => onRelationDelete(relKey, id) : undefined}
       />
@@ -85,7 +91,8 @@ export function FormEngine(props: FormEngineProps) {
   const fieldProps = (name: string): FieldRenderProps => ({
     control,
     disabled: processing || isPreview,
-    uploadUrl: "/admin/upload",
+    uploadUrl: uploadEndpoint,
+    resourceName: resource.resource,
     relationOptions: relationOptions?.[name],
     renderRelationManager,
     rhfError: getPath(rhf.formState.errors as Record<string, unknown>, name),
@@ -127,16 +134,18 @@ interface RelationManagerFieldProps {
   /** Legacy explicit callbacks take precedence over the HTTP transport. */
   externalOnAttach?: (id: string | number) => void | Promise<void>;
   externalOnDetach?: (id: string | number) => void | Promise<void>;
+  externalOnUpdatePivot?: (id: string | number, pivot: Record<string, unknown>) => void | Promise<void>;
   externalOnCreate?: (values: ResourceRecord) => void | Promise<void>;
   externalOnDelete?: (id: string | number) => void | Promise<void>;
 }
 
 function RelationManagerField({
   schema, relation, baseUrl, recordId, enabled, data, onData,
-  externalOnAttach, externalOnDetach, externalOnCreate, externalOnDelete,
+  externalOnAttach, externalOnDetach, externalOnUpdatePivot, externalOnCreate, externalOnDelete,
 }: RelationManagerFieldProps) {
   // Hook must be called unconditionally; `enabled` only gates the returned callbacks.
   const actions = useRelationActions({ baseUrl, recordId, relation, enabled, onData });
+  const t = useT();
   if (!schema.relationManager) return null;
   return (
     <RelationManager
@@ -146,9 +155,10 @@ function RelationManagerField({
       available={data.available ?? []}
       onAttach={externalOnAttach ?? actions.onAttach}
       onDetach={externalOnDetach ?? actions.onDetach}
+      onUpdatePivot={externalOnUpdatePivot ?? actions.onUpdatePivot}
       onCreate={externalOnCreate ?? actions.onCreate}
       onDelete={externalOnDelete ?? actions.onDelete}
-      triggerLabel="Управлять связями"
+      triggerLabel={t("relation.manageLabel")}
     />
   );
 }

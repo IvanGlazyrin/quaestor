@@ -37,7 +37,7 @@ The stored file name is randomized; the absolute server path is never returned.
 | --- | --- | --- |
 | `UploadDir` | `os.TempDir()/quaestor-uploads` | storage directory |
 | `UploadURL` | `/_quaestor/uploads` | public base URL |
-| `UploadPermission` | - | permission key required for upload + serve |
+| `UploadPermission` | - | permission key for upload writes (and for serving when set) |
 | `MaxUploadBytes` | 16 MB | request size limit |
 
 If `UploadURL` is an absolute URL (CDN/domain), the local serve route is not
@@ -53,13 +53,15 @@ registered - the files are served elsewhere.
   `Content-Disposition: attachment`, so an uploaded file cannot execute in the
   admin origin (stored-XSS defense). Images, audio, video, PDF and plain text
   render inline.
-- **Permissions**: see [Permissions & auth](/permissions#uploads) - uploads
-  are fail-closed once a permission checker is configured without an
-  `UploadPermission`.
+- **Permissions**: upload writes are fail-closed once a permission checker is
+  configured without an `UploadPermission`; reads use the randomized file name
+  as a capability and are open unless `UploadPermission` or `?resource=` is
+  supplied. See [Permissions & auth](/permissions#uploads).
 
 ## File fields
 
-`fileupload` widgets post to `/admin/upload` and store the returned URL:
+`fileupload` widgets post to `/admin/upload?resource=<resource>` (when the
+resource is known) and store the returned URL:
 
 ```yaml
 form:

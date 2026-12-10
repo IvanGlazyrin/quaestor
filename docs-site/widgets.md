@@ -72,10 +72,13 @@ map `{ value: label }`; map keys are emitted as option values.
 
 | Type | Renders | Useful options |
 | --- | --- | --- |
-| `date` | date picker | `format` |
-| `datetime` | date + time picker | `format` |
-| `time` | time picker | `format` |
-| `datepicker` | alias of `date` (October); `mode: time`/`datetime` switches widget | `mode`, `format` |
+| `date` | date picker | - |
+| `datetime` | date + time picker | - |
+| `time` | time picker | - |
+| `datepicker` | alias of `date` (October); `mode: time`/`datetime` switches widget | `mode` |
+
+The date widgets currently render in the browser locale and ignore `format`;
+`format` is honored for list columns (PHP/October tokens such as `Y-m-d H:i`).
 
 ```yaml
 form:
@@ -90,8 +93,8 @@ form:
 | Type | Renders | Useful options |
 | --- | --- | --- |
 | `relation` | select backed by a related table | `relation`, `model`, `labelField`, `valueField`, `multiple`, `relationManager` |
-| `fileupload` | upload to `POST /admin/upload` | `mode` (`single`/`multiple`/`image`), `accept`, `maxSize`, `disk`, `uploadUrl` |
-| `attach`, `attachOne`, `attachMany`, `media` | file attachment input | `relation`, `accept` |
+| `fileupload` | upload to `POST /admin/upload?resource=<resource>` | `mode` (`single`/`multiple`/`image`), `accept`, `maxSize` (KB), `uploadUrl`; `disk` is echoed in the response but storage is always `UploadDir` |
+| `attach`, `attachOne`, `attachMany`, `media` | file attachment input (stores the value locally, does not upload) | `relation`, `accept` |
 
 ```yaml
 form:
@@ -135,14 +138,19 @@ form:
 
 | Type | Renders | Useful options |
 | --- | --- | --- |
-| `richtext` | rich text area | `placeholder` |
-| `markdown` | markdown source editor | `placeholder` |
-| `codeeditor` | monospace code area | `language`, `placeholder` |
+| `richtext` | rich text editor (TipTap) with a formatting toolbar; the value is HTML | - |
+| `markdown` | CodeMirror markdown editor | `placeholder` |
+| `codeeditor` | CodeMirror editor with syntax highlighting | `language`, `placeholder` |
 | `colorpicker` | color input | - |
+
+Supported `language` values for highlighting: `json`, `html`, `sql`, `yaml`
+(`yml`), `markdown` (`md`); anything else renders as plain text.
+`richtext` does not render `placeholder` yet.
 
 ```yaml
 form:
   fields:
+    rich: { label: Rich, type: richtext }
     notes: { label: Notes, type: markdown }
     code: { label: Code, type: codeeditor, language: yaml }
     color: { label: Color, type: colorpicker }
@@ -190,6 +198,10 @@ import { registerWidget } from "@quaestor/ui";
 
 registerWidget("domain-picker", DomainPicker);
 ```
+
+To register widgets in an already built bundle, use the
+`window.Quaestor` runtime API described in
+[Customization → Registering at runtime](/customization#registering-at-runtime).
 
 ## Common field options
 

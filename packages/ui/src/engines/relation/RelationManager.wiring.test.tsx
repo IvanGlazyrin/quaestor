@@ -106,7 +106,17 @@ describe("RelationManager wiring", () => {
 
     await act(async () => { await result.current.onAttach!("2"); });
     expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/tags", expect.objectContaining({
-      method: "POST", body: JSON.stringify({ attach: ["2"] }),
+      method: "POST", body: JSON.stringify({ attach: ["2"], pivot: {} }),
+    }));
+
+    await act(async () => { await result.current.onAttach!("4", { role: "lead" }); });
+    expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/tags", expect.objectContaining({
+      method: "POST", body: JSON.stringify({ attach: ["4"], pivot: { role: "lead" } }),
+    }));
+
+    await act(async () => { await result.current.onUpdatePivot!("2", { role: "lead" }); });
+    expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/tags/2", expect.objectContaining({
+      method: "PUT", body: JSON.stringify({ pivot: { role: "lead" } }),
     }));
 
     await act(async () => { await result.current.onDetach!("2"); });
@@ -114,7 +124,7 @@ describe("RelationManager wiring", () => {
 
     await act(async () => { await result.current.onDelete!(3); });
     expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/tags/3", expect.objectContaining({ method: "DELETE" }));
-    expect(onData).toHaveBeenCalledTimes(3);
+    expect(onData).toHaveBeenCalledTimes(5);
   });
 
   it("returns no actions when relation management is disabled", () => {

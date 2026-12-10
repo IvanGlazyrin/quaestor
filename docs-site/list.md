@@ -49,6 +49,17 @@ list:
     - { name: project.name, label: Project, type: relation }
 ```
 
+Common column renderers:
+
+```yaml
+list:
+  columns:
+    - { name: price, label: Price, type: currency, currency: EUR, format: "€ #,##0.00" }
+    - { name: status, label: Status, type: selectable, options: { open: Open, done: Done } }
+    - { name: website, label: Site, type: link }
+    - { name: photo, label: Photo, type: image }
+```
+
 | Option | Meaning |
 | --- | --- |
 | `name` | column name; dot-path reads related data (`project.name`) |
@@ -64,9 +75,9 @@ list:
 The contract defines `text`, `number`, `boolean`, `switch`, `date`,
 `datetime`, `relation`, `badge`, `link`, `time`, `partial`, `image`,
 `currency`, `selectable`, `timetense`, `html` and `custom`. The UI has
-dedicated rendering for `switch`/`boolean`, `badge`, `number` and `relation`;
-other types fall back to formatted text. Any type can be overridden with
-`renderer`.
+dedicated rendering for `switch`/`boolean`, `badge`, `number`, `currency`,
+`relation`, `image`, `link`, `timetense` and `selectable`; other types fall
+back to formatted text. Any type can be overridden with `renderer`.
 
 ## Filters
 
@@ -79,16 +90,35 @@ list:
 ```
 
 Filter types: `checkbox`, `switch`, `select`, `relation`, `text`, `date`,
-`daterange`, `group`, `number`. Relation filters get their options preloaded
-from `model` + `labelField`.
+`daterange`, `group`, `number`. Filters may also be written as an October map
+keyed by filter name (the key supplies `name`):
+
+```yaml
+list:
+  filters:
+    created_at: { label: Created, type: daterange }
+    meta:
+      label: Meta
+      type: group
+      filters:
+        qty: { type: number }
+```
+
+`daterange` sends `from|to`, `number` sends the raw value, and `group` renders
+its nested `filters` (recursively). Relation filters get their options
+preloaded from `model` + `labelField`, including inside groups. `emptyOption`
+sets the placeholder of a select filter.
 
 ## Search, sorting, pagination
 
-- `searchable: [title, description]` (or per-column `searchable`) enables the
-  search box; values are matched server-side.
+- `searchable: [title, description]` enables the search box; a per-column
+  `searchable: true` only adds that column to the server-side search fields
+  (the box itself requires the list-level key).
 - `defaultSort: { field, dir }` sets the initial order; sortable columns can
   change it.
 - `perPage` sets the page size; October's `recordsPerPage` is accepted too.
+  The server caps the page size at 500, and `perPageOptions` lists the choices
+  offered in the footer.
 
 The query object (`page`, `perPage`, `sort`, `dir`, `search`, `filters`) is
 part of the Inertia props, so the URL fully describes the current view.
@@ -101,7 +131,8 @@ list:
 ```
 
 Checkbox selection in the table posts the selected ids to
-`POST /admin/{resource}/bulk-delete`.
+`POST /admin/{resource}/bulk-delete`. The bundled UI currently implements only
+the `delete` action; other `bulkActions` strings are ignored.
 
 ## Row navigation
 
@@ -110,8 +141,55 @@ list:
   recordUrl: todos/update/:id
 ```
 
-`recordUrl` turns a row into a link (`:id` is replaced); without it, clicking a
-row does nothing.
+`recordUrl` turns a row into a link (`:id` is replaced). `recordOnClick`
+accepts the same URL template; any other expression dispatches a
+`quaestor:record-click` CustomEvent with `detail: { record, expression }`
+instead of navigating, so host scripts can handle it. Without either (or the
+UI-level `rowClickToEdit`), clicking a row does nothing.
+
+## Import & export
+
+CSV import/export is opt-in per resource:
+
+```yaml
+list:
+  importable: true
+  exportable: true
+```
+
+- `GET /admin/{resource}/export` streams the current selection
+  (search/sort/filters) as UTF-8 CSV with a BOM for Excel, up to 10 000 rows.
+  Columns are the visible `list.columns`; when none are declared, the sorted
+  keys of the first row are used.
+- `POST /admin/{resource}/import` accepts a CSV as multipart field `file` or
+  as a raw body. Headers are matched against writable form columns, each row
+  is validated with the form rules and saved through the normal save pipeline.
+  It returns `{ "imported": n, "skipped": n, "errors": [...] }` (at most 20
+  error strings). Requests are limited to 10 MB and 10 000 rows.
+
+```bash
+curl -o todos.csv "http://localhost:8000/admin/todos/export?search=open"
+curl -F "file=@todos.csv" http://localhost:8000/admin/todos/import
+```
+
+```csv
+id,title,project.name
+1,Write docs,Quaestor
+2,Ship it,Quaestor
+```
+
+```json
+{ "imported": 2, "skipped": 0 }
+```
+
+Formula-like cells (`=`, `+`, `-`, `@`, ...) are neutralized with a leading
+apostrophe on export to prevent spreadsheet formula injection. The toolbar
+buttons appear automatically; the bundled import button reloads the page on
+success and shows a toast only on failure (the JSON counts are available to
+custom handlers via `onImportFile`).
+
+Export requires `view` (plus `modelView` when configured); import requires
+`manage` (plus `modelCreate`).
 
 ## October-compatible options
 

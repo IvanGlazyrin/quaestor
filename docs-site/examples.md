@@ -30,7 +30,7 @@ form:
 ```
 
 That is all it takes: the adapter serves a CRUD list, create, edit and delete
-UI for `todos`.
+UI for `notes`.
 
 ## List: search, filters, sorting, pagination
 
@@ -196,6 +196,8 @@ Field-name suffixes: `@update` (update only), `@create` (create only), `@tab`,
 
 One field per widget family - a quick way to see them all in one form:
 
+<WidgetPreview />
+
 ```yaml
 resource: widget_gallery
 table: widget_gallery
@@ -266,3 +268,5 @@ permissions: { view: todos.todos.view, manage: todos.todos.manage }
 
 The adapter enforces `view` for read routes and `manage` for create, update,
 delete and relation routes. Groups and ordering feed the sidebar navigation.
+To inject a recursive navigation tree yourself, see
+[Customization → Navigation layout + branding](/customization#navigation-layout-branding).

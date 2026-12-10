@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui:
+    name: UI (typecheck + tests + build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Build UI bundle
+        run: npm run build:ui
+      - name: Verify embedded Go assets are current
+        run: npm run check:go-assets
+
+  go:
+    name: Go adapter (test + vet)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: adapters/laravel-go
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: adapters/laravel-go/go.mod
+          cache-dependency-path: adapters/laravel-go/go.sum
+      - run: go test ./...
+      - run: go vet ./...

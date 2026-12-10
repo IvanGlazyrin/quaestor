@@ -70,9 +70,13 @@ preserved.
   `formAfterSave` / `formAfterCreate` / `formAfterUpdate` /
   `formAfterSaveRelations` / `formAfterDelete` hooks are supported.
 
+## Import/export
+
+`ImportExportController`-style CSV import/export is available through
+`list.importable` / `list.exportable`; see [Lists → Import & export](/list#import-export).
+
 ## Not implemented yet
 
 - Executing October PHP partials (`.htm` / `.php`) - partials render as a
   placeholder in the UI.
 - October custom widgets that depend on PHP (for example graph/grid editors).
-- `ImportExportController` (Quaestor has no import/export yet).

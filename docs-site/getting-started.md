@@ -74,6 +74,10 @@ Install the MySQL driver with `go get github.com/go-sql-driver/mysql` (use
 `DialectPostgres` + `github.com/jackc/pgx` for PostgreSQL). Every option is
 explained on the [Configuration](/configuration) page.
 
+The example leaves `Perms` unset, which allows every request - fine for local
+development, but add a permission checker before deploying
+(see [Permissions & auth](/permissions)).
+
 ## 4. First resource
 
 Create the table:
@@ -141,5 +145,6 @@ go test ./...
 go vet ./...
 ```
 
-The embedded UI lives in `adapters/laravel-go/ui/dist`; after `npm run build`
-copy `packages/ui/dist` there (the assets are committed).
+The embedded UI lives in `adapters/laravel-go/ui/dist`. After changing the UI,
+run `npm run build:go-assets` to rebuild and sync it; `npm run check:go-assets`
+verifies the embedded copy matches `packages/ui/dist` (this check runs in CI).

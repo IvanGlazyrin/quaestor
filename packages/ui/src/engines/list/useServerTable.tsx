@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import { getPath, humanize } from "@/lib/format";
+import { useT, useLocale } from "@/lib/i18n";
 import { toggleSort } from "./list-query";
 import { renderCell } from "./render-cell";
 import type { ColumnSchema, ListQuery, Paginated, ResourceRecord, SortDir } from "@quaestor/spec";
@@ -16,9 +17,13 @@ export function useServerTable(args: {
   records: Paginated<ResourceRecord>;
   query: ListQuery;
   onSort: (field: string) => void;
+  showCheckboxes?: boolean;
+  showSorting?: boolean;
 }) {
-  const { columns, records, query, onSort } = args;
+  const { columns, records, query, onSort, showCheckboxes = true, showSorting = true } = args;
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  const t = useT();
+  const locale = useLocale();
 
   const sorting: SortingState = useMemo(
     () => (query.sort ? [{ id: query.sort, desc: query.dir === "desc" }] : []),
@@ -26,32 +31,34 @@ export function useServerTable(args: {
   );
 
   const columnDefs = useMemo<ColumnDef<ResourceRecord>[]>(() => {
-    const defs: ColumnDef<ResourceRecord>[] = [
-      {
+    const defs: ColumnDef<ResourceRecord>[] = [];
+    if (showCheckboxes) {
+      defs.push({
         id: "__select",
         header: ({ table }) => (
           <Checkbox
             checked={table.getIsAllPageRowsSelected() || (table.getIsSomePageRowsSelected() && "indeterminate")}
             onCheckedChange={(v) => table.toggleAllPageRowsSelected(!!v)}
-            aria-label="Выбрать все"
+            aria-label={t("common.selectAll")}
           />
         ),
-        cell: ({ row }) => <Checkbox checked={row.getIsSelected()} onCheckedChange={(v) => row.toggleSelected(!!v)} aria-label="Выбрать строку" />,
+        cell: ({ row }) => <Checkbox checked={row.getIsSelected()} onCheckedChange={(v) => row.toggleSelected(!!v)} aria-label={t("common.selectRow")} />,
         enableSorting: false,
-      },
-    ];
+      });
+    }
     for (const col of columns) {
       defs.push({
         id: col.name,
         accessorFn: (row) => getPath(row, col.name),
-        header: () => sortableHeader(col, query, onSort),
-        enableSorting: Boolean(col.sortable),
-        cell: ({ getValue, row }) => renderCell(getValue(), col, row.original),
+        header: () => sortableHeader(col, query, onSort, showSorting),
+        enableSorting: showSorting && Boolean(col.sortable),
+        size: parseWidth(col.width),
+        cell: ({ getValue, row }) => <span className={col.cssClass}>{renderCell(getValue(), col, row.original, locale)}</span>,
       });
     }
     return defs;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [columns, query.sort, query.dir]);
+  }, [columns, query.sort, query.dir, showCheckboxes, showSorting, t, locale]);
 
   const table = useReactTable({
     data: records.data ?? [],
@@ -62,6 +69,7 @@ export function useServerTable(args: {
     manualPagination: true,
     manualFiltering: true,
     pageCount: records.lastPage ?? 1,
+    enableRowSelection: showCheckboxes,
     getCoreRowModel: getCoreRowModel(),
     getRowId: (row, i) => String((row.id as string | number) ?? i),
   });
@@ -71,9 +79,15 @@ export function useServerTable(args: {
   return { table, rowSelection, setRowSelection, selectedIds, columnCount: columnDefs.length };
 }
 
-function sortableHeader(col: ColumnSchema, query: ListQuery, onSort: (f: string) => void): React.ReactNode {
+function parseWidth(width?: string): number | undefined {
+  if (!width) return undefined;
+  const n = Number.parseFloat(width);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function sortableHeader(col: ColumnSchema, query: ListQuery, onSort: (f: string) => void, showSorting = true): React.ReactNode {
   const label = col.label ?? humanize(col.name);
-  if (!col.sortable) return label;
+  if (!showSorting || !col.sortable) return label;
   const sorted: SortDir | undefined = query.sort === col.name ? query.dir : undefined;
   return (
     <Button variant="ghost" size="sm" className="-ml-3 h-8" onClick={() => onSort(col.name)}>

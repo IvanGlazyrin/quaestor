@@ -105,8 +105,12 @@ export default defineConfig({
         items: [
           { text: "Examples", link: "/examples" },
           { text: "Lists", link: "/list" },
+          { text: "Import & export", link: "/list#import-export" },
           { text: "Widgets", link: "/widgets" },
           { text: "Customization", link: "/customization" },
+          { text: "Localization", link: "/customization#localization" },
+          { text: "Runtime registration", link: "/customization#registering-at-runtime" },
+          { text: "Navigation", link: "/customization#navigation-layout-branding" },
           { text: "Relations", link: "/relations" },
           { text: "Validation", link: "/validation" },
           { text: "October compatibility", link: "/october-compatibility" },

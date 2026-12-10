@@ -6,6 +6,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n";
 import type { WidgetProps } from "./widget-registry";
 
 function toDate(value: unknown): Date | undefined {
@@ -18,6 +19,7 @@ function toDate(value: unknown): Date | undefined {
 export function DateWidget({ value, onChange, onBlur, disabled, readonly, name, schema }: WidgetProps<string>) {
   const [open, setOpen] = useState(false);
   const date = toDate(value);
+  const t = useT();
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -30,7 +32,7 @@ export function DateWidget({ value, onChange, onBlur, disabled, readonly, name, 
           onBlur={onBlur}
         >
           <CalendarIcon className="mr-2 size-4" />
-          {date ? date.toLocaleDateString() : schema.placeholder ?? "Выберите дату"}
+          {date ? date.toLocaleDateString() : schema.placeholder ?? t("common.chooseDate")}
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">

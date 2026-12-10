@@ -4,6 +4,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import type { WidgetProps } from "./widget-registry";
+import { schemaOptions } from "@/lib/options";
 
 export function SectionWidget({ schema, name }: WidgetProps) {
   return (
@@ -93,12 +94,6 @@ export function AttachWidget({ value, onChange, schema, disabled, readonly, name
       <input type="hidden" name={`${name}_existing`} value={value == null ? "" : String(value)} readOnly />
     </div>
   );
-}
-
-function schemaOptions(schema: WidgetProps["schema"]) {
-  const raw = schema.options ?? [];
-  if (Array.isArray(raw)) return raw.map((o) => typeof o === "string" || typeof o === "number" ? { value: o, label: String(o) } : o);
-  return Object.entries(raw).map(([value, label]) => ({ value, label: String(label ?? value) }));
 }
 
 function stringValue(input: unknown): string {

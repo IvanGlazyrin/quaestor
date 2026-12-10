@@ -29,16 +29,63 @@ func NormalizeRawResource(in map[string]any) map[string]any {
 			}
 		}
 		// October filter options may be a map; normalize like form field options.
-		if filters, ok := list["filters"].([]any); ok {
-			for _, f := range filters {
-				if fm, ok := f.(map[string]any); ok && fm["options"] != nil {
-					fm["options"] = normalizeRawOptions(fm["options"])
-				}
-			}
+		if list["filters"] != nil {
+			list["filters"] = normalizeRawFilters(list["filters"])
 		}
 		in["list"] = list
 	}
 	return in
+}
+
+// normalizeRawFilters accepts a YAML sequence or an October-style map keyed by
+// filter name. Nested group filters are normalized recursively.
+func normalizeRawFilters(in any) any {
+	switch raw := in.(type) {
+	case []any:
+		out := make([]any, 0, len(raw))
+		for _, item := range raw {
+			if fm, ok := item.(map[string]any); ok {
+				out = append(out, normalizeRawFilter(fm))
+			} else {
+				out = append(out, item)
+			}
+		}
+		return out
+	case map[string]any:
+		keys := make([]string, 0, len(raw))
+		for key := range raw {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		out := make([]any, 0, len(keys))
+		for _, key := range keys {
+			fm, ok := raw[key].(map[string]any)
+			if !ok {
+				fm = map[string]any{"type": scalarType(raw[key])}
+			}
+			if fm["name"] == nil {
+				fm["name"] = key
+			}
+			out = append(out, normalizeRawFilter(fm))
+		}
+		return out
+	default:
+		return in
+	}
+}
+
+func normalizeRawFilter(fm map[string]any) map[string]any {
+	fm = cloneMap(fm)
+	if fm["options"] != nil {
+		fm["options"] = normalizeRawOptions(fm["options"])
+	}
+	if fm["nameFrom"] != nil && fm["labelField"] == nil {
+		fm["labelField"] = fm["nameFrom"]
+	}
+	if nested, ok := fm["filters"]; ok {
+		fm["filters"] = normalizeRawFilters(nested)
+	}
+	return fm
 }
 
 func normalizeRawTabMap(in any) any {

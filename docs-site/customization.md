@@ -60,11 +60,26 @@ You can see a live `rating` widget on the [Widgets](/widgets) page.
 
 ### Registering at runtime
 
-The widget registry is global (`registerCustomWidget`/`registerWidget`) and
-both are part of the `@quaestor/ui` public API
-(`packages/ui/src/index.ts`). The prebuilt embed bundle (`quaestor-ui.js`)
-does not expose them at runtime yet - today you register custom widgets where
-you build the UI bundle. A runtime registration API is a planned addition.
+The prebuilt embed bundle (`quaestor-ui.js`) exposes a runtime API on
+`window.Quaestor` before the Inertia app mounts, so custom widgets and column
+renderers can be registered from a plain script without rebuilding the bundle:
+
+```html
+<script>
+  window.QuaestorCustomizations = [
+    (api) => {
+      api.registerWidget("rating", RatingWidget);
+      api.registerColumnRenderer("dot", dotRenderer);
+    },
+  ];
+</script>
+<script src="/_quaestor/assets/quaestor-ui.js"></script>
+```
+
+`window.Quaestor` exposes `registerWidget`, `registerColumnRenderer`,
+`widgetRegistry`, `columnRendererRegistry` and `registerBuiltinWidgets`. If the
+host page installed an API earlier, its properties win over the library
+defaults; customizers run after the API object is installed.
 
 ## Custom column renderers
 
@@ -94,6 +109,52 @@ list:
 A renderer is `(value, column, record) => ReactNode`. `column.renderer` wins
 over the column `type`, so you can keep the type hint and override only the
 display.
+
+## Localization
+
+The UI ships Russian (default) and English dictionaries (`ru`, `en` are
+exported from `@quaestor/ui`). Backends localize it through shared Inertia
+props:
+
+- `locale` - language tag (`en`, `en-US`, ...); anything not starting with
+  `en` falls back to Russian.
+- `translations` - flat overrides keyed by translation key (`common.save`) or
+  by the canonical Russian source text (`"Сохранить"`).
+
+The Go adapter forwards `Adapter.Locale` and `Adapter.Translations`:
+
+```go
+adapter.Locale = "en"
+adapter.Translations = map[string]string{"common.save": "Apply"}
+```
+
+Embedding the UI yourself? Wrap the tree in `I18nProvider` and translate in
+components with `useT()` / `useLocale()`, or call `translate()` outside React:
+
+```tsx
+import { I18nProvider, useT, useLocale, translate } from "@quaestor/ui";
+
+function Toolbar() {
+  const t = useT();
+  const locale = useLocale(); // "en"
+  return <button>{t("common.save")} ({locale})</button>;
+}
+
+<I18nProvider locale="en" translations={{ "common.save": "Apply" }}>
+  <Toolbar />
+</I18nProvider>;
+
+translate("common.range", { from: 1, to: 20, total: 42 }, undefined, "en");
+// "1–20 of 42"
+```
+
+The full key list lives in `packages/ui/src/lib/i18n.tsx` (`ru` is the source
+dictionary; every key must exist in both dictionaries). Prefer key overrides:
+a source-text override affects every key that shares that Russian text.
+
+Backend-generated text is separate: Go breadcrumbs follow `Adapter.Locale`,
+but flash and validation messages are not translated by the adapter unless the
+host supplies them.
 
 ## Flash messages
 
@@ -241,10 +302,11 @@ The adapter supplies `currentUrl` for active matching. Hosts that build nested
 navigation themselves should also supply `permissions` (the Go adapter's
 optional `Permissions` provider) so child permissions can be enforced in the UI.
 
-The Go reference adapter currently builds flat navigation from
-`admin/resources/*.yaml`: recursive `children`, item `iconUrl` and group icons
-are contract fields available to hosts that construct `NavigationGroup`
-values themselves.
+The Go reference adapter builds flat navigation from `admin/resources/*.yaml`
+by default. Hosts can inject a full recursive tree with `Adapter.Navigation`
+(static) or `Adapter.NavigationFunc` (per request); recursive `children`, item
+`iconUrl` and group icons are rendered then, and permission filtering is
+applied at every level.
 
 Keyboard navigation uses native links + buttons, `aria-current="page"`,
 `aria-expanded`, `aria-controls`, focus-visible styling, responsive drawer,

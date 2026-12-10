@@ -28,7 +28,19 @@ export default defineConfig({
       input: fileURLToPath(new URL("./src/app.tsx", import.meta.url)),
       output: {
         entryFileNames: "quaestor-ui.js",
-        assetFileNames: "style.[ext]",
+        // Deterministic, collision-free asset names so the embedded Go copy can
+        // be byte-compared in CI. Vite otherwise renames duplicate assets to
+        // style2.woff2/style3.woff2 based on build order.
+        assetFileNames: (assetInfo) => {
+          const info = assetInfo as { name?: string; names?: string[] };
+          const source = info.names?.[0] ?? info.name ?? "";
+          const ext = source.split(".").pop()?.toLowerCase() ?? "";
+          if (ext === "css") return "style.css";
+          if (ext === "woff" || ext === "woff2" || ext === "ttf" || ext === "otf") {
+            return "fonts/[name][extname]";
+          }
+          return "assets/[name][extname]";
+        },
       },
     },
   },

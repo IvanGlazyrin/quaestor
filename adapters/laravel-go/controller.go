@@ -24,6 +24,14 @@ type Adapter struct {
 	Env              string // local|development|production; Builder only in local/development
 	NavigationConfig *NavigationConfig
 	Branding         *NavigationBranding
+	// Navigation optionally supplies a curated navigation tree. When set, the
+	// loader-built tree is not used. Permissions are still enforced recursively.
+	Navigation []NavigationGroup
+	// NavigationFunc builds the tree per request (takes precedence over Navigation).
+	NavigationFunc func(*http.Request) []NavigationGroup
+	// Locale/Translations are forwarded to the UI i18n layer.
+	Locale       string
+	Translations map[string]string
 	// Permissions optionally exposes the granted permission keys to the UI so it
 	// can enforce per-item (especially recursive child) visibility.
 	Permissions func(*http.Request) []string
@@ -64,6 +72,14 @@ func (a *Adapter) can(r *http.Request, key string) bool {
 	return a.Perms(r, key)
 }
 
+// localized picks the Russian or English label for the configured Locale.
+func (a *Adapter) localized(ru, en string) string {
+	if strings.HasPrefix(strings.ToLower(a.Locale), "en") {
+		return en
+	}
+	return ru
+}
+
 func (a *Adapter) hooks() *Hooks {
 	if a.Hooks == nil {
 		return NewHooks()
@@ -90,20 +106,22 @@ func (a *Adapter) RegisterRoutes(mux *http.ServeMux) {
 		http.NotFound(w, r)
 	}))
 
-	mux.Handle("GET "+base+"/{resource}", a.RequireView(a.ResourceIndex))
-	mux.Handle("GET "+base+"/{resource}/create", a.RequireManage(a.ResourceCreate))
-	mux.Handle("GET "+base+"/{resource}/{id}/edit", a.RequireManage(a.ResourceEdit))
-	mux.Handle("GET "+base+"/{resource}/{id}/preview", a.RequireView(a.ResourcePreview))
-	mux.Handle("POST "+base+"/{resource}", a.RequireManage(a.ResourceStore))
-	mux.Handle("PUT "+base+"/{resource}/{id}", a.RequireManage(a.ResourceUpdate))
-	mux.Handle("PATCH "+base+"/{resource}/{id}", a.RequireManage(a.ResourceUpdate))
-	mux.Handle("DELETE "+base+"/{resource}/{id}", a.RequireManage(a.ResourceDestroy))
-	mux.Handle("POST "+base+"/{resource}/bulk-delete", a.RequireManage(a.ResourceBulkDelete))
+	mux.Handle("GET "+base+"/{resource}", a.RequireView(a.RequireModel("view", http.HandlerFunc(a.ResourceIndex))))
+	mux.Handle("GET "+base+"/{resource}/create", a.RequireManage(a.RequireModel("create", http.HandlerFunc(a.ResourceCreate))))
+	mux.Handle("GET "+base+"/{resource}/{id}/edit", a.RequireManage(a.RequireModel("update", http.HandlerFunc(a.ResourceEdit))))
+	mux.Handle("GET "+base+"/{resource}/{id}/preview", a.RequireView(a.RequireModel("view", http.HandlerFunc(a.ResourcePreview))))
+	mux.Handle("POST "+base+"/{resource}", a.RequireManage(a.RequireModel("create", http.HandlerFunc(a.ResourceStore))))
+	mux.Handle("PUT "+base+"/{resource}/{id}", a.RequireManage(a.RequireModel("update", http.HandlerFunc(a.ResourceUpdate))))
+	mux.Handle("PATCH "+base+"/{resource}/{id}", a.RequireManage(a.RequireModel("update", http.HandlerFunc(a.ResourceUpdate))))
+	mux.Handle("DELETE "+base+"/{resource}/{id}", a.RequireManage(a.RequireModel("delete", http.HandlerFunc(a.ResourceDestroy))))
+	mux.Handle("POST "+base+"/{resource}/bulk-delete", a.RequireManage(a.RequireModel("delete", http.HandlerFunc(a.ResourceBulkDelete))))
+	mux.Handle("GET "+base+"/{resource}/export", a.RequireView(a.RequireModel("view", http.HandlerFunc(a.ResourceExport))))
+	mux.Handle("POST "+base+"/{resource}/import", a.RequireManage(a.RequireModel("create", http.HandlerFunc(a.ResourceImport))))
 	mux.Handle("POST "+base+"/upload", http.HandlerFunc(a.Upload))
-	mux.Handle("GET "+base+"/{resource}/{id}/{relation}", a.RequireManage(a.RelationIndex))
-	mux.Handle("POST "+base+"/{resource}/{id}/{relation}", a.RequireManage(a.RelationStore))
-	mux.Handle("PUT "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(a.RelationUpdate))
-	mux.Handle("DELETE "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(a.RelationDestroy))
+	mux.Handle("GET "+base+"/{resource}/{id}/{relation}", a.RequireManage(http.HandlerFunc(a.RelationIndex)))
+	mux.Handle("POST "+base+"/{resource}/{id}/{relation}", a.RequireManage(http.HandlerFunc(a.RelationStore)))
+	mux.Handle("PUT "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(http.HandlerFunc(a.RelationUpdate)))
+	mux.Handle("DELETE "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(http.HandlerFunc(a.RelationDestroy)))
 	// Only register the local serve route for path-based URLs; an absolute
 	// UploadURL (CDN/domain) is served elsewhere and would panic ServeMux.
 	if up := a.uploadURL(); strings.HasPrefix(up, "/") {
@@ -171,7 +189,10 @@ func (a *Adapter) ResourceIndex(w http.ResponseWriter, r *http.Request) {
 		"baseUrl":         base,
 		"relationOptions": a.loadFilterRelationOptions(r.Context(), res),
 		"canManage":       a.can(r, res.Permissions.Manage),
-		"canView":         a.can(r, res.Permissions.View),
+		"canView":         a.can(r, res.Permissions.View) && a.can(r, res.Permissions.ModelView),
+		"canCreate":       a.can(r, res.Permissions.Manage) && a.can(r, res.Permissions.ModelCreate),
+		"canUpdate":       a.can(r, res.Permissions.Manage) && a.can(r, res.Permissions.ModelUpdate),
+		"canDelete":       a.can(r, res.Permissions.Manage) && a.can(r, res.Permissions.ModelDelete),
 		"breadcrumbs":     []map[string]any{{"label": res.Label, "url": base}},
 	})
 	render(w, r, "ResourceIndex", props, a.assetURL())
@@ -190,7 +211,9 @@ func (a *Adapter) ResourceCreate(w http.ResponseWriter, r *http.Request) {
 		"submitUrl": base, "method": "post", "baseUrl": base,
 		"relationOptions": a.loadRelationOptions(r.Context(), res),
 		"canManage":       a.can(r, res.Permissions.Manage),
-		"breadcrumbs":     []map[string]any{{"label": res.Label, "url": base}, {"label": "Создание"}},
+		"canCreate":       true,
+		"canUpdate":       false,
+		"breadcrumbs":     []map[string]any{{"label": res.Label, "url": base}, {"label": a.localized("Создание", "Create")}},
 	})
 	render(w, r, "ResourceForm", props, a.assetURL())
 }
@@ -219,7 +242,9 @@ func (a *Adapter) ResourceEdit(w http.ResponseWriter, r *http.Request) {
 		"relationOptions":  a.loadRelationOptions(r.Context(), res),
 		"relationManagers": a.loadRelationManagers(r, res, id),
 		"canManage":        a.can(r, res.Permissions.Manage),
-		"breadcrumbs":      []map[string]any{{"label": res.Label, "url": base}, {"label": "Редактирование"}},
+		"canCreate":        false,
+		"canUpdate":        true,
+		"breadcrumbs":      []map[string]any{{"label": res.Label, "url": base}, {"label": a.localized("Редактирование", "Edit")}},
 	})
 	render(w, r, "ResourceForm", props, a.assetURL())
 }
@@ -252,7 +277,9 @@ func (a *Adapter) ResourcePreview(w http.ResponseWriter, r *http.Request) {
 		"relationOptions":  a.loadRelationOptions(r.Context(), res),
 		"relationManagers": a.loadRelationManagers(r, res, id),
 		"canManage":        false,
-		"breadcrumbs":      []map[string]any{{"label": res.Label, "url": base}, {"label": "Просмотр"}},
+		"canCreate":        false,
+		"canUpdate":        false,
+		"breadcrumbs":      []map[string]any{{"label": res.Label, "url": base}, {"label": a.localized("Просмотр", "Preview")}},
 	})
 	render(w, r, "ResourceForm", props, a.assetURL())
 }
@@ -430,14 +457,14 @@ func (a *Adapter) loadFilterRelationOptions(ctx context.Context, res *Resource) 
 	if a.Repo == nil || res.List == nil {
 		return out
 	}
-	for _, f := range res.List.Filters {
+	walkFilters(res.List.Filters, func(f Filter) {
 		if f.Type != "relation" || f.Model == "" {
-			continue
+			return
 		}
 		if opts, ok := a.fetchRelationOptions(ctx, f.Model, f.LabelField, f.ValueField); ok {
 			out[f.Name] = opts
 		}
-	}
+	})
 	return out
 }
 

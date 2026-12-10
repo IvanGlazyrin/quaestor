@@ -1,11 +1,13 @@
 /** ListTable — presentational TanStack table (SOLID). */
 import { flexRender, type Table } from "@tanstack/react-table";
 import { Table as UiTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useT } from "@/lib/i18n";
 import type { ResourceRecord } from "@quaestor/spec";
 
 export function ListTable({
-  table, columnCount, rowClickable, onRowClick,
-}: { table: Table<ResourceRecord>; columnCount: number; rowClickable?: boolean; onRowClick?: (record: ResourceRecord, e: React.MouseEvent) => void }) {
+  table, columnCount, rowClickable, onRowClick, noRecordsMessage,
+}: { table: Table<ResourceRecord>; columnCount: number; rowClickable?: boolean; onRowClick?: (record: ResourceRecord, e: React.MouseEvent) => void; noRecordsMessage?: string }) {
+  const t = useT();
   return (
     <div className="rounded-lg border">
       <UiTable>
@@ -20,7 +22,7 @@ export function ListTable({
         </TableHeader>
         <TableBody>
           {table.getRowModel().rows.length === 0 ? (
-            <TableRow><TableCell colSpan={columnCount} className="h-24 text-center text-muted-foreground">Нет данных.</TableCell></TableRow>
+            <TableRow><TableCell colSpan={Math.max(1, columnCount)} className="h-24 text-center text-muted-foreground">{noRecordsMessage || t("common.noRecords")}</TableCell></TableRow>
           ) : (
             table.getRowModel().rows.map((row) => (
               <TableRow

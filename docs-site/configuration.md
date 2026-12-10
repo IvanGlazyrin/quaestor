@@ -19,24 +19,33 @@ development.
 | `Repo` | required | `Repository` implementation (SQL or custom) |
 | `Hooks` | `NewHooks()` | extension hooks |
 | `Perms` | allow all | permission checker `func(*http.Request, string) bool` |
-| `Dialect` | `DialectPostgres` | SQL dialect (`DialectPostgres`, `DialectMySQL`) |
+| `Dialect` | `DialectPostgres` | SQL dialect used by Builder migration generation; repository queries use the dialect passed to `NewSQLRepository` |
 | `BaseURL` | `/admin` | admin route prefix |
 | `AssetURL` | `/_quaestor/assets` | embedded UI asset base |
 | `UploadDir` | temp dir | uploaded file storage |
 | `UploadURL` | `/_quaestor/uploads` | upload serve base |
-| `UploadPermission` | - | permission key for upload + serve |
+| `UploadPermission` | - | permission key for upload writes (and for serving when set) |
 | `MaxUploadBytes` | 16 MB | upload size limit |
 | `Env` | - | `local`/`development` enables the Builder |
 | `Introspector` | - | enables the Builder database tab |
 | `ResourceDir` | `admin/resources` | where the Builder writes YAML |
 | `NavigationConfig` | - | `*NavigationConfig`: `layout`, `side`, `style`, `tree`, `collapsible` |
+| `Navigation` | - | static navigation tree (`[]NavigationGroup`) injected instead of the loader-built one |
+| `NavigationFunc` | - | per-request navigation builder `func(*http.Request) []NavigationGroup`; takes precedence over `Navigation` |
 | `Branding` | - | `*NavigationBranding`: `title`, `logoUrl`, `logoAlt`, `href`, `icon` |
 | `Permissions` | - | optional `func(*http.Request) []string` forwarded as the `permissions` shared prop |
+| `Locale` | - | UI locale forwarded as the `locale` shared prop (UI defaults to `ru`) |
+| `Translations` | - | flat UI translation overrides forwarded as `translations` |
 
 ### Navigation shared props
 
 The Go adapter forwards `navigationConfig` + `branding` Inertia props when
-these fields are set, plus `currentUrl` for active navigation matching. See [Customization → Navigation](/customization#navigation-layout-branding)
+these fields are set, plus `currentUrl` for active navigation matching and the
+`adminUrl` / `uploadUrl` shared props. Set
+`Adapter.Navigation` to replace the loader-built tree with a static one, or
+`Adapter.NavigationFunc` to build it per request; both are filtered
+recursively by permission before being sent. See
+[Customization → Navigation](/customization#navigation-layout-branding)
 for recursive `children`, `icon` / `iconUrl`, layouts, permissions, responsive
 behavior and a complete React example.
 
@@ -72,6 +81,19 @@ adapter.Branding = &laravelgo.NavigationBranding{
 }
 // Optional: expose granted keys so the UI can enforce recursive child permissions.
 adapter.Permissions = func(r *http.Request) []string { return grantedPermissions(r) }
+
+// Optional: inject a curated navigation tree instead of the loader-built one.
+adapter.NavigationFunc = func(r *http.Request) []laravelgo.NavigationGroup {
+    return []laravelgo.NavigationGroup{{
+        Label: "Operations",
+        Items: []laravelgo.NavigationItem{{
+            Resource: "sheds", Label: "Sheds", URL: "/admin/shed", Icon: "warehouse",
+            Children: []laravelgo.NavigationItem{
+                {Resource: "archive", Label: "Archive", URL: "/admin/shed/archive"},
+            },
+        }},
+    }}
+}
 ```
 
 ## Schema loading
@@ -121,6 +143,19 @@ Identifiers are whitelisted from YAML; values are always bound parameters.
 
 `UploadDir`, `UploadURL`, `UploadPermission` and `MaxUploadBytes` configure file
 handling. Read [Uploads & security](/uploads).
+
+## Localization
+
+`Locale` and `Translations` are forwarded to the UI as shared props. The UI
+ships Russian (default) and English dictionaries; overrides are keyed by
+translation key or by the canonical Russian source text.
+
+```go
+adapter.Locale = "en"
+adapter.Translations = map[string]string{"common.save": "Apply"}
+```
+
+See [Customization → Localization](/customization#localization).
 
 ## Builder
 

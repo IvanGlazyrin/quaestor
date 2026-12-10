@@ -2,6 +2,7 @@
 import { useCallback } from "react";
 import { toast } from "sonner";
 import { jsonHeaders } from "@/lib/http";
+import { useT } from "@/lib/i18n";
 import type { RelationManagerData } from "@quaestor/spec";
 
 export interface RelationActionsArgs {
@@ -13,8 +14,9 @@ export interface RelationActionsArgs {
 }
 
 export interface RelationActions {
-  onAttach?: (id: string | number) => Promise<void>;
+  onAttach?: (id: string | number, pivot?: Record<string, unknown>) => Promise<void>;
   onDetach?: (id: string | number) => Promise<void>;
+  onUpdatePivot?: (id: string | number, pivot: Record<string, unknown>) => Promise<void>;
   onCreate?: (values: Record<string, unknown>) => Promise<void>;
   onDelete?: (id: string | number) => Promise<void>;
 }
@@ -23,6 +25,7 @@ export function useRelationActions({
   baseUrl, recordId, relation, enabled, onData,
 }: RelationActionsArgs): RelationActions {
   const url = `${baseUrl}/${recordId}/${relation}`;
+  const t = useT();
 
   const request = useCallback(async (method: string, suffix = "", body?: unknown) => {
     try {
@@ -35,14 +38,15 @@ export function useRelationActions({
       onData((await res.json()) as RelationManagerData);
     } catch {
       // RelationManager does not await these callbacks — never leave a rejected promise behind.
-      toast.error("Не удалось обновить связи");
+      toast.error(t("relation.failed"));
     }
-  }, [url, onData]);
+  }, [url, onData, t]);
 
   if (!enabled) return {};
   return {
-    onAttach: (id) => request("POST", "", { attach: [String(id)] }),
+    onAttach: (id, pivot) => request("POST", "", { attach: [String(id)], pivot: pivot ?? {} }),
     onDetach: (id) => request("DELETE", `/${id}`),
+    onUpdatePivot: (id, pivot) => request("PUT", `/${id}`, { pivot }),
     onCreate: (values) => request("POST", "", { data: values }),
     onDelete: (id) => request("DELETE", `/${id}`),
   };

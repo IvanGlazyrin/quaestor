@@ -14,8 +14,10 @@ Go 1.27). It embeds the prebuilt UI and serves the whole admin panel.
 ## Adapter fields
 
 Every `Adapter` field (`Loader`, `Repo`, `Hooks`, `Perms`, `Dialect`,
-`BaseURL`, `AssetURL`, uploads, `Env`, `Introspector`, `ResourceDir`) is
-documented with its default on the [Configuration](/configuration) page.
+`BaseURL`, `AssetURL`, uploads, `Navigation` / `NavigationFunc`,
+`NavigationConfig`, `Branding`, `Permissions`, `Locale` / `Translations`,
+`Env`, `Introspector`, `ResourceDir`) is documented with its default on the
+[Configuration](/configuration) page.
 
 ## Routing
 
@@ -36,6 +38,8 @@ adapter.RegisterRoutes(mux)   // mount everything on your own mux
 | PUT / PATCH | `/admin/{resource}/{id}` |
 | DELETE | `/admin/{resource}/{id}` |
 | POST | `/admin/{resource}/bulk-delete` |
+| GET | `/admin/{resource}/export` |
+| POST | `/admin/{resource}/import` |
 | GET / POST | `/admin/{resource}/{id}/{relation}` |
 | PUT / DELETE | `/admin/{resource}/{id}/{relation}/{relatedId}` |
 | POST | `/admin/upload` |
@@ -50,6 +54,8 @@ adapter.RegisterRoutes(mux)   // mount everything on your own mux
 - `Repository` - CRUD + relation options (what `Repo` needs).
 - `RelationRepository` - optional capability implemented by `SQLRepository`:
   related records, available options, attach/detach/sync and related CRUD.
+- `PivotRepository` - optional capability for pivot-column updates
+  (`UpdatePivot`); `SQLRepository` implements it.
 - `TransactionalRepository` - `InTransaction`; `SQLRepository` implements it,
   so relation writes share the parent's transaction.
 
@@ -84,3 +90,5 @@ loader.Reload()             // hot reload in dev
 
 `laravelgo.AdminInstall(resourceDir, uiDistDir, uiSource)` scaffolds an app.
 The UI bundle is embedded with `go:embed` from `adapters/laravel-go/ui/dist`.
+Rebuild and sync it with `npm run build:go-assets`; `npm run check:go-assets`
+verifies it matches `packages/ui/dist` (used by CI).

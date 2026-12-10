@@ -6,6 +6,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createInertiaApp } from "@inertiajs/react";
 import { registerBuiltinWidgets } from "./widgets/register-builtins";
+import { installQuaestorRuntime } from "./runtime";
 import ResourceIndex from "./pages/ResourceIndex";
 import ResourceForm from "./pages/ResourceForm";
 import Builder from "./pages/Builder";
@@ -13,6 +14,7 @@ import type { ComponentType } from "react";
 import "./styles/globals.css";
 
 registerBuiltinWidgets();
+installQuaestorRuntime();
 
 // Inertia page components keyed by component name returned by the backend.
 const pages: Record<string, ComponentType<any>> = {
