@@ -14,7 +14,8 @@ import {
   RadioWidget,
   CustomFallbackWidget,
 } from "./basic-widgets";
-import { DateWidget, DateTimeWidget, TimeWidget } from "./date-widgets";
+import { DateWidget, DateTimeWidget, TimeWidget, DateRangeWidget } from "./date-widgets";
+import { AutocompleteWidget, OtpWidget, SegmentedWidget, SliderWidget } from "./shadcn-widgets";
 import { RelationWidget } from "./relation-widget";
 import { FileUploadWidget } from "./fileupload-widget";
 import { RepeaterWidget } from "./repeater-widget";
@@ -44,6 +45,11 @@ export function registerBuiltinWidgets(): void {
     .register("datetime", DateTimeWidget)
     .register("time", TimeWidget)
     .register("datepicker", DateWidget)
+    .register("daterange", DateRangeWidget)
+    .register("autocomplete", AutocompleteWidget)
+    .register("slider", SliderWidget)
+    .register("otp", OtpWidget)
+    .register("segmented", SegmentedWidget)
     .register("relation", RelationWidget)
     .register("fileupload", FileUploadWidget)
     .register("repeater", RepeaterWidget)

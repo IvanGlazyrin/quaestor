@@ -2,7 +2,7 @@
 title: Widget reference
 keywords: Quaestor widgets, October CMS field types, shadcn form controls,
   repeater widget, relation widget
-description: All 38 built-in Quaestor widget types with live preview, YAML
+description: All 43 built-in Quaestor widget types with live preview, YAML
   examples, October CMS aliases and common field options.
 ---
 
@@ -33,6 +33,8 @@ component.
 | `switch` | boolean toggle | `default` |
 | `checkbox` | single boolean checkbox | `default` |
 | `hidden` | hidden input (value round-trips) | `default` |
+| `slider` | range slider with numeric readout | `min`, `max`, `step` |
+| `otp` | one-time code input (one real input, styled slots) | `props.length` (default 6) |
 
 ```yaml
 form:
@@ -50,8 +52,10 @@ form:
 | Type | Renders | Useful options |
 | --- | --- | --- |
 | `select` | dropdown select | `options`, `emptyOption` |
+| `autocomplete` | searchable select (combobox) for long option lists | `options`, `emptyOption`, `placeholder` |
 | `dropdown` | alias of `select` (October) | `options` |
 | `radio` | radio group | `options` |
+| `segmented` | segmented toggle group | `options` |
 | `checkboxlist` | list of checkboxes (string array) | `options` |
 | `balloon-selector` | alias of `checkboxlist` (October) | `options` |
 | `taglist` | editable list of string tags | `placeholder` |
@@ -73,6 +77,7 @@ map `{ value: label }`; map keys are emitted as option values.
 | Type | Renders | Useful options |
 | --- | --- | --- |
 | `date` | date picker | - |
+| `daterange` | date range picker (stores `from\|to`) | `placeholder` |
 | `datetime` | date + time picker | - |
 | `time` | time picker | - |
 | `datepicker` | alias of `date` (October); `mode: time`/`datetime` switches widget | `mode` |

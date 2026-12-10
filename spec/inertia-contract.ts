@@ -63,6 +63,11 @@ export type WidgetType =
   | "attachMany"
   | "media"
   | "markup"
+  | "daterange"
+  | "autocomplete"
+  | "slider"
+  | "otp"
+  | "segmented"
   | "custom"
   | (string & {});
 

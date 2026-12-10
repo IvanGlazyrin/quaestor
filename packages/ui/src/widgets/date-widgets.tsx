@@ -94,3 +94,70 @@ export function TimeWidget({ value, onChange, onBlur, disabled, readonly, name, 
     />
   );
 }
+
+export interface DateRangeValue {
+  from: string;
+  to: string;
+}
+
+/** Accept the shapes the backend/October may send: "from|to", {from,to}, [from,to]. */
+export function parseDateRange(value: unknown): DateRangeValue {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const v = value as Record<string, unknown>;
+    return { from: v.from == null ? "" : String(v.from), to: v.to == null ? "" : String(v.to) };
+  }
+  if (Array.isArray(value)) {
+    return { from: value[0] == null ? "" : String(value[0]), to: value[1] == null ? "" : String(value[1]) };
+  }
+  if (typeof value === "string" && value !== "") {
+    const [from = "", to = ""] = value.split("|");
+    return { from, to };
+  }
+  return { from: "", to: "" };
+}
+
+export function formatDateRange({ from, to }: DateRangeValue): string {
+  if (from && to) return `${from} – ${to}`;
+  return from || to || "";
+}
+
+/**
+ * Date range picker. The value round-trips as "from|to" (the same scalar
+ * string format list filters serialize), so it stays safe for SQL columns;
+ * object and array shapes are accepted on input.
+ */
+export function DateRangeWidget({ value, onChange, disabled, readonly, name, schema }: WidgetProps) {
+  const [open, setOpen] = useState(false);
+  const t = useT();
+  const range = parseDateRange(value);
+  const display = formatDateRange(range);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          name={name}
+          disabled={disabled || readonly}
+          className={cn("w-full justify-start font-normal", !display && "text-muted-foreground")}
+        >
+          <CalendarIcon className="mr-2 size-4" />
+          {display || schema.placeholder || t("common.chooseDate")}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-auto p-0" align="start">
+        <Calendar
+          mode="range"
+          selected={range.from ? { from: toDate(range.from), to: range.to ? toDate(range.to) : undefined } : undefined}
+          onSelect={(r) => {
+            if (!r?.from) {
+              onChange("");
+              return;
+            }
+            onChange(`${toIsoDate(r.from)}|${r.to ? toIsoDate(r.to) : ""}`);
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
