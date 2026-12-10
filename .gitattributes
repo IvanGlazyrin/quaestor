@@ -1,2 +1,4 @@
-# Keep Go sources LF so Windows checkouts don't produce CRLF-only diffs.
-*.go text eol=lf
+# Store text files with LF and keep working trees LF too, so Windows
+# checkouts don't produce whole-file CRLF-only diffs. Binary files are
+# detected automatically and left untouched.
+* text=auto eol=lf
