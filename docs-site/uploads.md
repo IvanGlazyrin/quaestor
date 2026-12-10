@@ -64,5 +64,5 @@ registered - the files are served elsewhere.
 ```yaml
 form:
   fields:
-    photo: { label: Photo, type: fileupload, mode: image, accept: "image/*", maxSize: 5242880 }
+    photo: { label: Photo, type: fileupload, mode: image, accept: "image/*", maxSize: 5120 }
 ```

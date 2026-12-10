@@ -97,7 +97,7 @@ form:
 form:
   fields:
     owner_id: { label: Owner, type: relation, relation: owner, model: users, labelField: name }
-    attachment: { label: Attachment, type: fileupload, mode: single, accept: ".pdf,.png", maxSize: 5242880 }
+    attachment: { label: Attachment, type: fileupload, mode: single, accept: ".pdf,.png", maxSize: 5120 }
 ```
 
 A `relation` field can also declare a `relationManager` (see

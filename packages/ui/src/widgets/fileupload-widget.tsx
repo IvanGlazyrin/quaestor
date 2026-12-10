@@ -1,6 +1,6 @@
 /** fileupload widget: uploads to POST /admin/upload, stores returned URL/path. */
 import { useRef, useState } from "react";
-import { Upload, X, FileIcon, ImageIcon } from "lucide-react";
+import { Upload, X, FileIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import type { WidgetProps } from "./widget-registry";
@@ -87,7 +87,11 @@ export function FileUploadWidget(props: WidgetProps) {
           {current.map((p) => (
             <li key={p} className="flex items-center justify-between gap-2 rounded border px-2 py-1 text-sm">
               <span className="flex min-w-0 items-center gap-2 truncate">
-                {isImage ? <ImageIcon className="size-4 shrink-0" /> : <FileIcon className="size-4 shrink-0" />}
+                {isImage ? (
+                  <img src={p} alt="" className="size-6 shrink-0 rounded object-cover" />
+                ) : (
+                  <FileIcon className="size-4 shrink-0" />
+                )}
                 <span className="truncate">{p}</span>
               </span>
               {!disabled && !readonly && (

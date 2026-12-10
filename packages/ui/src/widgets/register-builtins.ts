@@ -2,6 +2,7 @@
 import { widgetRegistry } from "./widget-registry";
 import {
   TextWidget,
+  UrlWidget,
   EmailWidget,
   PasswordWidget,
   TextareaWidget,
@@ -59,7 +60,7 @@ export function registerBuiltinWidgets(): void {
     .register("hint", HintWidget)
     .register("html", HtmlWidget)
     .register("button", ButtonWidget)
-    .register("url", TextWidget)
+    .register("url", UrlWidget)
     .register("attach", AttachWidget)
     .register("attachOne", AttachWidget)
     .register("attachMany", AttachWidget)

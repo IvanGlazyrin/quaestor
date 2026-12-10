@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { WidgetProps } from "./widget-registry";
+import type { SelectOption } from "@quaestor/spec";
 import { normalizeOptions } from "@/lib/options";
 
 export function TextWidget({ value, onChange, onBlur, schema, disabled, readonly, name }: WidgetProps<string>) {
@@ -20,6 +21,23 @@ export function TextWidget({ value, onChange, onBlur, schema, disabled, readonly
     <Input
       id={name}
       name={name}
+      value={value ?? ""}
+      placeholder={schema.placeholder}
+      disabled={disabled}
+      readOnly={readonly}
+      onChange={(e) => onChange(e.target.value)}
+      onBlur={onBlur}
+    />
+  );
+}
+
+/** URL input (`type="url"`), same contract as text. */
+export function UrlWidget({ value, onChange, onBlur, schema, disabled, readonly, name }: WidgetProps<string>) {
+  return (
+    <Input
+      id={name}
+      name={name}
+      type="url"
       value={value ?? ""}
       placeholder={schema.placeholder}
       disabled={disabled}
@@ -122,21 +140,35 @@ export function HiddenWidget({ value, name }: WidgetProps) {
 
 // normalizeOptions imported from @/lib/options (shared)
 
+/** Radix forbids an empty SelectItem value; the empty option renders under this sentinel. */
+export const EMPTY_SELECT_VALUE = "__empty__";
+
+/** Prepend the configured empty option (Radix-safe list). */
+export function withEmptyOption(opts: SelectOption[], emptyOption?: string): SelectOption[] {
+  if (!emptyOption) return opts;
+  return [{ value: "", label: emptyOption }, ...opts];
+}
+
 export function SelectWidget({ value, onChange, schema, disabled, readonly, name, options }: WidgetProps<string | number>) {
-  const opts = normalizeOptions(schema, options);
+  const opts = withEmptyOption(normalizeOptions(schema, options), schema.emptyOption);
+  const selected = value == null || value === "" ? (schema.emptyOption ? EMPTY_SELECT_VALUE : "") : String(value);
   return (
     <Select
       name={name}
-      value={value == null ? "" : String(value)}
+      value={selected}
       disabled={disabled || readonly}
-      onValueChange={(v) => onChange(v)}
+      onValueChange={(v) => onChange(v === EMPTY_SELECT_VALUE ? "" : v)}
     >
       <SelectTrigger id={name} className="w-full">
         <SelectValue placeholder={schema.placeholder ?? "Выберите…"} />
       </SelectTrigger>
       <SelectContent>
         {opts.map((o) => (
-          <SelectItem key={String(o.value)} value={String(o.value)} disabled={o.disabled}>
+          <SelectItem
+            key={String(o.value)}
+            value={o.value === "" ? EMPTY_SELECT_VALUE : String(o.value)}
+            disabled={o.disabled}
+          >
             {o.label}
           </SelectItem>
         ))}

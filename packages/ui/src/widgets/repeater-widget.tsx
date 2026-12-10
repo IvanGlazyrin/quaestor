@@ -12,7 +12,7 @@ import { FieldRenderer } from "@/engines/form/field-renderer";
 import { normalizeNested } from "@/lib/nested-form";
 import type { WidgetProps } from "./widget-registry";
 
-export function RepeaterWidget({ name, schema, control, disabled, readonly }: WidgetProps) {
+export function RepeaterWidget({ name, schema, control, disabled, readonly, uploadUrl, options, onRelationSearch, renderRelationManager }: WidgetProps) {
   const ctrl = control as Control;
   const { fields, append, remove, move } = useFieldArray({ control: ctrl, name });
   const nested = normalizeNested(schema.form);
@@ -48,6 +48,10 @@ export function RepeaterWidget({ name, schema, control, disabled, readonly }: Wi
                 schema={fieldSchema}
                 control={ctrl}
                 disabled={disabled || readonly}
+                uploadUrl={uploadUrl}
+                relationOptions={options}
+                onRelationSearch={onRelationSearch}
+                renderRelationManager={renderRelationManager}
               />
             ))}
           </div>

@@ -62,7 +62,16 @@ export function HtmlWidget({ value, schema }: WidgetProps) {
 }
 
 export function ButtonWidget({ schema, disabled }: WidgetProps) {
-  return <Button type="button" disabled={disabled}>{schema.label ?? schema.prompt ?? "Button"}</Button>;
+  const label = schema.label ?? schema.prompt ?? "Button";
+  const href = typeof schema.attributes?.href === "string" ? schema.attributes.href : "";
+  if (href) {
+    return (
+      <Button asChild variant="outline">
+        <a href={href}>{label}</a>
+      </Button>
+    );
+  }
+  return <Button type="button" disabled={disabled}>{label}</Button>;
 }
 
 export function AttachWidget({ value, onChange, schema, disabled, readonly, name }: WidgetProps) {
