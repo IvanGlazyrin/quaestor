@@ -58,6 +58,7 @@ list:
     - { name: status, label: Status, type: selectable, options: { open: Open, done: Done } }
     - { name: website, label: Site, type: link }
     - { name: photo, label: Photo, type: image }
+    - { name: owner, label: Owner, renderer: avatar }
 ```
 
 | Option | Meaning |
@@ -77,7 +78,10 @@ The contract defines `text`, `number`, `boolean`, `switch`, `date`,
 `currency`, `selectable`, `timetense`, `html` and `custom`. The UI has
 dedicated rendering for `switch`/`boolean`, `badge`, `number`, `currency`,
 `relation`, `image`, `link`, `timetense` and `selectable`; other types fall
-back to formatted text. Any type can be overridden with `renderer`.
+back to formatted text. The built-in renderers `badge` and `avatar` are also
+available by name (`renderer: badge`, `renderer: avatar` - avatar shows a
+circular image for URLs and initials otherwise). Any type can be overridden
+with `renderer`.
 
 ## Filters
 

@@ -53,7 +53,9 @@ of truth - nothing about it is stored in the database.
 | `tabs` | map of tab title → field map |
 | `secondaryTabs` | right-sidebar tabs |
 
-Field schema options are documented on the [Widgets](/widgets) page.
+Field schema options are documented on the [Widgets](/widgets) page. A
+`section` field with `collapsible: true` groups the following fields into a
+collapsible accordion block (see [Widgets](/widgets)).
 
 ## Contract-only keys
 

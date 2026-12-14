@@ -98,7 +98,7 @@ form:
 
 | Type | Renders | Useful options |
 | --- | --- | --- |
-| `relation` | select backed by a related table | `relation`, `model`, `labelField`, `valueField`, `multiple`, `relationManager` |
+| `relation` | select backed by a related table; selected multi options open a hover-card preview on hover/focus | `relation`, `model`, `labelField`, `valueField`, `multiple`, `relationManager` |
 | `fileupload` | upload to `POST /admin/upload?resource=<resource>` | `mode` (`single`/`multiple`/`image`), `accept`, `maxSize` (KB), `uploadUrl`; `disk` is echoed in the response but storage is always `UploadDir` |
 | `attach`, `attachOne`, `attachMany`, `media` | file attachment input (stores the value locally, does not upload) | `relation`, `accept` |
 
@@ -166,7 +166,7 @@ form:
 
 | Type | Renders | Useful options |
 | --- | --- | --- |
-| `section` | section heading/divider (no data) | `label`, `comment` |
+| `section` | section heading/divider (no data); with `collapsible` it groups the following fields into an accordion | `label`, `comment`, `collapsible`, `collapsed` |
 | `partial` | October partial placeholder + hidden value | `path` |
 | `hint` | read-only help box | `hint`, `comment`, `label` |
 | `html` | raw HTML block | `html` |
@@ -175,6 +175,12 @@ form:
 
 `section` and `partial` are non-data fields: they are skipped by validation,
 save filtering and column whitelisting.
+
+A `section` with `collapsible: true` (also accepted as `props.collapsible`)
+groups every following field until the next `section` into a collapsible
+accordion block; `collapsed: true` starts it closed. A collapsible section
+with no fields after it falls back to a plain heading. The same options work
+inside tabs and secondary tabs.
 
 ```yaml
 form:

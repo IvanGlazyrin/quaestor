@@ -271,6 +271,18 @@ const navigation: NavigationGroup[] = [
 - `style: "modern"` adds surfaces, branding, active accent, hover/focus
   styling and spacing. `style: "compact"` reduces row + group density.
 
+### Command palette
+
+Ctrl/Cmd+K opens a command palette over the navigation tree: type to filter,
+Enter or click to go to a page. It lists only entries the current user may
+see (it consumes the same permission-filtered navigation as the sidebar), so
+it needs no extra configuration. `AppLayout` accepts `onNavigate(url)` to
+route navigation yourself; without it the palette uses the same split as the
+navigation links (Inertia `router.visit` for internal URLs,
+`window.location.assign` otherwise). Labels come from the `palette.*`
+translation keys and can be overridden with `translations` like any other UI
+text.
+
 ### Tree semantics
 
 Every `NavigationItem` can contain `children`; recursive permission checks
