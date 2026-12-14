@@ -16,7 +16,8 @@ import {
 } from "../src/widgets/basic-widgets";
 import { RelationWidget } from "../src/widgets/relation-widget";
 import { widgetRegistry, type WidgetProps } from "../src/widgets/widget-registry";
-import { DateWidget, DateTimeWidget, TimeWidget } from "../src/widgets/date-widgets";
+import { DateWidget, DateTimeWidget, TimeWidget, DateRangeWidget } from "../src/widgets/date-widgets";
+import { AutocompleteWidget, SliderWidget, OtpWidget, SegmentedWidget } from "../src/widgets/shadcn-widgets";
 import {
   SectionWidget, CheckboxListWidget, BalloonSelectorWidget,
   HintWidget, HtmlWidget, ButtonWidget, PartialWidget, AttachWidget,
@@ -56,6 +57,21 @@ const options: SelectOption[] = [
   { value: "done", label: "Done" },
 ];
 
+const languageOptions: SelectOption[] = [
+  { value: "ts", label: "TypeScript" },
+  { value: "go", label: "Go" },
+  { value: "rust", label: "Rust" },
+  { value: "php", label: "PHP" },
+  { value: "python", label: "Python" },
+  { value: "sql", label: "SQL" },
+];
+
+const segmentOptions: SelectOption[] = [
+  { value: "day", label: "Day" },
+  { value: "week", label: "Week" },
+  { value: "month", label: "Month" },
+];
+
 function Card({ title, value, children }: { title: string; value: unknown; children: ReactNode }) {
   return (
     <div className="rounded-xl border bg-card p-4 shadow-sm">
@@ -84,6 +100,11 @@ function Gallery() {
   const [date, setDate] = useState("2026-12-08");
   const [datetime, setDatetime] = useState("2026-12-08 12:30");
   const [time, setTime] = useState("12:30");
+  const [dateRange, setDateRange] = useState("2026-12-01|2026-12-15");
+  const [autocomplete, setAutocomplete] = useState("ts");
+  const [slider, setSlider] = useState(40);
+  const [otp, setOtp] = useState("");
+  const [segment, setSegment] = useState("week");
   const [color, setColor] = useState("#4f46e5");
   const [notes, setNotes] = useState("## Notes\n- markdown source");
   const [code, setCode] = useState("resource: todos");
@@ -156,6 +177,21 @@ function Gallery() {
         </Card>
         <Card title="time" value={time}>
           <TimeWidget name="time" value={time} onChange={setTime} schema={{ type: "time" }} />
+        </Card>
+        <Card title="daterange" value={dateRange}>
+          <DateRangeWidget name="dateRange" value={dateRange} onChange={(v) => setDateRange(String(v ?? ""))} schema={{ type: "daterange" }} />
+        </Card>
+        <Card title="autocomplete" value={autocomplete}>
+          <AutocompleteWidget name="autocomplete" value={autocomplete} onChange={(v) => setAutocomplete(String(v))} schema={{ type: "autocomplete", placeholder: "Pick a language" }} options={languageOptions} />
+        </Card>
+        <Card title="slider" value={slider}>
+          <SliderWidget name="slider" value={slider} onChange={(v) => setSlider(Number(v))} schema={{ type: "slider", min: 0, max: 100, step: 5 }} />
+        </Card>
+        <Card title="otp" value={otp}>
+          <OtpWidget name="otp" value={otp} onChange={setOtp} schema={{ type: "otp", props: { length: 6 } }} />
+        </Card>
+        <Card title="segmented" value={segment}>
+          <SegmentedWidget name="segment" value={segment} onChange={(v) => setSegment(String(v))} schema={{ type: "segmented" }} options={segmentOptions} />
         </Card>
         <Card title="colorpicker" value={color}>
           <ColorPickerWidget name="color" value={color} onChange={setColor} schema={{ type: "colorpicker" }} />

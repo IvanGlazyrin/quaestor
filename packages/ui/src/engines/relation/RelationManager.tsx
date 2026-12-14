@@ -4,6 +4,7 @@
  */
 import { useState } from "react";
 import { Plus, Link2Off, Trash2, Settings2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -97,12 +98,36 @@ export function RelationManager(props: RelationManagerProps) {
                       />
                     )}
                     {canDetach && (kind === "belongsToMany" || kind === "morphToMany") && (
-                      <Button type="button" variant="ghost" size="sm" onClick={() => onDetach?.(idOf(rec))} aria-label={t("relation.detach")}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={async () => {
+                          try {
+                            await onDetach?.(idOf(rec));
+                          } catch {
+                            toast.error(t("relation.failed"));
+                          }
+                        }}
+                        aria-label={t("relation.detach")}
+                      >
                         <Link2Off className="size-4" />
                       </Button>
                     )}
                     {onDelete && canDetach && (
-                      <Button type="button" variant="ghost" size="sm" onClick={() => onDelete(idOf(rec))} aria-label={t("common.remove")}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={async () => {
+                          try {
+                            await onDelete(idOf(rec));
+                          } catch {
+                            toast.error(t("relation.failed"));
+                          }
+                        }}
+                        aria-label={t("common.remove")}
+                      >
                         <Trash2 className="size-4" />
                       </Button>
                     )}
@@ -169,11 +194,15 @@ function AttachPicker({
         size="sm"
         variant="outline"
         disabled={!value}
-        onClick={() => {
+        onClick={async () => {
           if (!value) return;
-          void onAttach?.(value, pivot);
-          setValue("");
-          setPivot({});
+          try {
+            await onAttach?.(value, pivot);
+            setValue("");
+            setPivot({});
+          } catch {
+            toast.error(t("relation.failed"));
+          }
         }}
       >
         {t("relation.attach")}
@@ -192,9 +221,13 @@ function CreateInline({ onCreate }: { onCreate?: (values: ResourceRecord) => voi
         type="button"
         size="sm"
         disabled={!name}
-        onClick={() => {
-          onCreate?.({ name });
-          setName("");
+        onClick={async () => {
+          try {
+            await onCreate?.({ name });
+            setName("");
+          } catch {
+            toast.error(t("relation.failed"));
+          }
         }}
       >
         <Plus className="mr-1 size-4" /> {t("common.create")}
@@ -253,6 +286,8 @@ function PivotDialog({
               try {
                 await onSave(values);
                 setOpen(false);
+              } catch {
+                toast.error(t("relation.failed"));
               } finally {
                 setSaving(false);
               }

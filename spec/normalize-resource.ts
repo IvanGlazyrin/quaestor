@@ -56,7 +56,7 @@ export function normalizeField(inputName: string, input: unknown): [string | nul
   const { name, suffix } = splitFieldSuffix(inputName);
   const type = normalizeWidgetType(stringValue(raw.type) || "text", raw);
   const span = normalizeSpan(raw.span);
-  const readonly = raw.readOnly ?? raw.readonly ?? raw.readonly === true;
+  const readonly = raw.readOnly ?? raw.readonly ?? false;
   const required = raw.required === true || hasRule(stringValue(raw.rules), "required");
   const rules = addRequiredRule(stringValue(raw.rules), raw.required === true);
 

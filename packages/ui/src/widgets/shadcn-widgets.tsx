@@ -1,8 +1,9 @@
-/** Modern shadcn-based widgets: autocomplete, slider, otp, segmented. */
+/** Modern shadcn-based widgets: autocomplete, slider, otp, segmented, progress. */
 import { useState } from "react";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Progress } from "@/components/ui/progress";
 import {
   Command,
   CommandEmpty,
@@ -92,6 +93,28 @@ export function SliderWidget({ value, onChange, schema, disabled, readonly, name
         aria-label={schema.label ?? name}
       />
       <span className="w-10 text-right text-sm tabular-nums text-muted-foreground">{current}</span>
+    </div>
+  );
+}
+
+/** Read-only progress display of a 0-100 value; out-of-range input is clamped. */
+export function ProgressWidget({ value, schema, name }: WidgetProps<number | string>) {
+  const num = typeof value === "number" ? value : Number(value);
+  const clamped = Number.isFinite(num) ? Math.min(100, Math.max(0, num)) : 0;
+  return (
+    <div className="space-y-1.5" data-name={name}>
+      <div className="flex items-center justify-between gap-2 text-sm">
+        {schema.label && <span className="truncate">{schema.label}</span>}
+        <span className="ml-auto tabular-nums text-muted-foreground">{clamped}%</span>
+      </div>
+      <Progress
+        value={clamped}
+        aria-label={schema.label ?? name}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={clamped}
+        aria-valuetext={`${clamped}%`}
+      />
     </div>
   );
 }

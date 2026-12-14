@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Check, ChevronsUpDown, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Command,
@@ -111,7 +112,20 @@ export function RelationWidget(props: WidgetProps) {
         <div className="flex flex-wrap gap-1">
           {selectedValues.map((v) => (
             <Badge key={v} variant="secondary" className="gap-1">
-              {labelOf(v)}
+              <HoverCard openDelay={200} closeDelay={50}>
+                <HoverCardTrigger asChild>
+                  <span
+                    tabIndex={0}
+                    className="cursor-default rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  >
+                    {labelOf(v)}
+                  </span>
+                </HoverCardTrigger>
+                <HoverCardContent align="start" className="w-56 p-2.5">
+                  <p className="font-medium">{labelOf(v)}</p>
+                  <p className="break-all text-xs text-muted-foreground">{v}</p>
+                </HoverCardContent>
+              </HoverCard>
               {!disabled && !readonly && (
                 <button type="button" onClick={() => toggle(v)} aria-label={t("common.remove")}>
                   <X className="size-3" />

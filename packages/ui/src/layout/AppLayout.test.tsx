@@ -193,4 +193,14 @@ describe("AppLayout configurable navigation", () => {
     expect(container.querySelector(".quaestor-shell")).toHaveAttribute("data-navigation-side", "left");
     expect(container.querySelector(".quaestor-shell")).toHaveAttribute("data-navigation-style", "classic");
   });
+
+  it("opens the command palette with Ctrl+K and lists navigation entries", async () => {
+    renderLayout({ currentUrl: "", permissions: ["unrelated"] });
+    fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Todos")).toBeInTheDocument();
+    expect(within(dialog).getByText("Archive")).toBeInTheDocument();
+    // Denied items never reach the palette: navigation is filtered first.
+    expect(within(dialog).queryByText("Secret")).not.toBeInTheDocument();
+  });
 });

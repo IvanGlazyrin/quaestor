@@ -1,9 +1,59 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { renderCell } from "./render-cell";
 import type { ColumnSchema } from "@quaestor/spec";
 
 const link: ColumnSchema = { name: "site", type: "link" };
+const badgeCol: ColumnSchema = { name: "status", type: "badge" };
+const avatarCol: ColumnSchema = { name: "photo", type: "avatar" };
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** jsdom never loads images; pretend the image loaded so Radix renders AvatarImage. */
+class LoadedImage {
+  complete = true;
+  naturalWidth = 64;
+  crossOrigin: string | null = null;
+  referrerPolicy = "";
+  src = "";
+  addEventListener() {}
+  removeEventListener() {}
+}
+
+describe("renderCell badge", () => {
+  it("renders the value inside a badge", () => {
+    render(<>{renderCell("open", badgeCol, {})}</>);
+    expect(screen.getByText("open")).toHaveAttribute("data-slot", "badge");
+  });
+
+  it("renders an em dash for empty values", () => {
+    render(<>{renderCell("", badgeCol, {})}</>);
+    expect(screen.getByText("—")).toBeInTheDocument();
+  });
+});
+
+describe("renderCell avatar", () => {
+  it("renders a circular image for a string URL", () => {
+    vi.stubGlobal("Image", LoadedImage);
+    const { container } = render(<>{renderCell("https://cdn.example.com/jane.png", avatarCol, { name: "Jane Doe" })}</>);
+
+    const img = container.querySelector("img");
+    expect(img).toHaveAttribute("src", "https://cdn.example.com/jane.png");
+    expect(img?.closest("[data-slot=avatar]")).toHaveClass("rounded-full");
+  });
+
+  it("falls back to initials when there is no image", () => {
+    render(<>{renderCell("", avatarCol, { name: "Jane Doe" })}</>);
+    expect(screen.getByText("JD")).toBeInTheDocument();
+  });
+
+  it("treats a non-URL string as a name for the initials", () => {
+    render(<>{renderCell("Ada Lovelace", avatarCol, {})}</>);
+    expect(screen.getByText("AL")).toBeInTheDocument();
+  });
+});
 
 describe("renderCell link safety", () => {
   it("renders http(s), mailto and relative links", () => {

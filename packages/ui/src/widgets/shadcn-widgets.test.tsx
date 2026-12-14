@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { AutocompleteWidget, OtpWidget, SegmentedWidget, SliderWidget } from "./shadcn-widgets";
+import { AutocompleteWidget, OtpWidget, ProgressWidget, SegmentedWidget, SliderWidget } from "./shadcn-widgets";
 import { DateRangeWidget, formatDateRange, parseDateRange } from "./date-widgets";
 
 describe("AutocompleteWidget", () => {
@@ -38,6 +38,30 @@ describe("SliderWidget", () => {
     expect(thumb).toHaveAttribute("aria-valuenow", "5");
     fireEvent.keyDown(thumb, { key: "ArrowRight" });
     expect(onChange).toHaveBeenCalledWith(6);
+  });
+});
+
+describe("ProgressWidget", () => {
+  it("renders the value and the optional schema label", () => {
+    render(
+      <ProgressWidget name="completion" value={42} onChange={() => {}} schema={{ type: "progress", label: "Completion" }} />,
+    );
+
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
+    expect(screen.getByText("Completion")).toBeInTheDocument();
+    expect(screen.getByText("42%")).toBeInTheDocument();
+  });
+
+  it("clamps out-of-range values to 0-100", () => {
+    const { rerender } = render(
+      <ProgressWidget name="completion" value={-10} onChange={() => {}} schema={{ type: "progress" }} />,
+    );
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
+    expect(screen.getByText("0%")).toBeInTheDocument();
+
+    rerender(<ProgressWidget name="completion" value={150} onChange={() => {}} schema={{ type: "progress" }} />);
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
+    expect(screen.getByText("100%")).toBeInTheDocument();
   });
 });
 

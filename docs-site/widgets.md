@@ -34,6 +34,7 @@ component.
 | `checkbox` | single boolean checkbox | `default` |
 | `hidden` | hidden input (value round-trips) | `default` |
 | `slider` | range slider with numeric readout | `min`, `max`, `step` |
+| `progress` | read-only progress bar for a 0-100 value (clamped) | `label` |
 | `otp` | one-time code input (one real input, styled slots) | `props.length` (default 6) |
 
 ```yaml

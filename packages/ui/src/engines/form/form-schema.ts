@@ -39,6 +39,26 @@ export function isDataField(schema: FieldSchema): boolean {
   return !schema.hidden && !schema.readOnly && !schema.readonly && !schema.disabled && schema.type !== "section" && schema.type !== "partial";
 }
 
+/**
+ * A `section` field becomes a collapsible group when it opts in with
+ * `collapsible: true` (top-level) or `props: { collapsible: true }`.
+ * FormFieldsGrid then nests the fields that follow it (until the next
+ * `section`) inside the group.
+ */
+export function isCollapsibleSection(schema: FieldSchema): boolean {
+  if (schema.type !== "section") return false;
+  if (schema.collapsible === true) return true;
+  const props = schema.props;
+  return typeof props === "object" && props !== null && props.collapsible === true;
+}
+
+/** Collapsible sections start expanded unless `collapsed: true` is set (also via props). */
+export function sectionStartsCollapsed(schema: FieldSchema): boolean {
+  if (schema.collapsed === true) return true;
+  const props = schema.props;
+  return typeof props === "object" && props !== null && props.collapsed === true;
+}
+
 /** Whether a field renders (and validates) in the given form mode. */
 export function fieldVisibleForMode(schema: FieldSchema, mode: FormProps["mode"]): boolean {
   if (mode === "create" && (schema.hiddenOnCreate || schema.updateOnly)) return false;

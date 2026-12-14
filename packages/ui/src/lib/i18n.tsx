@@ -76,6 +76,10 @@ export const ru = {
   "upload.noPath": "Сервер не вернул путь к файлу",
   "upload.tooLarge": "{name}: превышает {max} КБ",
   "theme.toggle": "Переключить тему",
+  "palette.title": "Командная палитра",
+  "palette.description": "Быстрый переход по разделам",
+  "palette.placeholder": "Поиск раздела…",
+  "palette.noResults": "Ничего не найдено.",
 } as const;
 
 export const en: Record<TranslationKey, string> = {
@@ -149,6 +153,10 @@ export const en: Record<TranslationKey, string> = {
   "upload.noPath": "The server did not return a file path",
   "upload.tooLarge": "{name}: exceeds {max} KB",
   "theme.toggle": "Toggle theme",
+  "palette.title": "Command palette",
+  "palette.description": "Quick navigation across sections",
+  "palette.placeholder": "Search sections…",
+  "palette.noResults": "No results found.",
 };
 
 export type TranslationKey = keyof typeof ru;
