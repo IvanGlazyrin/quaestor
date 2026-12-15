@@ -1,4 +1,5 @@
 /** Renders a single schema field via React Hook Form + WidgetRegistry. */
+import { useEffect, useRef } from "react";
 import { Controller, useWatch, type Control } from "react-hook-form";
 import { Field, FieldLabel, FieldDescription, FieldError } from "@/components/ui/field";
 import { widgetRegistry } from "@/widgets/widget-registry";
@@ -34,13 +35,36 @@ export function FieldRenderer(props: FieldRendererProps) {
   const values = (useWatch({ control }) ?? {}) as Record<string, unknown>;
   // Scope dependsOn/trigger resolution to sibling fields within the same repeater row when possible.
   const scopedGetter = makeScopedGetter(name, values);
+  const visible = isFieldVisible(schema, scopedGetter);
 
-  if (!isFieldVisible(schema, scopedGetter)) return null;
+  const fieldRef = useRef<HTMLDivElement>(null);
+  const message = error ?? extractMessage(props.rhfError);
+  const errorId = message ? `${name}-error` : undefined;
+  const hintId = schema.hint ? `${name}-description` : undefined;
+
+  // Widgets own their controls, so tie the error/hint to the rendered control
+  // here: find it in the field (by id, else the first control-like element) and
+  // mirror the state onto it. Covers widgets whose control carries no id.
+  // Container widgets render many controls: claiming the first one (e.g. the
+  // repeater's add button) would let the outer <label> override its name.
+  useEffect(() => {
+    const root = fieldRef.current;
+    if (!root || !visible || CONTAINER_WIDGETS.has(schema.type)) return;
+    const control = findControl(root, name);
+    if (!control) return;
+    if (!control.id) control.id = name;
+    if (message) control.setAttribute("aria-invalid", "true");
+    else control.removeAttribute("aria-invalid");
+    const describedBy = [hintId, errorId].filter(Boolean).join(" ");
+    if (describedBy) control.setAttribute("aria-describedby", describedBy);
+    else control.removeAttribute("aria-describedby");
+  }, [name, visible, message, errorId, hintId, schema.type]);
+
+  if (!visible) return null;
 
   const enabled = isFieldEnabled(schema, scopedGetter) && !disabled;
   const Widget = widgetRegistry.resolve(schema);
   const label = schema.label ?? humanize(name);
-  const message = error ?? extractMessage(props.rhfError);
 
   const spanClass = spanToClass(schema.span);
 
@@ -75,7 +99,7 @@ export function FieldRenderer(props: FieldRendererProps) {
   if (bare) return renderedControl;
 
   return (
-    <Field className={spanClass} data-invalid={Boolean(message)}>
+    <Field ref={fieldRef} className={spanClass} data-invalid={Boolean(message)}>
       {schema.type !== "hidden" && (
         <FieldLabel htmlFor={name}>
           {label}
@@ -83,10 +107,38 @@ export function FieldRenderer(props: FieldRendererProps) {
         </FieldLabel>
       )}
       {renderedControl}
-      {schema.hint && <FieldDescription>{schema.hint}</FieldDescription>}
-      {message && <FieldError>{message}</FieldError>}
+      {schema.hint && <FieldDescription id={hintId}>{schema.hint}</FieldDescription>}
+      {message && <FieldError id={errorId}>{message}</FieldError>}
     </Field>
   );
+}
+
+/** Widgets that render many controls (outer label must not claim one of them). */
+const CONTAINER_WIDGETS = new Set(["repeater", "nestedform", "taglist"]);
+
+/** Elements that can represent a widget's control when it has no id. */
+const CONTROL_SELECTOR = [
+  "[role=slider]",
+  "[role=combobox]",
+  "[role=radiogroup]",
+  "[role=group]",
+  "[role=switch]",
+  "[role=checkbox]",
+  "[role=radio]",
+  "[role=spinbutton]",
+  "[role=textbox]",
+  "[role=progressbar]",
+  "input:not([type=hidden])",
+  "textarea",
+  "select",
+  "button",
+  "[contenteditable=true]",
+].join(",");
+
+/** Prefer the element labelled with the field name; else the first control. */
+function findControl(root: HTMLElement, name: string): HTMLElement | null {
+  const byId = Array.from(root.querySelectorAll<HTMLElement>("[id]")).find((el) => el.id === name);
+  return byId ?? root.querySelector<HTMLElement>(CONTROL_SELECTOR);
 }
 
 function spanToClass(span?: string): string {

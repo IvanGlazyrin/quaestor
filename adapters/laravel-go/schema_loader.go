@@ -2,12 +2,14 @@ package laravelgo
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"gopkg.in/yaml.v3"
 )
@@ -19,13 +21,42 @@ func IsValidIdentifier(s string) bool { return identifierRe.MatchString(s) }
 
 // SchemaLoader reads + validates admin/resources/*.yaml.
 type SchemaLoader struct {
-	Dir       string // e.g. "admin/resources"
-	Dev       bool   // hot-reload: re-scan on each access
+	Dir       string       // e.g. "admin/resources"
+	Dev       bool         // hot-reload: re-scan on each access
+	Logger    *slog.Logger // optional; slog.Default() when nil
 	resources map[string]*Resource
+	warned    map[string]bool // dev-mode warnings already emitted
+	mu        sync.Mutex
 }
 
 func NewSchemaLoader(dir string, dev bool) *SchemaLoader {
-	return &SchemaLoader{Dir: dir, Dev: dev, resources: map[string]*Resource{}}
+	return &SchemaLoader{Dir: dir, Dev: dev, Logger: nil, resources: map[string]*Resource{}, warned: map[string]bool{}}
+}
+
+func (l *SchemaLoader) logger() *slog.Logger {
+	if l.Logger != nil {
+		return l.Logger
+	}
+	return slog.Default()
+}
+
+// warnOnce logs a dev-mode warning the first time key is seen. In production
+// it is a no-op: unknown keys stay silently ignored exactly as before.
+func (l *SchemaLoader) warnOnce(key, msg string, args ...any) {
+	if !l.Dev {
+		return
+	}
+	l.mu.Lock()
+	if l.warned == nil {
+		l.warned = map[string]bool{}
+	}
+	if l.warned[key] {
+		l.mu.Unlock()
+		return
+	}
+	l.warned[key] = true
+	l.mu.Unlock()
+	l.logger().Warn(msg, args...)
 }
 
 // Load (re)scans the directory.
@@ -52,7 +83,13 @@ func (l *SchemaLoader) Load() error {
 		if err := yaml.Unmarshal(data, &raw); err != nil {
 			return fmt.Errorf("schema loader: parse %s: %w", path, err)
 		}
-		normalizedData, err := yaml.Marshal(NormalizeRawResource(raw))
+		normalized := NormalizeRawResource(raw)
+		for _, key := range unknownResourceKeys(normalized) {
+			l.warnOnce(path+"#"+key, "unknown resource schema key",
+				"file", path, "key", key,
+				"hint", "it is ignored; check the spelling against spec/resource.schema.json")
+		}
+		normalizedData, err := yaml.Marshal(normalized)
 		if err != nil {
 			return fmt.Errorf("schema loader: normalize %s: %w", path, err)
 		}
@@ -74,7 +111,11 @@ func (l *SchemaLoader) Reload() error { return l.Load() }
 
 func (l *SchemaLoader) ensure() {
 	if l.Dev || len(l.resources) == 0 {
-		_ = l.Load() // best-effort; explicit Load surfaces errors
+		if err := l.Load(); err != nil {
+			// Best-effort reload: explicit Load surfaces errors to the caller,
+			// but a hot reload must not fail silently.
+			l.logger().Error("schema loader: reload failed", "dir", l.Dir, "error", err)
+		}
 	}
 }
 
@@ -330,4 +371,75 @@ func validateRelationManager(m *RelationManager) error {
 		}
 	}
 	return nil
+}
+
+// unknownResourceKeys walks a normalized YAML document against the Resource
+// schema and returns dotted paths of keys the typed decoder would silently
+// drop (spec/resource.schema.json declares additionalProperties: false).
+func unknownResourceKeys(raw map[string]any) []string {
+	var out []string
+	collectUnknownKeys(raw, reflect.TypeOf(Resource{}), "", &out)
+	sort.Strings(out)
+	return out
+}
+
+// collectUnknownKeys mirrors yaml.Unmarshal into t: struct fields match yaml
+// tags, map values are checked against the element type (their keys are
+// user-defined names such as form fields), slices are checked per item.
+func collectUnknownKeys(value any, t reflect.Type, path string, out *[]string) {
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t == nil {
+		return
+	}
+	switch v := value.(type) {
+	case map[string]any:
+		switch t.Kind() {
+		case reflect.Struct:
+			known := structYAMLFields(t)
+			for key, child := range v {
+				childType, ok := known[key]
+				if !ok {
+					*out = append(*out, joinSchemaPath(path, key))
+					continue
+				}
+				collectUnknownKeys(child, childType, joinSchemaPath(path, key), out)
+			}
+		case reflect.Map:
+			for key, child := range v {
+				collectUnknownKeys(child, t.Elem(), joinSchemaPath(path, key), out)
+			}
+		}
+	case []any:
+		if t.Kind() == reflect.Slice || t.Kind() == reflect.Array {
+			for i, child := range v {
+				collectUnknownKeys(child, t.Elem(), fmt.Sprintf("%s[%d]", path, i), out)
+			}
+		}
+	}
+}
+
+// structYAMLFields maps yaml tag names to field types for an exported struct.
+func structYAMLFields(t reflect.Type) map[string]reflect.Type {
+	fields := make(map[string]reflect.Type, t.NumField())
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if f.PkgPath != "" { // unexported
+			continue
+		}
+		name := strings.Split(f.Tag.Get("yaml"), ",")[0]
+		if name == "" || name == "-" {
+			continue
+		}
+		fields[name] = f.Type
+	}
+	return fields
+}
+
+func joinSchemaPath(base, key string) string {
+	if base == "" {
+		return key
+	}
+	return base + "." + key
 }

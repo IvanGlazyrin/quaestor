@@ -47,7 +47,8 @@ func modelPermission(res *Resource, action string) string {
 func (a *Adapter) requirePermission(key func(res *Resource) string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if a.Loader == nil {
-			http.NotFound(w, r)
+			a.logger().Error("Adapter.Loader is nil: cannot resolve resource", "path", r.URL.Path)
+			http.Error(w, "adapter misconfigured: Loader is nil", http.StatusInternalServerError)
 			return
 		}
 		res, ok := a.Loader.Get(r.PathValue("resource"))
@@ -72,7 +73,8 @@ func (a *Adapter) requirePermission(key func(res *Resource) string, next http.Ha
 // resource resolves + applies hooks, 404 on unknown.
 func (a *Adapter) resource(w http.ResponseWriter, r *http.Request) (*Resource, bool) {
 	if a.Loader == nil {
-		http.NotFound(w, r)
+		a.logger().Error("Adapter.Loader is nil: cannot resolve resource", "path", r.URL.Path)
+		http.Error(w, "adapter misconfigured: Loader is nil", http.StatusInternalServerError)
 		return nil, false
 	}
 	res, ok := a.Loader.Get(r.PathValue("resource"))
@@ -80,6 +82,7 @@ func (a *Adapter) resource(w http.ResponseWriter, r *http.Request) (*Resource, b
 		http.NotFound(w, r)
 		return nil, false
 	}
+	a.warnUnknownHookTargets()
 	return a.hooks().apply(res), true
 }
 

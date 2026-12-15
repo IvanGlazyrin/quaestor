@@ -7,6 +7,10 @@ import { Plus, Link2Off, Trash2, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -98,38 +102,27 @@ export function RelationManager(props: RelationManagerProps) {
                       />
                     )}
                     {canDetach && (kind === "belongsToMany" || kind === "morphToMany") && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={async () => {
-                          try {
-                            await onDetach?.(idOf(rec));
-                          } catch {
-                            toast.error(t("relation.failed"));
-                          }
-                        }}
-                        aria-label={t("relation.detach")}
+                      <ConfirmAction
+                        label={t("relation.detach")}
+                        title={t("relation.detach")}
+                        description="Запись будет отвязана, но не удалена."
+                        confirmLabel={t("relation.detach")}
+                        onConfirm={() => onDetach?.(idOf(rec))}
                       >
                         <Link2Off className="size-4" />
-                      </Button>
+                      </ConfirmAction>
                     )}
                     {onDelete && canDetach && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={async () => {
-                          try {
-                            await onDelete(idOf(rec));
-                          } catch {
-                            toast.error(t("relation.failed"));
-                          }
-                        }}
-                        aria-label={t("common.remove")}
+                      <ConfirmAction
+                        label={t("common.remove")}
+                        title={t("common.remove")}
+                        description="Связанная запись будет удалена безвозвратно."
+                        confirmLabel={t("common.remove")}
+                        destructive
+                        onConfirm={() => onDelete(idOf(rec))}
                       >
                         <Trash2 className="size-4" />
-                      </Button>
+                      </ConfirmAction>
                     )}
                   </TableCell>
                 </TableRow>
@@ -148,6 +141,63 @@ export function RelationManager(props: RelationManagerProps) {
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ConfirmAction({
+  label, title, description, confirmLabel, destructive, onConfirm, children,
+}: {
+  label: string;
+  title: string;
+  description: string;
+  confirmLabel: string;
+  destructive?: boolean;
+  onConfirm: () => void | Promise<void>;
+  children: React.ReactNode;
+}) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+
+  async function run() {
+    if (pending) return;
+    setPending(true);
+    try {
+      await onConfirm();
+      setOpen(false);
+    } catch {
+      toast.error(t("relation.failed"));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <AlertDialog open={open} onOpenChange={(next) => { if (!pending) setOpen(next); }}>
+      <AlertDialogTrigger asChild>
+        <Button type="button" variant="ghost" size="sm" aria-label={label}>
+          {children}
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={pending}>{t("common.cancel")}</AlertDialogCancel>
+          <AlertDialogAction
+            variant={destructive ? "destructive" : "default"}
+            disabled={pending}
+            aria-busy={pending}
+            // Radix closes the dialog on click; keep it mounted until the request settles.
+            onClick={(e) => { e.preventDefault(); void run(); }}
+          >
+            {pending ? `${confirmLabel}…` : confirmLabel}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 

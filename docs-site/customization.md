@@ -9,6 +9,34 @@ keywords: custom admin widget, column renderer, shadcn theme, dark mode admin, f
 Quaestor is designed to be extended without forking it: custom widgets,
 custom list cell renderers, your own flash messages and a themeable UI.
 
+## Importing the UI package
+
+`@quaestor/ui` is an internal workspace package (`"private": true`): it is not
+published to npm, but inside this repository a host app can import it as a
+normal React library.
+
+- `@quaestor/ui` - the library entry (`dist/lib/index.js`, types in
+  `dist/lib/index.d.ts`). React, React DOM and Inertia are externals: the host
+  app provides them.
+- `@quaestor/ui/styles.css` - the compiled stylesheet (Tailwind + shadcn
+  tokens).
+- `@quaestor/ui/embed` - the standalone browser bundle (`quaestor-ui.js`) that
+  backend adapters embed. It boots Inertia from the page's `data-page` and is
+  not meant to be imported as a module.
+
+```tsx
+import { Button, Input, Field, FieldLabel, FieldError, cn } from "@quaestor/ui";
+import "@quaestor/ui/styles.css";
+```
+
+Alongside the engines and registries, the library entry exports the primitives
+custom widgets usually need: `Button` (+ `buttonVariants`), `Input`, the
+`Field` family (`Field`, `FieldLabel`, `FieldDescription`, `FieldError`,
+`FieldGroup`, `FieldLegend`, `FieldSeparator`, `FieldSet`, `FieldContent`,
+`FieldTitle`) and `cn`. Contract types and runtime helpers from
+`@quaestor/spec` are re-exported too - including `emptyListQuery`, which a
+type-only re-export would have dropped.
+
 ## Custom widgets
 
 Register a React component under a name, then reference it from YAML:
@@ -84,6 +112,20 @@ renderers can be registered from a plain script without rebuilding the bundle:
 host page installed an API earlier, its properties win over the library
 defaults; customizers run after the API object is installed.
 
+Customizers can also be added after the bundle has loaded: pushing onto
+`window.QuaestorCustomizations` (or assigning a new array) runs them
+immediately against the installed API, and each customizer runs at most once.
+
+```html
+<script src="/_quaestor/assets/quaestor-ui.js"></script>
+<script>
+  // Late registration - no rebuild, no reload.
+  window.QuaestorCustomizations.push((api) => {
+    api.registerWidget("rating", RatingWidget);
+  });
+</script>
+```
+
 ## Custom column renderers
 
 List cells are resolved through a renderer registry:
@@ -111,7 +153,8 @@ list:
 
 A renderer is `(value, column, record) => ReactNode`. `column.renderer` wins
 over the column `type`, so you can keep the type hint and override only the
-display.
+display. `columnRendererRegistry` mirrors `widgetRegistry`: `register`,
+`registerCustomRenderer`, `unregister`, `has`, `get`, `list` and `resolve`.
 
 ## Localization
 

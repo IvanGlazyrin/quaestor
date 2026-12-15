@@ -36,3 +36,6 @@ AGENTS.md
 DEVLOG.md
 RISK_REGISTER.md
 results/
+
+# @quaestor/spec build output (produced by npm run build, not committed)
+spec/dist/

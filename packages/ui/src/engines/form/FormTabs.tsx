@@ -1,16 +1,30 @@
-/** FormTabs — render named form tabs (SOLID: presentational). */
+/** FormTabs — render named form tabs with per-tab error feedback (SOLID: presentational). */
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FormFieldsGrid, type FieldRenderProps } from "./FormFieldsGrid";
-import { firstKey } from "./form-schema";
+import { TabErrorBadge, useTabErrorState } from "./tab-errors";
 import type { FormFields } from "@quaestor/spec";
 
-export function FormTabs({ tabs, fieldProps }: { tabs: Record<string, FormFields>; fieldProps: (name: string) => FieldRenderProps }) {
+export function FormTabs({
+  tabs,
+  fieldProps,
+  submitCount = 0,
+}: {
+  tabs: Record<string, FormFields>;
+  fieldProps: (name: string) => FieldRenderProps;
+  /** Increments on every submit attempt; re-focuses the first tab with an error. */
+  submitCount?: number;
+}) {
+  const { current, setActive, errorCounts } = useTabErrorState(tabs, fieldProps, submitCount);
+
   if (Object.keys(tabs).length === 0) return null;
   return (
-    <Tabs defaultValue={firstKey(tabs as Record<string, unknown>)}>
+    <Tabs value={current} onValueChange={setActive}>
       <TabsList>
         {Object.keys(tabs).map((t) => (
-          <TabsTrigger key={t} value={t}>{t}</TabsTrigger>
+          <TabsTrigger key={t} value={t}>
+            {t}
+            <TabErrorBadge count={errorCounts[t]} />
+          </TabsTrigger>
         ))}
       </TabsList>
       {Object.entries(tabs).map(([title, fields]) => (

@@ -1,6 +1,6 @@
 /** Date / datetime / time widgets (shadcn Calendar + Input). */
 import { useState } from "react";
-import { CalendarIcon } from "lucide-react";
+import { CalendarIcon, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -72,9 +72,16 @@ export function DateTimeWidget({ value, onChange, onBlur, disabled, readonly, na
 }
 
 function toLocalDateTimeInput(value: unknown): string {
-  if (!value) return "";
-  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)) return value.slice(0, 16);
-  const d = new Date(String(value));
+  if (value == null || value === "") return "";
+  if (typeof value === "string") {
+    // Already a local wall-clock value (no zone designator): keep it as-is.
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(value)) return value.slice(0, 16);
+    // A bare date means local midnight, not UTC midnight.
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return `${value}T00:00`;
+  }
+  // Anything with Z/offset is an instant: convert through local getters
+  // instead of slicing, which would display UTC wall time as if it were local.
+  const d = value instanceof Date ? value : typeof value === "number" ? new Date(value) : new Date(String(value));
   if (Number.isNaN(d.getTime())) return "";
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -124,15 +131,26 @@ export function formatDateRange({ from, to }: DateRangeValue): string {
 /**
  * Date range picker. The value round-trips as "from|to" (the same scalar
  * string format list filters serialize), so it stays safe for SQL columns;
- * object and array shapes are accepted on input.
+ * object and array shapes are accepted on input. Only complete ranges are
+ * emitted: an in-progress pick or a cleared range collapses to "".
  */
 export function DateRangeWidget({ value, onChange, disabled, readonly, name, schema }: WidgetProps) {
   const [open, setOpen] = useState(false);
+  // In-progress pick: kept locally so the calendar stays controlled while the
+  // form value remains "" until both ends are chosen.
+  const [pending, setPending] = useState<{ from: Date; to?: Date } | undefined>(undefined);
   const t = useT();
   const range = parseDateRange(value);
   const display = formatDateRange(range);
+  const selected = pending ?? (range.from ? { from: toDate(range.from), to: range.to ? toDate(range.to) : undefined } : undefined);
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setPending(undefined);
+      }}
+    >
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -148,15 +166,35 @@ export function DateRangeWidget({ value, onChange, disabled, readonly, name, sch
       <PopoverContent className="w-auto p-0" align="start">
         <Calendar
           mode="range"
-          selected={range.from ? { from: toDate(range.from), to: range.to ? toDate(range.to) : undefined } : undefined}
+          min={1}
+          resetOnSelect
+          selected={selected}
           onSelect={(r) => {
-            if (!r?.from) {
+            if (!r?.from || !r.to) {
+              setPending(r?.from ? { from: r.from } : undefined);
               onChange("");
               return;
             }
-            onChange(`${toIsoDate(r.from)}|${r.to ? toIsoDate(r.to) : ""}`);
+            setPending(undefined);
+            onChange(`${toIsoDate(r.from)}|${toIsoDate(r.to)}`);
+            setOpen(false);
           }}
         />
+        <div className="flex justify-end border-t p-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={disabled || readonly}
+            onClick={() => {
+              onChange("");
+              setOpen(false);
+            }}
+          >
+            <X className="mr-1 size-4" />
+            {t("common.remove")}
+          </Button>
+        </div>
       </PopoverContent>
     </Popover>
   );

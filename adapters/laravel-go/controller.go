@@ -2,9 +2,11 @@ package laravelgo
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 )
@@ -23,6 +25,8 @@ type Adapter struct {
 	UploadPermission string // optional permission key checked on POST /admin/upload
 	MaxUploadBytes   int64
 	Env              string // local|development|production; Builder only in local/development
+	// Logger receives operational errors; slog.Default() when nil.
+	Logger           *slog.Logger
 	NavigationConfig *NavigationConfig
 	Branding         *NavigationBranding
 	// Navigation optionally supplies a curated navigation tree. When set, the
@@ -93,7 +97,14 @@ func (a *Adapter) devMode() bool {
 }
 
 // RegisterRoutes wires the universal CRUD controller onto a ServeMux.
+// It panics when the Adapter is unusable (nil Loader or Repo): a route table
+// built on a misconfigured adapter silently 404s or returns empty lists.
 func (a *Adapter) RegisterRoutes(mux *http.ServeMux) {
+	if err := a.Validate(); err != nil {
+		a.logger().Error("invalid adapter configuration", "error", err)
+		panic("laravelgo: " + err.Error())
+	}
+	a.warnUnknownHookTargets()
 	base := a.baseURL()
 
 	// /admin has no dashboard of its own: land on the first resource.
@@ -155,7 +166,7 @@ func (a *Adapter) ResourceIndex(w http.ResponseWriter, r *http.Request) {
 		var err error
 		records, total, err = a.Repo.List(r.Context(), res, q)
 		if err != nil {
-			http.Error(w, "list error", http.StatusInternalServerError)
+			a.fail(w, r, http.StatusInternalServerError, "list error", err)
 			return
 		}
 		if records == nil {
@@ -231,7 +242,11 @@ func (a *Adapter) ResourceEdit(w http.ResponseWriter, r *http.Request) {
 		var err error
 		record, err = a.Repo.Find(r.Context(), res, id)
 		if err != nil {
-			http.NotFound(w, r)
+			if isRecordNotFound(err) {
+				http.NotFound(w, r)
+				return
+			}
+			a.fail(w, r, http.StatusInternalServerError, "find error", err)
 			return
 		}
 	}
@@ -262,7 +277,11 @@ func (a *Adapter) ResourcePreview(w http.ResponseWriter, r *http.Request) {
 		var err error
 		record, err = a.Repo.Find(r.Context(), res, id)
 		if err != nil {
-			http.NotFound(w, r)
+			if isRecordNotFound(err) {
+				http.NotFound(w, r)
+				return
+			}
+			a.fail(w, r, http.StatusInternalServerError, "find error", err)
 			return
 		}
 	}
@@ -285,6 +304,13 @@ func (a *Adapter) ResourcePreview(w http.ResponseWriter, r *http.Request) {
 	render(w, r, "ResourceForm", props, a.assetURL())
 }
 
+// isRecordNotFound reports a missing row from a repository Find: the
+// repository sentinel (which wraps sql.ErrNoRows) or the raw sentinel that
+// SQLRepository.Find returns.
+func isRecordNotFound(err error) bool {
+	return errors.Is(err, ErrRecordNotFound) || errors.Is(err, sql.ErrNoRows)
+}
+
 // ResourceStore POST -> create + flash + redirect.
 func (a *Adapter) ResourceStore(w http.ResponseWriter, r *http.Request) {
 	res, ok := a.resource(w, r)
@@ -297,7 +323,7 @@ func (a *Adapter) ResourceStore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := SaveForm(r.Context(), a.Repo, a.hooks(), res, data, SaveCreate, ""); err != nil {
-		http.Error(w, "create error", http.StatusInternalServerError)
+		a.fail(w, r, http.StatusInternalServerError, "create error", err)
 		return
 	}
 	base := a.baseURL() + "/" + res.Resource
@@ -319,10 +345,10 @@ func (a *Adapter) ResourceUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := SaveForm(r.Context(), a.Repo, a.hooks(), res, data, SaveUpdate, id); err != nil {
 		if errors.Is(err, ErrRecordNotFound) {
-			http.Error(w, "not found", http.StatusNotFound)
+			a.fail(w, r, http.StatusNotFound, "not found", err)
 			return
 		}
-		http.Error(w, "update error", http.StatusInternalServerError)
+		a.fail(w, r, http.StatusInternalServerError, "update error", err)
 		return
 	}
 	base := a.baseURL() + "/" + res.Resource
@@ -338,7 +364,7 @@ func (a *Adapter) ResourceDestroy(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if err := DeleteForm(r.Context(), a.Repo, a.hooks(), res, id); err != nil {
-		http.Error(w, "delete error", http.StatusInternalServerError)
+		a.fail(w, r, http.StatusInternalServerError, "delete error", err)
 		return
 	}
 	base := a.baseURL() + "/" + res.Resource
@@ -366,7 +392,7 @@ func (a *Adapter) ResourceBulkDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.Repo != nil && len(ids) > 0 {
 		if err := a.Repo.BulkDelete(r.Context(), res, ids); err != nil {
-			http.Error(w, "bulk delete error", http.StatusInternalServerError)
+			a.fail(w, r, http.StatusInternalServerError, "bulk delete error", err)
 			return
 		}
 	}

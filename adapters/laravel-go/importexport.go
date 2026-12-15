@@ -45,7 +45,7 @@ func (a *Adapter) ResourceExport(w http.ResponseWriter, r *http.Request) {
 		var err error
 		rows, _, err = a.Repo.List(r.Context(), res, q)
 		if err != nil {
-			http.Error(w, "export error", http.StatusInternalServerError)
+			a.fail(w, r, http.StatusInternalServerError, "export error", err)
 			return
 		}
 	}

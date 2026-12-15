@@ -1,5 +1,10 @@
 package laravelgo
 
+import (
+	"sort"
+	"sync"
+)
+
 // Extension hooks (Phase 2): modules can append fields/columns to a resource's
 // schema before it is sent to the frontend.
 
@@ -30,6 +35,44 @@ type Hooks struct {
 	afterUpdateHooks        map[string][]FormAfterSaveFn
 	afterDeleteHooks        map[string][]FormAfterDeleteFn
 	afterSaveRelationsHooks map[string][]FormAfterSaveFn
+
+	warned sync.Map // resource names already reported as unknown
+}
+
+// Targets returns every explicit resource name hooks are registered for
+// ("*" wildcard excluded), sorted.
+func (h *Hooks) Targets() []string {
+	seen := map[string]struct{}{}
+	addTargets(seen, h.formHooks)
+	addTargets(seen, h.listHooks)
+	addTargets(seen, h.saveHooks)
+	addTargets(seen, h.beforeCreateHooks)
+	addTargets(seen, h.beforeUpdateHooks)
+	addTargets(seen, h.afterSaveHooks)
+	addTargets(seen, h.afterCreateHooks)
+	addTargets(seen, h.afterUpdateHooks)
+	addTargets(seen, h.afterDeleteHooks)
+	addTargets(seen, h.afterSaveRelationsHooks)
+	delete(seen, "*")
+	names := make([]string, 0, len(seen))
+	for name := range seen {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func addTargets[T any](seen map[string]struct{}, hooks map[string][]T) {
+	for name := range hooks {
+		seen[name] = struct{}{}
+	}
+}
+
+// markWarned records that the unknown target was reported; it returns false
+// when it had already been reported.
+func (h *Hooks) markWarned(resource string) bool {
+	_, loaded := h.warned.LoadOrStore(resource, struct{}{})
+	return !loaded
 }
 
 // register appends fn to the resource-keyed slice in m, lazily initializing m.

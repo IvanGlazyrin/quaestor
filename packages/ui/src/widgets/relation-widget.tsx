@@ -67,46 +67,60 @@ export function RelationWidget(props: WidgetProps) {
   }
 
   const labelOf = (v: string) => combined.find((o) => String(o.value) === v)?.label ?? v;
+  const clearable = !multiple && selectedValues.length > 0 && !disabled && !readonly;
 
   return (
     <div className="space-y-2" data-name={name}>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
+      <div className="flex items-center gap-1">
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              role="combobox"
+              aria-expanded={open}
+              disabled={disabled || readonly}
+              className="w-full flex-1 justify-between font-normal"
+            >
+              {multiple ? (
+                <span className="truncate">
+                  {selectedValues.length ? t("common.selectedCount", { count: selectedValues.length }) : schema.placeholder ?? t("common.choose")}
+                </span>
+              ) : (
+                <span className="truncate">{selectedValues.length ? labelOf(selectedValues[0]) : schema.placeholder ?? t("common.choose")}</span>
+              )}
+              <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+            <Command shouldFilter={false}>
+              <CommandInput placeholder={t("common.searchPlaceholder")} value={search} onValueChange={setSearch} />
+              <CommandList>
+                <CommandEmpty>{t("common.notFound")}</CommandEmpty>
+                <CommandGroup>
+                  {filtered.map((o) => (
+                    <CommandItem key={String(o.value)} value={String(o.value)} onSelect={() => toggle(String(o.value))}>
+                      <Check className={cn("mr-2 size-4", selectedValues.includes(String(o.value)) ? "opacity-100" : "opacity-0")} />
+                      {o.label}
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              </CommandList>
+            </Command>
+          </PopoverContent>
+        </Popover>
+        {clearable && (
           <Button
             type="button"
-            variant="outline"
-            role="combobox"
-            aria-expanded={open}
-            disabled={disabled || readonly}
-            className="w-full justify-between font-normal"
+            variant="ghost"
+            size="icon"
+            aria-label={t("common.remove")}
+            onClick={() => onChange("")}
           >
-            {multiple ? (
-              <span className="truncate">
-                {selectedValues.length ? t("common.selectedCount", { count: selectedValues.length }) : schema.placeholder ?? t("common.choose")}
-              </span>
-            ) : (
-              <span className="truncate">{selectedValues.length ? labelOf(selectedValues[0]) : schema.placeholder ?? t("common.choose")}</span>
-            )}
-            <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
+            <X className="size-4" />
           </Button>
-        </PopoverTrigger>
-        <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
-          <Command shouldFilter={false}>
-            <CommandInput placeholder={t("common.searchPlaceholder")} value={search} onValueChange={setSearch} />
-            <CommandList>
-              <CommandEmpty>{t("common.notFound")}</CommandEmpty>
-              <CommandGroup>
-                {filtered.map((o) => (
-                  <CommandItem key={String(o.value)} value={String(o.value)} onSelect={() => toggle(String(o.value))}>
-                    <Check className={cn("mr-2 size-4", selectedValues.includes(String(o.value)) ? "opacity-100" : "opacity-0")} />
-                    {o.label}
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            </CommandList>
-          </Command>
-        </PopoverContent>
-      </Popover>
+        )}
+      </div>
 
       {multiple && selectedValues.length > 0 && (
         <div className="flex flex-wrap gap-1">

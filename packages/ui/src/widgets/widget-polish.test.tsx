@@ -1,8 +1,8 @@
-import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useForm, type Control } from "react-hook-form";
 import { UrlWidget, withEmptyOption } from "./basic-widgets";
-import { ButtonWidget } from "./october-widgets";
+import { AttachWidget, ButtonWidget } from "./october-widgets";
 import { FileUploadWidget } from "./fileupload-widget";
 import { RepeaterWidget } from "./repeater-widget";
 import { registerBuiltinWidgets } from "./register-builtins";
@@ -64,5 +64,53 @@ describe("widget polish", () => {
     }
     render(<Harness />);
     expect(screen.getByRole("button", { name: "Manage" })).toBeInTheDocument();
+  });
+});
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+describe("AttachWidget uploads", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("uploads the chosen file and stores the returned path when an endpoint is available", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => jsonResponse({ url: "/uploads/a.pdf" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const onChange = vi.fn();
+
+    const { container } = render(
+      <AttachWidget
+        name="attachment"
+        value=""
+        onChange={onChange}
+        uploadUrl="/admin/upload"
+        resourceName="todos"
+        schema={{ type: "attach" }}
+      />,
+    );
+
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(["x"], "a.pdf", { type: "application/pdf" })] },
+    });
+
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith("/uploads/a.pdf"));
+    expect(fetchMock.mock.calls[0][0]).toBe("/admin/upload?resource=todos");
+  });
+
+  it("warns that the file is not uploaded when no endpoint is configured", () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <AttachWidget name="attachment" value="" onChange={onChange} schema={{ type: "attach" }} />,
+    );
+
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(["x"], "a.pdf")] },
+    });
+
+    expect(onChange).toHaveBeenCalledWith("a.pdf");
+    expect(screen.getByText(/not uploaded/i)).toBeInTheDocument();
   });
 });

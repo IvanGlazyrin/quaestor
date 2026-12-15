@@ -153,7 +153,9 @@ export function SegmentedWidget({ value, onChange, schema, disabled, readonly, n
       variant="outline"
       value={value == null ? "" : String(value)}
       onValueChange={(v) => {
-        if (v) onChange(v);
+        // Radix emits "" when the active segment is toggled off; forward it so
+        // the value can return to empty (matching select's empty option).
+        onChange(v ?? "");
       }}
       disabled={disabled || readonly}
       aria-label={schema.label ?? name}

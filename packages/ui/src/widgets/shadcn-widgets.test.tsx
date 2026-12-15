@@ -110,6 +110,21 @@ describe("SegmentedWidget", () => {
     fireEvent.click(screen.getByText("Off"));
     expect(onChange).toHaveBeenCalledWith("off");
   });
+
+  it("clears the selection when the active segment is toggled off", () => {
+    const onChange = vi.fn();
+    render(
+      <SegmentedWidget
+        name="mode"
+        value="on"
+        onChange={onChange}
+        schema={{ type: "segmented", options: [{ value: "on", label: "On" }, { value: "off", label: "Off" }] }}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("On"));
+    expect(onChange).toHaveBeenCalledWith("");
+  });
 });
 
 describe("DateRangeWidget", () => {

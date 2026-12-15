@@ -1,5 +1,7 @@
 /** Built-in basic widgets backed by shadcn/ui controls. */
+import { X } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -32,6 +34,23 @@ export function TextWidget({ value, onChange, onBlur, schema, disabled, readonly
   );
 }
 
+/** Email input (`type="email"`), same contract as text. */
+export function EmailWidget({ value, onChange, onBlur, schema, disabled, readonly, name }: WidgetProps<string>) {
+  return (
+    <Input
+      id={name}
+      name={name}
+      type="email"
+      value={value ?? ""}
+      placeholder={schema.placeholder}
+      disabled={disabled}
+      readOnly={readonly}
+      onChange={(e) => onChange(e.target.value)}
+      onBlur={onBlur}
+    />
+  );
+}
+
 /** URL input (`type="url"`), same contract as text. */
 export function UrlWidget({ value, onChange, onBlur, schema, disabled, readonly, name }: WidgetProps<string>) {
   return (
@@ -47,10 +66,6 @@ export function UrlWidget({ value, onChange, onBlur, schema, disabled, readonly,
       onBlur={onBlur}
     />
   );
-}
-
-export function EmailWidget(props: WidgetProps<string>) {
-  return <TextWidget {...props} schema={{ ...props.schema, type: "email" }} />;
 }
 
 export function PasswordWidget({ value, onChange, onBlur, schema, disabled, readonly, name }: WidgetProps<string>) {
@@ -154,7 +169,8 @@ export function SelectWidget({ value, onChange, schema, disabled, readonly, name
   const t = useT();
   const opts = withEmptyOption(normalizeOptions(schema, options), schema.emptyOption);
   const selected = value == null || value === "" ? (schema.emptyOption ? EMPTY_SELECT_VALUE : "") : String(value);
-  return (
+  const hasValue = value != null && value !== "";
+  const select = (
     <Select
       name={name}
       value={selected}
@@ -176,6 +192,17 @@ export function SelectWidget({ value, onChange, schema, disabled, readonly, name
         ))}
       </SelectContent>
     </Select>
+  );
+  // The empty option is the way back to empty when configured; otherwise
+  // offer an explicit clear control so a picked value is never a dead end.
+  if (!hasValue || schema.emptyOption || disabled || readonly) return select;
+  return (
+    <div className="flex items-center gap-1">
+      <div className="min-w-0 flex-1">{select}</div>
+      <Button type="button" variant="ghost" size="icon" aria-label={t("common.remove")} onClick={() => onChange("")}>
+        <X className="size-4" />
+      </Button>
+    </div>
   );
 }
 

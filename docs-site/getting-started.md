@@ -22,7 +22,7 @@ requirements → install → configure → first resource → result.
 Add the Go adapter to your application:
 
 ```bash
-go get github.com/quaestor/laravel-go
+go get github.com/IvanGlazyrin/quaestor/adapters/laravel-go
 ```
 
 If you are working on this repository instead, see
@@ -41,7 +41,7 @@ import (
     "net/http"
 
     _ "github.com/go-sql-driver/mysql"
-    laravelgo "github.com/quaestor/laravel-go"
+    laravelgo "github.com/IvanGlazyrin/quaestor/adapters/laravel-go"
 )
 
 func main() {
@@ -73,6 +73,13 @@ func main() {
 Install the MySQL driver with `go get github.com/go-sql-driver/mysql` (use
 `DialectPostgres` + `github.com/jackc/pgx` for PostgreSQL). Every option is
 explained on the [Configuration](/configuration) page.
+
+`Env` also controls diagnostics. In `local`/`development`, handler errors are
+logged and their text is appended to the HTTP response, unknown YAML keys and
+hooks that target a missing resource are logged as warnings, and the Builder is
+available. In `production`, errors are still logged (via `Adapter.Logger`,
+`slog.Default()` by default) but responses stay generic, so SQL and file paths
+never reach the client.
 
 The example leaves `Perms` unset, which allows every request - fine for local
 development, but add a permission checker before deploying
@@ -120,7 +127,11 @@ Run your app and open `http://localhost:8000/admin/todos`:
 
 If the resource does not appear, check that the YAML validates:
 `loader.Load()` returns an error for invalid identifiers or malformed
-relation metadata (unknown keys are ignored by the Go adapter).
+relation metadata. With `Env: "local"` or `"development"` the Go adapter also
+logs a warning for each unknown YAML key and for hooks that target a resource
+that does not exist, so typos are reported instead of silently ignored.
+`RegisterRoutes`/`Handler` refuse to mount an adapter with a nil `Loader` or
+`Repo` and panic with an explicit message.
 
 ## Next
 

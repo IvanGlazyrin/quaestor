@@ -61,7 +61,8 @@ class Validation
                 if (filter_var($s, FILTER_VALIDATE_INT) === false) return "$label должно быть целым числом.";
                 break;
             case 'boolean':
-                if (!filter_var($s, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) === false && !in_array($s, ['0','1','true','false'], true) && !is_bool($value)) return "$label должно быть булевым.";
+                // Laravel/October semantics: true, false, 0, 1, "0", "1" (strict).
+                if (!in_array($value, [true, false, 0, 1, '0', '1'], true)) return "$label должно быть булевым.";
                 break;
             case 'email':
                 if (!filter_var($s, FILTER_VALIDATE_EMAIL)) return "$label должно быть корректным email.";

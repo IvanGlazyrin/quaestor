@@ -35,6 +35,21 @@ describe("buildListParams", () => {
     expect(p["filters[period]"]).toBe("2024-01-01|2024-01-31");
     expect(p["filters[open]"]).toBeUndefined();
   });
+
+  it("passes scalar daterange strings through unchanged", () => {
+    const p = buildListParams({
+      page: 1,
+      perPage: 15,
+      filters: { period: "2024-01-01|2024-01-31" },
+    });
+    expect(p["filters[period]"]).toBe("2024-01-01|2024-01-31");
+  });
+
+  it("keeps multi-value arrays comma-joined (not a date range)", () => {
+    const p = buildListParams({ page: 1, perPage: 15, filters: { tags: ["a", "b"], empty: [] } });
+    expect(p["filters[tags]"]).toBe("a,b");
+    expect(p["filters[empty]"]).toBeUndefined();
+  });
 });
 
 describe("toggleSort", () => {

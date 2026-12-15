@@ -61,6 +61,13 @@ export function FormEngine(props: FormEngineProps) {
     form, record, serverErrors, method, submitUrl, mode, onSubmit,
   });
 
+  // Tabs need to know a submit happened even when the failing tab is unmounted.
+  const [submitCount, setSubmitCount] = useState(0);
+  const onSubmitAttempt = (e: React.FormEvent<HTMLFormElement>) => {
+    setSubmitCount((count) => count + 1);
+    return handleSubmit(e);
+  };
+
   const renderRelationManager = (name: string, schema: FieldSchema) => {
     if (!schema.relationManager) return null;
     // normalizeResource fills an absent relation with "" — fall back on the field name.
@@ -104,17 +111,17 @@ export function FormEngine(props: FormEngineProps) {
   const hasSecondary = Object.keys(secondaryTabs).length > 0;
 
   return (
-    <form onSubmit={handleSubmit} className={className} noValidate>
+    <form onSubmit={onSubmitAttempt} className={className} noValidate>
       <div className={hasSecondary ? "grid grid-cols-1 gap-6 lg:grid-cols-3" : "grid grid-cols-1 gap-6"}>
         <div className="space-y-6 lg:col-span-2">
           {Object.keys(mainFields).length > 0 && <FormFieldsGrid fields={mainFields} fieldProps={fieldProps} />}
-          <FormTabs tabs={tabs} fieldProps={fieldProps} />
+          <FormTabs tabs={tabs} fieldProps={fieldProps} submitCount={submitCount} />
           {!isPreview && <SubmitBar processing={processing} mode={mode} submitLabel={submitLabel} cancelUrl={cancelUrl} baseUrl={baseUrl} />}
         </div>
 
         {hasSecondary && (
           <aside className="space-y-4">
-            <FormSecondaryTabs tabs={secondaryTabs} fieldProps={fieldProps} />
+            <FormSecondaryTabs tabs={secondaryTabs} fieldProps={fieldProps} submitCount={submitCount} />
             {secondarySidebar}
           </aside>
         )}

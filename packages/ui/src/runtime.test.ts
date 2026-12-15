@@ -39,4 +39,41 @@ describe("window.Quaestor runtime API", () => {
     expect(api.widgetRegistry).toBe(widgetRegistry);
     expect(target.Quaestor).toBe(api);
   });
+
+  it("runs customizers pushed after install", () => {
+    const target = fakeWindow();
+    const api = installQuaestorRuntime(target);
+    const late = vi.fn((runtime) => {
+      runtime.registerWidget("late", () => null);
+    });
+
+    target.QuaestorCustomizations!.push(late);
+
+    expect(late).toHaveBeenCalledWith(api);
+    expect(widgetRegistry.has("late")).toBe(true);
+  });
+
+  it("runs customizers assigned after install", () => {
+    const target = fakeWindow();
+    const api = installQuaestorRuntime(target);
+    const late = vi.fn();
+
+    target.QuaestorCustomizations = [late];
+
+    expect(late).toHaveBeenCalledWith(api);
+    expect(target.QuaestorCustomizations).toHaveLength(1);
+    expect(target.QuaestorCustomizations![0]).toBe(late);
+  });
+
+  it("never runs the same customizer twice, even across installs", () => {
+    const target = fakeWindow();
+    const customizer = vi.fn();
+    target.QuaestorCustomizations = [customizer];
+
+    installQuaestorRuntime(target);
+    installQuaestorRuntime(target);
+    target.QuaestorCustomizations!.push(customizer);
+
+    expect(customizer).toHaveBeenCalledTimes(1);
+  });
 });

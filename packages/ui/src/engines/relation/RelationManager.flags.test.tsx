@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { RelationManager } from "./RelationManager";
 import type { RelationManagerSchema } from "@quaestor/spec";
@@ -77,6 +77,7 @@ describe("RelationManager async failures", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
     fireEvent.click(screen.getByRole("button", { name: "Отвязать" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Отвязать" }));
 
     await waitFor(() => expect(errorSpy).toHaveBeenCalledWith("Не удалось обновить связи"));
   });
@@ -95,6 +96,7 @@ describe("RelationManager async failures", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
     fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Удалить" }));
 
     await waitFor(() => expect(errorSpy).toHaveBeenCalledWith("Не удалось обновить связи"));
   });
@@ -136,5 +138,80 @@ describe("RelationManager async failures", () => {
 
     await waitFor(() => expect(errorSpy).toHaveBeenCalledWith("Не удалось обновить связи"));
     expect(screen.getByText("Pivot-поля")).toBeInTheDocument();
+  });
+});
+
+describe("RelationManager destructive confirmations", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function renderAttached(overrides: Partial<React.ComponentProps<typeof RelationManager>> = {}) {
+    return render(
+      <RelationManager
+        schema={base}
+        relation="tags"
+        attached={[{ id: 1, name: "Tag" }]}
+        onDetach={vi.fn()}
+        onDelete={vi.fn()}
+        {...overrides}
+      />,
+    );
+  }
+
+  it("asks for confirmation before detaching and does nothing on cancel", async () => {
+    const onDetach = vi.fn();
+    renderAttached({ onDetach });
+    fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Отвязать" }));
+    expect(onDetach).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Отмена" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(onDetach).not.toHaveBeenCalled();
+  });
+
+  it("detaches only after confirming", async () => {
+    const onDetach = vi.fn();
+    renderAttached({ onDetach });
+    fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Отвязать" }));
+    const dialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Отвязать" }));
+
+    await waitFor(() => expect(onDetach).toHaveBeenCalledWith(1));
+  });
+
+  it("disables the dialog actions while the detach is pending", async () => {
+    let resolve!: () => void;
+    const onDetach = vi.fn(() => new Promise<void>((r) => { resolve = r; }));
+    renderAttached({ onDetach });
+    fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Отвязать" }));
+    const dialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Отвязать" }));
+
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: /Отвязать/ })).toBeDisabled());
+    expect(within(dialog).getByRole("button", { name: "Отмена" })).toBeDisabled();
+
+    resolve();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  });
+
+  it("asks for confirmation before deleting a related record", async () => {
+    const onDelete = vi.fn();
+    renderAttached({ onDelete });
+    fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
+    expect(onDelete).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Удалить" }));
+
+    await waitFor(() => expect(onDelete).toHaveBeenCalledWith(1));
   });
 });

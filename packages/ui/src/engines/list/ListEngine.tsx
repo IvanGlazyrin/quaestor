@@ -57,7 +57,7 @@ export function ListEngine(props: ListEngineProps) {
   const rowClickable = !props.mock && Boolean(onRowClick || list.recordUrl || list.recordOnClick || props.rowClickToEdit);
   const canBulkDelete = canDelete && (list.bulkActions ?? ["delete"]).includes("delete");
 
-  const onRowClickEdit = (record: ResourceRecord, e: React.MouseEvent) => {
+  const onRowClickEdit = (record: ResourceRecord, e: React.MouseEvent | React.KeyboardEvent) => {
     const target = e.target as HTMLElement;
     if (target.closest("button, a, input, label, [role='checkbox'], [data-no-row-click]")) return;
     if (onRowClick) { onRowClick(record); return; }
@@ -82,9 +82,16 @@ export function ListEngine(props: ListEngineProps) {
   };
 
   const runBulkDelete = async () => {
-    if (onBulkDelete) await onBulkDelete(selectedIds);
-    else bulkDeleteUrl(baseUrl, selectedIds, mock);
-    setRowSelection({});
+    if (onBulkDelete) {
+      // A rejection propagates to BulkActions (error toast, dialog stays open)
+      // and leaves the selection intact so the user can retry.
+      await onBulkDelete(selectedIds);
+      setRowSelection({});
+      return;
+    }
+    // Inertia visit: the server response re-renders the list, so keep the
+    // selection until it does — a failed request must not silently drop it.
+    bulkDeleteUrl(baseUrl, selectedIds, mock);
   };
 
   const exportable = list.exportable === true;

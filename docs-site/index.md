@@ -54,7 +54,8 @@ generates whitelisted SQL and renders the same React UI through Inertia props
 
 - **Spec** (`spec/`) - the shared TypeScript contract and JSON Schema.
 - **UI core** (`packages/ui/`, `@quaestor/ui`) - React + shadcn/ui + Inertia,
-  embedding as a static bundle.
+  importable as a library entry inside the workspace (the package is private,
+  not published) and embeddable as a static bundle for backends.
 - **Adapters** (`adapters/`) - Go (reference), PHP and Rust implementations of
   the same contract.
 

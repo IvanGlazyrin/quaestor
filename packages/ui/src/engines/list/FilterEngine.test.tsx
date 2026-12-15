@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { FilterEngine } from "./FilterEngine";
 import type { FilterSchema } from "@quaestor/spec";
 
@@ -28,11 +28,130 @@ describe("FilterEngine", () => {
     expect(screen.getByText("Статус")).toBeInTheDocument();
   });
 
-  it("emits number values", () => {
+  it("emits number values after the debounce", () => {
+    vi.useFakeTimers();
+    try {
+      const onChange = vi.fn();
+      render(<FilterEngine filters={filters} value={{}} onChange={onChange} />);
+      fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "5" } });
+      expect(onChange).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(300));
+      expect(onChange).toHaveBeenCalledWith({ qty: "5" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("debounces text typing into a single change", () => {
+    vi.useFakeTimers();
+    try {
+      const onChange = vi.fn();
+      const textFilters: FilterSchema[] = [{ name: "q", label: "Поиск", type: "text" }];
+      render(<FilterEngine filters={textFilters} value={{}} onChange={onChange} />);
+      const input = screen.getByRole("textbox");
+      fireEvent.change(input, { target: { value: "a" } });
+      fireEvent.change(input, { target: { value: "ab" } });
+      fireEvent.change(input, { target: { value: "abc" } });
+      expect(onChange).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(299));
+      expect(onChange).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(1));
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(onChange).toHaveBeenCalledWith({ q: "abc" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("applies text input immediately on Enter and on blur", () => {
+    vi.useFakeTimers();
+    try {
+      const onChange = vi.fn();
+      const textFilters: FilterSchema[] = [{ name: "q", label: "Поиск", type: "text" }];
+      render(<FilterEngine filters={textFilters} value={{}} onChange={onChange} />);
+      const input = screen.getByRole("textbox");
+      fireEvent.change(input, { target: { value: "abc" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(onChange).toHaveBeenCalledWith({ q: "abc" });
+
+      fireEvent.change(input, { target: { value: "abcd" } });
+      fireEvent.blur(input);
+      expect(onChange).toHaveBeenCalledTimes(2);
+      expect(onChange).toHaveBeenLastCalledWith({ q: "abcd" });
+      // The flushed debounce must not fire a second time.
+      act(() => vi.advanceTimersByTime(300));
+      expect(onChange).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows a pending hint while the debounce is running", () => {
+    vi.useFakeTimers();
+    try {
+      const textFilters: FilterSchema[] = [{ name: "q", label: "Поиск", type: "text" }];
+      render(<FilterEngine filters={textFilters} value={{}} onChange={() => {}} />);
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "a" } });
+      expect(screen.getByRole("status")).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(300));
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("applies date and checkbox filters immediately", () => {
     const onChange = vi.fn();
-    render(<FilterEngine filters={filters} value={{}} onChange={onChange} />);
-    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "5" } });
-    expect(onChange).toHaveBeenCalledWith({ qty: "5" });
+    const { rerender } = render(
+      <FilterEngine filters={[{ name: "day", label: "День", type: "date" }]} value={{}} onChange={onChange} />,
+    );
+    fireEvent.change(screen.getByLabelText("День"), { target: { value: "2024-05-01" } });
+    expect(onChange).toHaveBeenCalledWith({ day: "2024-05-01" });
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    onChange.mockClear();
+    rerender(<FilterEngine filters={[{ name: "active", label: "Активен", type: "checkbox" }]} value={{}} onChange={onChange} />);
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(onChange).toHaveBeenCalledWith({ active: true });
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("absorbs a pending text draft when a sibling filter changes immediately", () => {
+    vi.useFakeTimers();
+    try {
+      const onChange = vi.fn();
+      const mixed: FilterSchema[] = [
+        { name: "q", label: "Поиск", type: "text" },
+        { name: "active", label: "Активен", type: "checkbox" },
+      ];
+      render(<FilterEngine filters={mixed} value={{}} onChange={onChange} />);
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "abc" } });
+      fireEvent.click(screen.getByRole("checkbox"));
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(onChange).toHaveBeenCalledWith({ q: "abc", active: true });
+      // The absorbed draft must not fire a second navigation.
+      act(() => vi.advanceTimersByTime(300));
+      expect(onChange).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("displays array, string and object daterange shapes", () => {
+    const rangeFilters: FilterSchema[] = [{ name: "period", label: "Период", type: "daterange" }];
+    const { rerender } = render(<FilterEngine filters={rangeFilters} value={{ period: ["2024-01-01", "2024-01-31"] }} onChange={() => {}} />);
+    expect(screen.getByLabelText("Период: с")).toHaveValue("2024-01-01");
+    expect(screen.getByLabelText("Период: по")).toHaveValue("2024-01-31");
+
+    rerender(<FilterEngine filters={rangeFilters} value={{ period: "2024-02-01|2024-02-29" }} onChange={() => {}} />);
+    expect(screen.getByLabelText("Период: с")).toHaveValue("2024-02-01");
+    expect(screen.getByLabelText("Период: по")).toHaveValue("2024-02-29");
+
+    rerender(<FilterEngine filters={rangeFilters} value={{ period: { from: "2024-03-01", to: "2024-03-31" } }} onChange={() => {}} />);
+    expect(screen.getByLabelText("Период: с")).toHaveValue("2024-03-01");
+    expect(screen.getByLabelText("Период: по")).toHaveValue("2024-03-31");
   });
 
   it("emits a from|to date range object and clears it when both are empty", () => {

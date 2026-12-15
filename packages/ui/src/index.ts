@@ -1,9 +1,11 @@
 /**
  * @quaestor/ui — framework-agnostic React + TS + shadcn/ui + Inertia UI core.
  * Public API. Depends ONLY on @quaestor/spec.
+ *
+ * This is the library entry (`dist/lib/index.js`). The standalone embed
+ * bundle used by backend adapters is built separately from `src/app.tsx`.
+ * Styles are not imported here: consumers import `@quaestor/ui/styles.css`.
  */
-
-import "./styles/globals.css";
 
 /* Pages */
 export { default as ResourceIndex } from "./pages/ResourceIndex";
@@ -11,6 +13,23 @@ export type { ResourceIndexProps } from "./pages/ResourceIndex";
 export { default as ResourceForm } from "./pages/ResourceForm";
 export type { ResourceFormProps } from "./pages/ResourceForm";
 export { default as Builder } from "./pages/Builder";
+
+/* UI primitives (for custom widgets / host components) */
+export { Button, buttonVariants } from "./components/ui/button";
+export { Input } from "./components/ui/input";
+export {
+  Field,
+  FieldLabel,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLegend,
+  FieldSeparator,
+  FieldSet,
+  FieldContent,
+  FieldTitle,
+} from "./components/ui/field";
+export { cn } from "./lib/utils";
 
 /* Engines */
 export { ListEngine } from "./engines/list/ListEngine";
@@ -54,3 +73,5 @@ export { normalizeOptions, schemaOptions, toSelectOption } from "./lib/options";
 
 /* Re-export the contract (single source of truth) */
 export type * from "@quaestor/spec";
+/* `export type *` drops runtime values; re-export spec helpers explicitly. */
+export { emptyListQuery } from "@quaestor/spec";

@@ -1,6 +1,9 @@
 package laravelgo
 
-import "net/http"
+import (
+	"fmt"
+	"net/http"
+)
 
 // relation resolves the resource + RelationManager named by the URL.
 func (a *Adapter) relation(w http.ResponseWriter, r *http.Request) (*Resource, *RelationManager, bool) {
@@ -26,10 +29,11 @@ func (a *Adapter) relationContext(r *http.Request, res *Resource, m *RelationMan
 	return rc
 }
 
-func (a *Adapter) relationRepo(w http.ResponseWriter) (RelationRepository, bool) {
+func (a *Adapter) relationRepo(w http.ResponseWriter, r *http.Request) (RelationRepository, bool) {
 	rr, ok := a.Repo.(RelationRepository)
 	if !ok {
-		http.Error(w, "repository does not support relations", http.StatusServiceUnavailable)
+		a.fail(w, r, http.StatusServiceUnavailable, "repository does not support relations",
+			fmt.Errorf("Adapter.Repo %T does not implement RelationRepository", a.Repo))
 		return nil, false
 	}
 	return rr, true
@@ -60,14 +64,14 @@ func (a *Adapter) RelationIndex(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rr, ok := a.relationRepo(w)
+	rr, ok := a.relationRepo(w, r)
 	if !ok {
 		return
 	}
 	rc := a.relationContext(r, res, m)
 	data, err := a.relationData(r, rr, rc)
 	if err != nil {
-		http.Error(w, "relation query error", http.StatusInternalServerError)
+		a.fail(w, r, http.StatusInternalServerError, "relation query error", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, data)
@@ -94,7 +98,7 @@ func (a *Adapter) RelationStore(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rr, ok := a.relationRepo(w)
+	rr, ok := a.relationRepo(w, r)
 	if !ok {
 		return
 	}
@@ -110,20 +114,20 @@ func (a *Adapter) RelationStore(w http.ResponseWriter, r *http.Request) {
 		pivot := asMap(body["pivot"])
 		for _, id := range ids {
 			if err := rr.Attach(r.Context(), rc, id, pivot); err != nil {
-				http.Error(w, "attach error", http.StatusBadRequest)
+				a.fail(w, r, http.StatusBadRequest, "attach error", err)
 				return
 			}
 		}
 	}
 	if data, ok := body["data"].(map[string]any); ok {
 		if _, err := rr.CreateRelated(r.Context(), rc, data); err != nil {
-			http.Error(w, "create related error", http.StatusBadRequest)
+			a.fail(w, r, http.StatusBadRequest, "create related error", err)
 			return
 		}
 	}
 	data, err := a.relationData(r, rr, rc)
 	if err != nil {
-		http.Error(w, "relation query error", http.StatusInternalServerError)
+		a.fail(w, r, http.StatusInternalServerError, "relation query error", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, data)
@@ -135,7 +139,7 @@ func (a *Adapter) RelationUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rr, ok := a.relationRepo(w)
+	rr, ok := a.relationRepo(w, r)
 	if !ok {
 		return
 	}
@@ -145,18 +149,19 @@ func (a *Adapter) RelationUpdate(w http.ResponseWriter, r *http.Request) {
 	if pivot, ok := body["pivot"].(map[string]any); ok {
 		pr, ok := rr.(PivotRepository)
 		if !ok {
-			http.Error(w, "update pivot error", http.StatusBadRequest)
+			a.fail(w, r, http.StatusBadRequest, "update pivot error",
+				fmt.Errorf("relation repository %T does not implement PivotRepository", rr))
 			return
 		}
 		if err := pr.UpdatePivot(r.Context(), rc, r.PathValue("relatedId"), pivot); err != nil {
-			http.Error(w, "update pivot error", http.StatusBadRequest)
+			a.fail(w, r, http.StatusBadRequest, "update pivot error", err)
 			return
 		}
 		updated = true
 	}
 	if data, ok := body["data"].(map[string]any); ok {
 		if err := rr.UpdateRelated(r.Context(), rc, r.PathValue("relatedId"), data); err != nil {
-			http.Error(w, "update related error", http.StatusBadRequest)
+			a.fail(w, r, http.StatusBadRequest, "update related error", err)
 			return
 		}
 		updated = true
@@ -164,13 +169,13 @@ func (a *Adapter) RelationUpdate(w http.ResponseWriter, r *http.Request) {
 	if !updated {
 		// Backwards-compatible: the request body itself was the related record.
 		if err := rr.UpdateRelated(r.Context(), rc, r.PathValue("relatedId"), body); err != nil {
-			http.Error(w, "update related error", http.StatusBadRequest)
+			a.fail(w, r, http.StatusBadRequest, "update related error", err)
 			return
 		}
 	}
 	data, err := a.relationData(r, rr, rc)
 	if err != nil {
-		http.Error(w, "relation query error", http.StatusInternalServerError)
+		a.fail(w, r, http.StatusInternalServerError, "relation query error", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, data)
@@ -182,7 +187,7 @@ func (a *Adapter) RelationDestroy(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rr, ok := a.relationRepo(w)
+	rr, ok := a.relationRepo(w, r)
 	if !ok {
 		return
 	}
@@ -201,12 +206,12 @@ func (a *Adapter) RelationDestroy(w http.ResponseWriter, r *http.Request) {
 		err = rr.DeleteRelated(r.Context(), rc, relatedID)
 	}
 	if err != nil {
-		http.Error(w, "delete related error", http.StatusBadRequest)
+		a.fail(w, r, http.StatusBadRequest, "delete related error", err)
 		return
 	}
 	data, err := a.relationData(r, rr, rc)
 	if err != nil {
-		http.Error(w, "relation query error", http.StatusInternalServerError)
+		a.fail(w, r, http.StatusInternalServerError, "relation query error", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, data)

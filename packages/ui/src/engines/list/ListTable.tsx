@@ -6,7 +6,7 @@ import type { ResourceRecord } from "@quaestor/spec";
 
 export function ListTable({
   table, columnCount, rowClickable, onRowClick, noRecordsMessage,
-}: { table: Table<ResourceRecord>; columnCount: number; rowClickable?: boolean; onRowClick?: (record: ResourceRecord, e: React.MouseEvent) => void; noRecordsMessage?: string }) {
+}: { table: Table<ResourceRecord>; columnCount: number; rowClickable?: boolean; onRowClick?: (record: ResourceRecord, e: React.MouseEvent | React.KeyboardEvent) => void; noRecordsMessage?: string }) {
   const t = useT();
   return (
     <div className="rounded-lg border">
@@ -28,8 +28,17 @@ export function ListTable({
               <TableRow
                 key={row.id}
                 data-state={row.getIsSelected() ? "selected" : undefined}
-                className={rowClickable ? "cursor-pointer hover:bg-accent/50" : undefined}
+                className={rowClickable ? "cursor-pointer hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset" : undefined}
+                tabIndex={rowClickable ? 0 : undefined}
                 onClick={rowClickable ? (e) => onRowClick?.(row.original, e) : undefined}
+                onKeyDown={rowClickable ? (e) => {
+                  // Only when the row itself has focus; keys from inner controls stay theirs.
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key !== "Enter" && e.key !== " ") return;
+                  // Space would otherwise scroll the page.
+                  e.preventDefault();
+                  onRowClick?.(row.original, e);
+                } : undefined}
               >
                 {row.getVisibleCells().map((cell) => (
                   <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>

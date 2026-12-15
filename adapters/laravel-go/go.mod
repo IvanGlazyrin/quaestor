@@ -1,4 +1,4 @@
-module github.com/quaestor/laravel-go
+module github.com/IvanGlazyrin/quaestor/adapters/laravel-go
 
 go 1.27
 

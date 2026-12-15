@@ -16,12 +16,22 @@ export class ColumnRendererRegistry {
     return this.register(name, renderer);
   }
 
+  unregister(name: string): this {
+    this.renderers.delete(name);
+    return this;
+  }
+
   has(name: string): boolean {
     return this.renderers.has(name);
   }
 
   get(name: string): ColumnRenderer | undefined {
     return this.renderers.get(name);
+  }
+
+  /** Registered renderer names, sorted for stable display/debugging. */
+  list(): string[] {
+    return [...this.renderers.keys()].sort();
   }
 
   /** `column.renderer` name wins; else type renderer; else undefined. */

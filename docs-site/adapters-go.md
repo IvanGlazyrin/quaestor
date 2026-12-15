@@ -8,16 +8,17 @@ description: The Go adapter for Quaestor - Adapter fields, routes, repository
 
 # Go adapter
 
-`adapters/laravel-go` - the reference implementation (`github.com/quaestor/laravel-go`,
-Go 1.27). It embeds the prebuilt UI and serves the whole admin panel.
+`adapters/laravel-go` - the reference implementation
+(`github.com/IvanGlazyrin/quaestor/adapters/laravel-go`, Go 1.27). It embeds the
+prebuilt UI and serves the whole admin panel.
 
 ## Adapter fields
 
 Every `Adapter` field (`Loader`, `Repo`, `Hooks`, `Perms`, `Dialect`,
 `BaseURL`, `AssetURL`, uploads, `Navigation` / `NavigationFunc`,
 `NavigationConfig`, `Branding`, `Permissions`, `Locale` / `Translations`,
-`Env`, `Introspector`, `ResourceDir`) is documented with its default on the
-[Configuration](/configuration) page.
+`Env`, `Logger`, `Introspector`, `ResourceDir`) is documented with its default
+on the [Configuration](/configuration) page.
 
 ## Routing
 
@@ -46,6 +47,32 @@ adapter.RegisterRoutes(mux)   // mount everything on your own mux
 | GET | `/_quaestor/uploads/{file}` |
 | GET | `/_quaestor/assets/*` |
 | GET | `/admin/builder` (dev only) |
+
+## Diagnostics
+
+`Env` decides how much detail leaves the process:
+
+- `local` / `development`: handler errors (list, create, update, delete, bulk
+  delete, export, relation actions) are logged through `Adapter.Logger`
+  (`slog.Default()` when nil) and the underlying error is appended to the 4xx/5xx
+  response. Unknown YAML keys and hook targets that do not match a loaded
+  resource are logged once as warnings. The Builder is served too.
+- `production`: the same errors are logged, but responses stay generic - SQL
+  statements, table names and paths are never sent to the client.
+
+`Adapter.Validate()` is called by `RegisterRoutes`/`Handler`; it reports a nil
+`Loader` or `Repo` and registration panics with the explicit message instead of
+serving 404s or empty lists:
+
+```go
+if err := adapter.Validate(); err != nil {
+    log.Fatal(err) // Adapter.Loader is nil: set it with NewSchemaLoader(...)
+}
+```
+
+A `SchemaLoader` in dev mode also warns about unknown keys (matching
+`spec/resource.schema.json`'s `additionalProperties: false`) and logs reload
+failures instead of dropping them.
 
 ## Repository interfaces
 
@@ -113,10 +140,11 @@ Available: `ExtendForm`, `ExtendList`, `FormExtendFields`, `FormExtendFieldsBefo
 
 ```go
 loader := laravelgo.NewSchemaLoader("admin/resources", devMode)
-err := loader.Load()        // parse + validate all YAML
+loader.Logger = slog.Default() // optional; used for dev-mode warnings
+err := loader.Load()           // parse + validate all YAML
 res, ok := loader.Get("todos")
-all := loader.Resources()    // all resources, sorted by resource name
-loader.Reload()             // hot reload in dev
+all := loader.Resources()       // all resources, sorted by resource name
+loader.Reload()                // hot reload in dev
 ```
 
 ## Packaging

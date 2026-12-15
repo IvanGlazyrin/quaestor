@@ -3,6 +3,8 @@ import { useState } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/lib/i18n";
+import { DEFAULT_UPLOAD_URL, uploadOne, withResource } from "./upload-shared";
 import type { WidgetProps } from "./widget-registry";
 import { schemaOptions } from "@/lib/options";
 
@@ -75,22 +77,53 @@ export function ButtonWidget({ schema, disabled }: WidgetProps) {
   return <Button type="button" disabled={disabled}>{label}</Button>;
 }
 
-export function AttachWidget({ value, onChange, schema, disabled, readonly, name }: WidgetProps) {
+export function AttachWidget({ value, onChange, schema, disabled, readonly, name, uploadUrl, resourceName }: WidgetProps) {
   const [pending, setPending] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState("");
+  const t = useT();
+  const endpoint = schema.uploadUrl ?? uploadUrl;
+  const canUpload = Boolean(endpoint || resourceName);
+
+  async function handleFile(file: File | null) {
+    setPending(file);
+    setError("");
+    if (!file) return;
+    if (!canUpload) {
+      // No endpoint to send the bytes to: keep the legacy contract (the file
+      // name lands in form state) and say clearly that nothing was uploaded.
+      onChange(file.name);
+      return;
+    }
+    setUploading(true);
+    try {
+      const url = withResource(endpoint ?? DEFAULT_UPLOAD_URL, resourceName);
+      onChange(await uploadOne(url, file, schema.disk));
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "";
+      setError(message === "no-path" ? t("upload.noPath") : t("upload.error"));
+    } finally {
+      setUploading(false);
+    }
+  }
+
   return (
     <div className="space-y-2" data-attach={stringValue(schema.relation ?? schema.name)}>
       <Input
         name={name}
         type="file"
         accept={schema.accept}
-        disabled={disabled || readonly}
-        onChange={(e) => {
-          const file = e.target.files?.[0] ?? null;
-          setPending(file);
-          if (file) onChange(file.name);
-        }}
+        disabled={disabled || readonly || uploading}
+        onChange={(e) => void handleFile(e.target.files?.[0] ?? null)}
       />
-      {pending && <span className="text-sm text-muted-foreground">{pending.name}</span>}
+      {uploading && <span className="text-sm text-muted-foreground">{t("common.uploading")}</span>}
+      {pending && !uploading && (
+        <span className="text-sm text-muted-foreground">
+          {pending.name}
+          {!canUpload && " (not uploaded: no upload endpoint)"}
+        </span>
+      )}
+      {error && <span className="text-sm text-destructive">{error}</span>}
       <input type="hidden" name={`${name}_existing`} value={value == null ? "" : String(value)} readOnly />
     </div>
   );

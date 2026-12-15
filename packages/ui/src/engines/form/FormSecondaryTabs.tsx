@@ -1,18 +1,28 @@
-/** FormSecondaryTabs — right-sidebar tabs (SOLID: presentational). */
+/** FormSecondaryTabs — right-sidebar tabs with per-tab error feedback (SOLID: presentational). */
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FormFieldsGrid, type FieldRenderProps } from "./FormFieldsGrid";
-import { firstKey } from "./form-schema";
+import { TabErrorBadge, useTabErrorState } from "./tab-errors";
 import type { FormFields } from "@quaestor/spec";
 
 export function FormSecondaryTabs({
-  tabs, fieldProps,
-}: { tabs: Record<string, FormFields>; fieldProps: (name: string) => FieldRenderProps }) {
+  tabs, fieldProps, submitCount = 0,
+}: {
+  tabs: Record<string, FormFields>;
+  fieldProps: (name: string) => FieldRenderProps;
+  /** Increments on every submit attempt; re-focuses the first tab with an error. */
+  submitCount?: number;
+}) {
+  const { current, setActive, errorCounts } = useTabErrorState(tabs, fieldProps, submitCount);
+
   return (
-    <Tabs defaultValue={firstKey(tabs as Record<string, unknown>)}>
+    <Tabs value={current} onValueChange={setActive}>
       <TabsList>
         {Object.keys(tabs).map((t) => (
-          <TabsTrigger key={t} value={t}>{t}</TabsTrigger>
+          <TabsTrigger key={t} value={t}>
+            {t}
+            <TabErrorBadge count={errorCounts[t]} />
+          </TabsTrigger>
         ))}
       </TabsList>
       {Object.entries(tabs).map(([title, fields]) => (

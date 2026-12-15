@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { AppLayout } from "./layout/AppLayout";
 import { FormEngine } from "./engines/form/FormEngine";
@@ -68,6 +68,8 @@ describe("AppLayout flash & FormEngine RelationManager wiring", () => {
     expect(onCreate).toHaveBeenCalledWith("sensors", { name: "Sensor C" });
 
     fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
-    expect(onDelete).toHaveBeenCalledWith("sensors", 10);
+    const confirm = await screen.findByRole("alertdialog");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Удалить" }));
+    await waitFor(() => expect(onDelete).toHaveBeenCalledWith("sensors", 10));
   });
 });

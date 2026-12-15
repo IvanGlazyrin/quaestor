@@ -1,4 +1,5 @@
 /** FilterEngine — scope/filter panel rendered from schema; emits filter changes. */
+import { useEffect, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -12,8 +13,12 @@ import {
 } from "@/components/ui/select";
 import { normalizeRawOptions, type RawOptions } from "@/lib/options";
 import { useT } from "@/lib/i18n";
+import { parseDateRange } from "@/widgets/date-widgets";
 import type { FilterSchema, SelectOption } from "@quaestor/spec";
 import { humanize } from "@/lib/format";
+
+/** Typed text/number filters settle before navigating; selects and dates apply at once. */
+const DEBOUNCE_MS = 300;
 
 export interface FilterEngineProps {
   filters: FilterSchema[];
@@ -25,13 +30,67 @@ export interface FilterEngineProps {
 
 export function FilterEngine({ filters, value, onChange, relationOptions }: FilterEngineProps) {
   const t = useT();
+  // Draft values for debounced inputs, keyed by filter name (also drives the pending hint).
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const draftsRef = useRef<Record<string, string>>({});
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Latest value seen from props, plus optimistic local updates, so a flush
+  // after 300ms does not merge into a stale snapshot.
+  const valueRef = useRef(value);
+  useEffect(() => {
+    valueRef.current = value;
+  }, [value]);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
   if (!filters.length) return null;
 
+  function clearDrafts() {
+    if (timer.current) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+    draftsRef.current = {};
+    setDrafts({});
+  }
+
+  /** Apply every pending draft in one change (timer, Enter, blur, or a sibling filter change). */
+  function flushDrafts(): Record<string, unknown> | null {
+    const pending = draftsRef.current;
+    if (!Object.keys(pending).length) return null;
+    clearDrafts();
+    const next = { ...valueRef.current };
+    for (const [name, raw] of Object.entries(pending)) {
+      if (raw === "") delete next[name];
+      else next[name] = raw;
+    }
+    valueRef.current = next;
+    return next;
+  }
+
   function set(name: string, v: unknown) {
-    const next = { ...value };
+    // Absorb pending drafts so a select change never drops freshly typed text.
+    const next = flushDrafts() ?? { ...valueRef.current };
     if (v == null || v === "" || v === false) delete next[name];
     else next[name] = v;
+    valueRef.current = next;
     onChange(next);
+  }
+
+  function setDraft(name: string, raw: string) {
+    draftsRef.current = { ...draftsRef.current, [name]: raw };
+    setDrafts(draftsRef.current);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      const next = flushDrafts();
+      if (next) onChange(next);
+    }, DEBOUNCE_MS);
+  }
+
+  function flushNow() {
+    const next = flushDrafts();
+    if (next) onChange(next);
   }
 
   return (
@@ -47,6 +106,7 @@ export function FilterEngine({ filters, value, onChange, relationOptions }: Filt
             </div>
           );
         }
+        const debounced = f.type === "text" || f.type === "number";
         return (
           <div key={f.name} className="flex flex-col gap-1">
             <Label className="text-xs">{label}</Label>
@@ -90,29 +150,37 @@ export function FilterEngine({ filters, value, onChange, relationOptions }: Filt
                   className="w-36"
                   type="date"
                   aria-label={`${label}: ${t("filter.from")}`}
-                  value={parseRange(cur).from}
-                  onChange={(e) => setRange(f.name, e.target.value, parseRange(cur).to)}
+                  value={parseDateRange(cur).from}
+                  onChange={(e) => setRange(f.name, e.target.value, parseDateRange(cur).to)}
                 />
                 <span className="text-muted-foreground">—</span>
                 <Input
                   className="w-36"
                   type="date"
                   aria-label={`${label}: ${t("filter.to")}`}
-                  value={parseRange(cur).to}
-                  onChange={(e) => setRange(f.name, parseRange(cur).from, e.target.value)}
+                  value={parseDateRange(cur).to}
+                  onChange={(e) => setRange(f.name, parseDateRange(cur).from, e.target.value)}
                 />
               </div>
             ) : (
               <Input
                 className="w-44"
+                aria-label={label}
                 type={f.type === "date" ? "date" : f.type === "number" ? "number" : "text"}
-                value={cur == null ? "" : String(cur)}
-                onChange={(e) => set(f.name, e.target.value || undefined)}
+                value={debounced ? (drafts[f.name] ?? (cur == null ? "" : String(cur))) : cur == null ? "" : String(cur)}
+                onChange={(e) => (debounced ? setDraft(f.name, e.target.value) : set(f.name, e.target.value || undefined))}
+                onBlur={debounced ? flushNow : undefined}
+                onKeyDown={debounced ? (e) => { if (e.key === "Enter") flushNow(); } : undefined}
               />
             )}
           </div>
         );
       })}
+      {Object.keys(drafts).length > 0 && (
+        <span role="status" aria-live="polite" className="text-xs text-muted-foreground">
+          Применение…
+        </span>
+      )}
     </div>
   );
 
@@ -120,16 +188,4 @@ export function FilterEngine({ filters, value, onChange, relationOptions }: Filt
     if (!from && !to) set(name, undefined);
     else set(name, { from, to });
   }
-}
-
-function parseRange(value: unknown): { from: string; to: string } {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    const raw = value as { from?: unknown; to?: unknown };
-    return { from: raw.from == null ? "" : String(raw.from), to: raw.to == null ? "" : String(raw.to) };
-  }
-  if (typeof value === "string") {
-    const [from, to] = value.split("|");
-    return { from: from ?? "", to: to ?? "" };
-  }
-  return { from: "", to: "" };
 }

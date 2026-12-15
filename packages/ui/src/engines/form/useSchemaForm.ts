@@ -3,7 +3,7 @@
  * Inertia `useForm` (transport + processing + server errors) for a schema.
  * Single server-error source. (KISS/D-SOLID; isolated transport.)
  */
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useForm, type Control, type UseFormReturn } from "react-hook-form";
 import { useForm as useInertiaForm } from "@inertiajs/react";
 import type { FormProps, FormSchema } from "@quaestor/spec";
@@ -43,10 +43,18 @@ export function useSchemaForm(args: UseSchemaFormArgs): SchemaForm {
 
   const inertia = useInertiaForm(defaults as never);
 
+  // Inertia re-sends page props as fresh objects on every visit (including a
+  // 422 validation redirect), so `defaults` changes identity even when its
+  // content is unchanged. Reset only when the semantic content really changes,
+  // otherwise everything the user typed would be wiped.
+  const defaultsKey = useMemo(() => stableStringify(defaults), [defaults]);
+  const appliedDefaultsKey = useRef(defaultsKey);
   useEffect(() => {
+    if (appliedDefaultsKey.current === defaultsKey) return;
+    appliedDefaultsKey.current = defaultsKey;
     rhf.reset(defaults);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [defaults]);
+  }, [defaultsKey]);
 
   // single source of truth: server `errors` prop + Inertia transport errors
   const mergedServerErrors = useMemo(
@@ -77,4 +85,23 @@ export function useSchemaForm(args: UseSchemaFormArgs): SchemaForm {
     processing: inertia.processing,
     handleSubmit: rhf.handleSubmit(handleValid),
   };
+}
+
+/** JSON with object keys sorted, so equal values always serialize equally. */
+function stableStringify(value: unknown): string {
+  return JSON.stringify(sortKeys(value));
+}
+
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value !== null && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    return Object.keys(source)
+      .sort()
+      .reduce<Record<string, unknown>>((acc, key) => {
+        acc[key] = sortKeys(source[key]);
+        return acc;
+      }, {});
+  }
+  return value;
 }

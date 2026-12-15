@@ -3,7 +3,7 @@
 //
 // Usage:
 //
-//	go run github.com/quaestor/laravel-go/cmd/admin-install \
+//	go run github.com/IvanGlazyrin/quaestor/adapters/laravel-go/cmd/admin-install \
 //	    -resource-dir admin/resources -ui-dist <pkg>/ui/dist -ui-source packages/ui/dist
 package main
 
@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"os"
 
-	laravelgo "github.com/quaestor/laravel-go"
+	laravelgo "github.com/IvanGlazyrin/quaestor/adapters/laravel-go"
 )
 
 func main() {
