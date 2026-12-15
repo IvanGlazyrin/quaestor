@@ -18,13 +18,14 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
 import { normalizeOptions } from "@/lib/options";
+import { withEmptyOption } from "./basic-widgets";
 import type { WidgetProps } from "./widget-registry";
 
 /** Searchable select (combobox) for long option lists. */
 export function AutocompleteWidget({ value, onChange, schema, disabled, readonly, name, options }: WidgetProps<string | number>) {
   const [open, setOpen] = useState(false);
   const t = useT();
-  const opts = normalizeOptions(schema, options);
+  const opts = withEmptyOption(normalizeOptions(schema, options), schema.emptyOption);
   const selected = opts.find((o) => String(o.value) === String(value ?? ""));
   return (
     <Popover open={open} onOpenChange={setOpen}>

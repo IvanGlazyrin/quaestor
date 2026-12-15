@@ -17,7 +17,7 @@ import {
 import { RelationWidget } from "../src/widgets/relation-widget";
 import { widgetRegistry, type WidgetProps } from "../src/widgets/widget-registry";
 import { DateWidget, DateTimeWidget, TimeWidget, DateRangeWidget } from "../src/widgets/date-widgets";
-import { AutocompleteWidget, SliderWidget, OtpWidget, SegmentedWidget } from "../src/widgets/shadcn-widgets";
+import { AutocompleteWidget, ProgressWidget, SliderWidget, OtpWidget, SegmentedWidget } from "../src/widgets/shadcn-widgets";
 import {
   SectionWidget, CheckboxListWidget, BalloonSelectorWidget,
   HintWidget, HtmlWidget, ButtonWidget, PartialWidget, AttachWidget,
@@ -103,6 +103,7 @@ function Gallery() {
   const [dateRange, setDateRange] = useState("2026-12-01|2026-12-15");
   const [autocomplete, setAutocomplete] = useState("ts");
   const [slider, setSlider] = useState(40);
+  const [progress, setProgress] = useState(65);
   const [otp, setOtp] = useState("");
   const [segment, setSegment] = useState("week");
   const [color, setColor] = useState("#4f46e5");
@@ -186,6 +187,9 @@ function Gallery() {
         </Card>
         <Card title="slider" value={slider}>
           <SliderWidget name="slider" value={slider} onChange={(v) => setSlider(Number(v))} schema={{ type: "slider", min: 0, max: 100, step: 5 }} />
+        </Card>
+        <Card title="progress" value={progress}>
+          <ProgressWidget name="progress" value={progress} onChange={(v) => setProgress(Number(v))} schema={{ type: "progress", label: "Completion" }} />
         </Card>
         <Card title="otp" value={otp}>
           <OtpWidget name="otp" value={otp} onChange={setOtp} schema={{ type: "otp", props: { length: 6 } }} />

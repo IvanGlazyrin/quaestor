@@ -56,7 +56,10 @@ function RatingWidget({ value, onChange, schema, disabled, readonly }: WidgetPro
 `disabled`, `readonly`, `error`, `options`, `control`, `uploadUrl` and
 relation helpers. Register the same name under `widget:` for aliases.
 
-You can see a live `rating` widget on the [Widgets](/widgets) page.
+The live gallery below includes the `rating` widget (the "custom -> rating"
+card) alongside the built-ins:
+
+<WidgetPreview />
 
 ### Registering at runtime
 
@@ -276,12 +279,30 @@ const navigation: NavigationGroup[] = [
 Ctrl/Cmd+K opens a command palette over the navigation tree: type to filter,
 Enter or click to go to a page. It lists only entries the current user may
 see (it consumes the same permission-filtered navigation as the sidebar), so
-it needs no extra configuration. `AppLayout` accepts `onNavigate(url)` to
-route navigation yourself; without it the palette uses the same split as the
-navigation links (Inertia `router.visit` for internal URLs,
-`window.location.assign` otherwise). Labels come from the `palette.*`
-translation keys and can be overridden with `translations` like any other UI
-text.
+it needs no extra configuration. Navigation uses the same split as the
+sidebar links (Inertia `router.visit` for internal URLs,
+`window.location.assign` otherwise); `AppLayout` does not expose a routing
+override. Labels come from the `palette.*` translation keys and can be
+overridden with `translations` like any other UI text:
+
+```tsx
+<AppLayout
+  // ...
+  translations={{
+    "palette.title": "Jump to",
+    "palette.description": "Search every page you can access",
+    "palette.placeholder": "Search pages…",
+    "palette.noResults": "No matching page.",
+  }}
+>
+  {/* page content */}
+</AppLayout>
+```
+
+The same overrides work from a backend through `Adapter.Translations` (see
+[Localization](#localization)). `CommandPalette` itself accepts
+`onNavigate(url)` for tests or custom routers, but it is an internal
+component and `AppLayout` does not forward that prop.
 
 ### Tree semantics
 

@@ -46,6 +46,9 @@ form:
     age: { label: Age, type: number, min: 0, max: 150, step: 1 }
     enabled: { label: Enabled, type: switch, default: true }
     accept_terms: { label: Accept terms, type: checkbox }
+    score: { label: Score, type: slider, min: 0, max: 100, step: 5 }
+    completion: { label: Completion, type: progress, default: 60 }
+    code: { label: Code, type: otp, props: { length: 4 } }
 ```
 
 ### Choice
@@ -68,6 +71,8 @@ form:
     priority: { label: Priority, type: radio, options: [low, normal, high] }
     roles: { label: Roles, type: checkboxlist, options: { admin: Admin, editor: Editor } }
     tags: { label: Tags, type: taglist, placeholder: Add a tag }
+    view: { label: View, type: segmented, options: [list, grid] }
+    owner: { label: Owner, type: autocomplete, options: { ts: TypeScript, go: Go, rust: Rust }, emptyOption: "Any language" }
 ```
 
 `options` accepts either an array of `{value, label}` (or plain scalars) or a
@@ -189,6 +194,11 @@ form:
     help: { label: Help, type: hint, hint: "Fill what you need" }
     banner: { label: Banner, type: html, html: "<strong>Hello</strong>" }
     docs: { label: Docs, type: partial, path: $/acme/gallery/_docs.htm }
+    advanced: { label: Advanced, type: section, collapsible: true }
+    cache_ttl: { label: Cache TTL, type: number }
+    debug: { label: Debug, type: switch }
+    legacy: { label: Legacy, type: section, collapsible: true, collapsed: true }
+    api_url: { label: API URL, type: url }
 ```
 
 ### Extension

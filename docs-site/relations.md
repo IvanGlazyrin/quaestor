@@ -30,6 +30,16 @@ per relation). `relationSearchUrl` is part of the contract and
 `RelationWidget` supports `onRelationSearch`, but the built-in pages do not
 wire it yet - hosts can pass it through `FormEngine`.
 
+```yaml
+form:
+  fields:
+    tags: { label: Tags, type: relation, multiple: true, model: tags, labelField: name }
+```
+
+With `multiple: true` each selected option is shown as a badge; hovering or
+focusing a badge opens a hover-card preview with the option label and its raw
+value.
+
 ## Relation managers
 
 ```yaml

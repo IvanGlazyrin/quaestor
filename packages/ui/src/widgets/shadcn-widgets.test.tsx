@@ -25,6 +25,22 @@ describe("AutocompleteWidget", () => {
     render(<AutocompleteWidget name="owner" value="" onChange={() => {}} disabled schema={{ type: "autocomplete" }} />);
     expect(screen.getByRole("combobox")).toBeDisabled();
   });
+
+  it("offers the configured empty option", () => {
+    const onChange = vi.fn();
+    render(
+      <AutocompleteWidget
+        name="owner"
+        value="a"
+        onChange={onChange}
+        schema={{ type: "autocomplete", options: { a: "Alpha" }, emptyOption: "None" }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("combobox"));
+    fireEvent.click(screen.getByText("None"));
+    expect(onChange).toHaveBeenCalledWith("");
+  });
 });
 
 describe("SliderWidget", () => {

@@ -25,6 +25,55 @@ implements the same `spec/inertia-contract.ts` as the Go adapter.
 
 Configuration lives in `config/quaestor.php`.
 
+## Configuration
+
+The service provider merges the package config, so an app-level copy overrides
+it. The whole file today:
+
+```php
+<?php
+
+return [
+    'resources_path' => base_path('admin/resources'),
+    'base_url' => '/admin',
+];
+```
+
+`resources_path` is the YAML resource directory; `base_url` is the route
+prefix. In `local` / `development` the `SchemaLoader` runs in dev mode and the
+Builder route is registered.
+
+## Routes and controller
+
+`QuaestorServiceProvider` registers the routes itself - there are no
+per-resource controllers:
+
+```php
+Route::middleware('web')->prefix(config('quaestor.base_url', '/admin'))->group(function () {
+    Route::get('{resource}', [AdminController::class, 'index']);
+    Route::get('{resource}/create', [AdminController::class, 'create']);
+    Route::get('{resource}/{id}/edit', [AdminController::class, 'edit']);
+    Route::post('{resource}', [AdminController::class, 'store'])->middleware(PermissionMiddleware::class . ':manage');
+    // PUT/PATCH {resource}/{id}, DELETE {resource}/{id},
+    // POST {resource}/bulk-delete, POST upload - same "manage" middleware
+});
+```
+
+Each action resolves the resource from YAML and renders an Inertia page. The
+list action is the whole pipeline in miniature:
+
+```php
+$res = $this->loader->get($resource) ?? abort(404);
+$built = QueryBuilder::select($res, $q);   // $q = page/perPage/sort/dir/search/filters
+$records = DB::select($built['sql'], $built['bindings']);
+
+return Inertia::render('ResourceIndex', [
+    'resource' => $res,
+    'records' => $records,
+    'navigation' => $this->loader->navigation('/admin', fn ($perm) => true),
+]);
+```
+
 ## Install
 
 ```json
@@ -33,7 +82,7 @@ Configuration lives in `config/quaestor.php`.
 
 ```bash
 composer install
-php artisan vendor:publish --tag=quaestor
+php artisan vendor:publish --tag=quaestor-assets
 php artisan admin:install
 ```
 

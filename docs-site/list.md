@@ -58,7 +58,6 @@ list:
     - { name: status, label: Status, type: selectable, options: { open: Open, done: Done } }
     - { name: website, label: Site, type: link }
     - { name: photo, label: Photo, type: image }
-    - { name: owner, label: Owner, renderer: avatar }
 ```
 
 | Option | Meaning |
@@ -68,7 +67,7 @@ list:
 | `type` | render hint |
 | `sortable` | allow sorting by this column |
 | `searchable` | include in the search box |
-| `renderer` | name of a custom column renderer (see [Customization](/customization)) |
+| `renderer` | column renderer name - built-in (`badge`, `avatar`) or custom (see [Customization](/customization)) |
 | `invisible`, `cssClass`, `width`, `format` | October-compatible display options |
 
 ### Column types
@@ -78,10 +77,31 @@ The contract defines `text`, `number`, `boolean`, `switch`, `date`,
 `currency`, `selectable`, `timetense`, `html` and `custom`. The UI has
 dedicated rendering for `switch`/`boolean`, `badge`, `number`, `currency`,
 `relation`, `image`, `link`, `timetense` and `selectable`; other types fall
-back to formatted text. The built-in renderers `badge` and `avatar` are also
-available by name (`renderer: badge`, `renderer: avatar` - avatar shows a
-circular image for URLs and initials otherwise). Any type can be overridden
-with `renderer`.
+back to formatted text. Any type can be overridden with `renderer`.
+
+### Built-in renderers
+
+Renderer names are built-in - pass them as `renderer` (or `type`) without
+registering anything:
+
+- `badge` - renders the value inside a secondary badge.
+- `avatar` - renders a circular avatar: an image for URL-like values
+  (`http(s)://`, `/`, `data:image/`), initials otherwise (from the value, or
+  the record's `name` / `title` / `label` when the value is empty).
+
+```yaml
+resource: users
+table: users
+label: Users
+
+list:
+  defaultSort: { field: name, dir: asc }
+  perPage: 20
+  columns:
+    - { name: name, label: Name, type: text, sortable: true }
+    - { name: status, label: Status, renderer: badge }
+    - { name: photo, label: Photo, renderer: avatar }
+```
 
 ## Filters
 

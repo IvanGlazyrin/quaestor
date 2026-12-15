@@ -61,6 +61,39 @@ adapter.RegisterRoutes(mux)   // mount everything on your own mux
 
 `SQLRepository` builds only parameterized SQL from whitelisted identifiers.
 
+## Custom repository
+
+`Adapter.Repo` is a `Repository`, so any implementation can replace
+`SQLRepository`. Wrapping it is the shortest route:
+
+```go
+// auditRepo logs deletes, then delegates to the SQL repository.
+type auditRepo struct {
+	*laravelgo.SQLRepository
+	log *log.Logger
+}
+
+// Delete overrides the promoted method; the rest of Repository is inherited.
+func (r *auditRepo) Delete(ctx context.Context, res *laravelgo.Resource, id string) error {
+	r.log.Printf("delete %s/%s", res.Resource, id)
+	return r.SQLRepository.Delete(ctx, res, id)
+}
+
+func newAdapter(db *sql.DB) *laravelgo.Adapter {
+	return &laravelgo.Adapter{
+		Loader: laravelgo.NewSchemaLoader("admin/resources", false),
+		Repo: &auditRepo{
+			SQLRepository: laravelgo.NewSQLRepository(db, laravelgo.DialectPostgres),
+			log:           log.Default(),
+		},
+	}
+}
+```
+
+Embedding also promotes the optional capabilities (`InTransaction`,
+`UpdatePivot`). Note that `InTransaction` hands its callback a plain
+`*SQLRepository`, so overrides apply only outside transactions.
+
 ## Extension hooks
 
 ```go
