@@ -63,14 +63,36 @@ Each action resolves the resource from YAML and renders an Inertia page. The
 list action is the whole pipeline in miniature:
 
 ```php
-$res = $this->loader->get($resource) ?? abort(404);
-$built = QueryBuilder::select($res, $q);   // $q = page/perPage/sort/dir/search/filters
+// AdminController::index - the list pipeline in miniature
+$res = $this->resource($resource);
+$q = [
+    'page' => max(1, (int) $r->query('page', 1)),
+    'perPage' => max(1, (int) $r->query('perPage', $list['perPage'] ?? 15)),
+    'sort' => $r->query('sort', $list['defaultSort']['field'] ?? null),
+    'dir' => in_array($r->query('dir'), ['asc', 'desc'], true) ? $r->query('dir') : ($list['defaultSort']['dir'] ?? 'asc'),
+    'search' => $r->query('search', ''),
+    'filters' => $this->safeFilters($r, $list['filters'] ?? []),
+];
+
+$built = QueryBuilder::select($res, $q);
 $records = DB::select($built['sql'], $built['bindings']);
+$total = (int) (DB::selectOne($built['countSql'], $built['countBindings'])->{'count'} ?? 0);
 
 return Inertia::render('ResourceIndex', [
     'resource' => $res,
-    'records' => $records,
-    'navigation' => $this->loader->navigation('/admin', fn ($perm) => true),
+    'records' => [                       // paginator envelope
+        'data' => array_map(fn ($x) => (array) $x, $records),
+        'total' => $total,
+        'perPage' => $q['perPage'],
+        'currentPage' => $q['page'],
+        'lastPage' => max(1, (int) ceil($total / max(1, $q['perPage']))),
+        'from' => $total ? (($q['page'] - 1) * $q['perPage'] + 1) : 0,
+        'to' => min($total, $q['page'] * $q['perPage']),
+    ],
+    'query' => $q,
+    'baseUrl' => '/admin/' . $res['resource'],
+    'navigation' => $this->navigation($r),
+    'canManage' => true,
 ]);
 ```
 

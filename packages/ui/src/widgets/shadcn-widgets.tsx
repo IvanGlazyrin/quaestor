@@ -105,7 +105,6 @@ export function ProgressWidget({ value, schema, name }: WidgetProps<number | str
   return (
     <div className="space-y-1.5" data-name={name}>
       <div className="flex items-center justify-between gap-2 text-sm">
-        {schema.label && <span className="truncate">{schema.label}</span>}
         <span className="ml-auto tabular-nums text-muted-foreground">{clamped}%</span>
       </div>
       <Progress

@@ -37,7 +37,7 @@ export function useRelationActions({
       if (!res.ok) throw new Error(`relation ${method} failed (${res.status})`);
       onData((await res.json()) as RelationManagerData);
     } catch {
-      // RelationManager does not await these callbacks — never leave a rejected promise behind.
+      // Surface failures as a toast: callers may fire-and-forget or await; never leave a rejected promise behind.
       toast.error(t("relation.failed"));
     }
   }, [url, onData, t]);

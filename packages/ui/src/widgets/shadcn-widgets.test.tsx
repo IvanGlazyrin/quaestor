@@ -58,13 +58,13 @@ describe("SliderWidget", () => {
 });
 
 describe("ProgressWidget", () => {
-  it("renders the value and the optional schema label", () => {
+  it("renders the value and a percentage readout (label is FieldRenderer's job)", () => {
     render(
       <ProgressWidget name="completion" value={42} onChange={() => {}} schema={{ type: "progress", label: "Completion" }} />,
     );
 
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
-    expect(screen.getByText("Completion")).toBeInTheDocument();
+    expect(screen.queryByText("Completion")).not.toBeInTheDocument();
     expect(screen.getByText("42%")).toBeInTheDocument();
   });
 

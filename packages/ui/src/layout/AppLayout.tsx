@@ -266,6 +266,7 @@ function AppLayoutInner({
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         currentUrl={currentUrl}
+        permissions={perms}
       />
     </div>
   );

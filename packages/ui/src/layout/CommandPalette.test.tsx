@@ -32,6 +32,14 @@ function renderPalette(props: Partial<React.ComponentProps<typeof CommandPalette
 }
 
 describe("CommandPalette", () => {
+  it("skips entries whose URL the user may not open when permissions are provided", () => {
+    expect(collectPaletteEntries(navigation, new Set(["other.view"])).map((entry) => entry.url)).toEqual([
+      "/admin/todos",
+      "/admin/todos/archive",
+      "/admin/x",
+    ]);
+  });
+
   it("collects navigable entries recursively, in order, and skips items without a URL", () => {
     expect(collectPaletteEntries(navigation).map((entry) => entry.url)).toEqual([
       "/admin/todos",

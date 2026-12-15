@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/command";
 import { useT } from "@/lib/i18n";
 import { NavigationIcon, navigationLabel } from "./NavigationTree";
-import { isCurrentPage, isInternalHref, safeLinkHref } from "./navigation";
+import { isCurrentPage, isInternalHref, safeLinkHref, canSeeNavigation } from "./navigation";
 
 export interface PaletteEntry {
   /** Stable key: logical path + url + label. */
@@ -42,13 +42,17 @@ export interface CommandPaletteProps {
   currentUrl?: string;
   /** Override navigation (tests / custom routers). Receives the raw URL. */
   onNavigate?: (url: string) => void;
+  /** Granted permission keys; entries the user may not open are not listed. */
+  permissions?: Set<string>;
 }
 
 /**
  * Flatten a navigation tree into ordered, deduplicated palette entries.
  * Items without a URL only contribute their children; cycles are guarded.
+ * With `permissions`, a URL is listed only when the user may open it - the
+ * sidebar renders denied parents as plain text, and the palette mirrors that.
  */
-export function collectPaletteEntries(groups: NavigationGroup[]): PaletteEntry[] {
+export function collectPaletteEntries(groups: NavigationGroup[], permissions?: Set<string>): PaletteEntry[] {
   const entries: PaletteEntry[] = [];
   const seen = new Set<string>();
 
@@ -58,7 +62,7 @@ export function collectPaletteEntries(groups: NavigationGroup[]): PaletteEntry[]
 
     const label = navigationLabel(item.label);
     const url = typeof item.url === "string" ? item.url.trim() : "";
-    if (url) {
+    if (url && (!permissions || canSeeNavigation(item, permissions))) {
       const id = `${path}|${url}|${label}`;
       if (!seen.has(id)) {
         seen.add(id);
@@ -91,9 +95,9 @@ function groupEntries(entries: PaletteEntry[]): Array<[string, PaletteEntry[]]> 
   return [...grouped.entries()];
 }
 
-export function CommandPalette({ groups, open, onOpenChange, currentUrl, onNavigate }: CommandPaletteProps) {
+export function CommandPalette({ groups, open, onOpenChange, currentUrl, onNavigate, permissions }: CommandPaletteProps) {
   const t = useT();
-  const entries = collectPaletteEntries(groups);
+  const entries = collectPaletteEntries(groups, permissions);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {

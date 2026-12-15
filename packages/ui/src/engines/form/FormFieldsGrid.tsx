@@ -1,9 +1,11 @@
 /** FormFieldsGrid — 2-col grid rendering a set of fields (SOLID: presentational). */
-import { useWatch } from "react-hook-form";
+import { useEffect, useState } from "react";
+import { useFormState, useWatch } from "react-hook-form";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { FieldRenderer } from "./field-renderer";
 import { isCollapsibleSection, sectionStartsCollapsed } from "./form-schema";
 import { getterFrom, isFieldVisible } from "@/lib/conditional";
+import { getPath } from "@/lib/format";
 import type { FieldSchema, FormFields } from "@quaestor/spec";
 import type { FieldRendererProps } from "./field-renderer";
 
@@ -79,6 +81,14 @@ function CollapsibleSection({
   const { control } = fieldProps(name);
   // Sections honour dependsOn/trigger like regular fields do inside FieldRenderer.
   const values = (useWatch({ control }) ?? {}) as Record<string, unknown>;
+  // A collapsed section unmounts its fields but the resolver still validates
+  // them, so submitting would silently do nothing: reopen on any error inside.
+  const { errors } = useFormState({ control });
+  const [open, setOpen] = useState(!sectionStartsCollapsed(schema));
+  const hasError = fields.some(([fieldName]) => Boolean(getPath(errors as Record<string, unknown>, fieldName)));
+  useEffect(() => {
+    if (hasError) setOpen(true);
+  }, [hasError]);
   if (!isFieldVisible(schema, getterFrom(values))) return null;
 
   const comment = schema.comment;
@@ -86,7 +96,8 @@ function CollapsibleSection({
     <Accordion
       type="single"
       collapsible
-      defaultValue={sectionStartsCollapsed(schema) ? undefined : name}
+      value={open ? name : undefined}
+      onValueChange={(v) => setOpen(v === name)}
       className="md:col-span-2"
     >
       <AccordionItem value={name}>

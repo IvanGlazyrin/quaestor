@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FormEngine } from "./FormEngine";
@@ -97,5 +97,31 @@ describe("FormEngine collapsible sections", () => {
     expect(screen.queryByRole("button", { name: "Условная" })).not.toBeInTheDocument();
     await user.type(screen.getByLabelText("Заголовок"), "x");
     expect(await screen.findByRole("button", { name: "Условная" })).toBeInTheDocument();
+  });
+
+  it("reveals a collapsed section when submit finds an error inside it", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const withRequired: ResourceSchema = {
+      resource: "todos",
+      table: "todos",
+      label: "Todos",
+      form: {
+        fields: {
+          secret: { label: "Скрытое", type: "section", props: { collapsible: true, collapsed: true } },
+          api_key: { label: "API key", type: "text", rules: "required" },
+        },
+      },
+    };
+    render(<FormEngine resource={withRequired} mode="create" submitUrl="/x" baseUrl="/x" onSubmit={onSubmit} />);
+
+    const trigger = screen.getByRole("button", { name: "Скрытое" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(screen.getByRole("button", { name: "Создать" }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByText("API key обязательно.")).toBeInTheDocument();
   });
 });
