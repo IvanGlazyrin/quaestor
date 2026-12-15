@@ -20,5 +20,14 @@ export interface RelationManagerProps {
     /** Open state control. */
     triggerLabel?: string;
 }
-export declare function RelationManager(props: RelationManagerProps): import("react").JSX.Element;
-export declare const RelationDrawer: typeof RelationManager;
+/** Modal presentation (default). */
+export declare function RelationManager({ triggerLabel, ...props }: RelationManagerProps): import("react").JSX.Element;
+export interface RelationDrawerProps extends RelationManagerProps {
+    /** Edge the drawer slides from. Defaults to `right`. */
+    side?: "top" | "right" | "bottom" | "left";
+}
+/**
+ * Drawer (Sheet) presentation of {@link RelationManager} for side panels and
+ * narrow viewports: identical content and callbacks, only the shell differs.
+ */
+export declare function RelationDrawer({ side, ...props }: RelationDrawerProps): import("react").JSX.Element;

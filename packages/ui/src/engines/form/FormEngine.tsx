@@ -116,7 +116,6 @@ export function FormEngine(props: FormEngineProps) {
         <div className="space-y-6 lg:col-span-2">
           {Object.keys(mainFields).length > 0 && <FormFieldsGrid fields={mainFields} fieldProps={fieldProps} />}
           <FormTabs tabs={tabs} fieldProps={fieldProps} submitCount={submitCount} />
-          {!isPreview && <SubmitBar processing={processing} mode={mode} submitLabel={submitLabel} cancelUrl={cancelUrl} baseUrl={baseUrl} />}
         </div>
 
         {hasSecondary && (
@@ -124,6 +123,14 @@ export function FormEngine(props: FormEngineProps) {
             <FormSecondaryTabs tabs={secondaryTabs} fieldProps={fieldProps} submitCount={submitCount} />
             {secondarySidebar}
           </aside>
+        )}
+
+        {!isPreview && (
+          // Last in the DOM so mobile stacking reaches the submit action after
+          // the secondary tabs; on lg it returns below the main column.
+          <div className={hasSecondary ? "lg:col-span-2 lg:col-start-1 lg:row-start-2" : undefined}>
+            <SubmitBar processing={processing} mode={mode} submitLabel={submitLabel} cancelUrl={cancelUrl} baseUrl={baseUrl} />
+          </div>
         )}
       </div>
     </form>

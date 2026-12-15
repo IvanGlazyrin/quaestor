@@ -95,6 +95,13 @@ function groupEntries(entries: PaletteEntry[]): Array<[string, PaletteEntry[]]> 
   return [...grouped.entries()];
 }
 
+/** Editable targets own Ctrl/Cmd+K while focused; the palette must not hijack it. */
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  return Boolean(target.closest("input, textarea, select, [contenteditable], .cm-editor, .ProseMirror"));
+}
+
 export function CommandPalette({ groups, open, onOpenChange, currentUrl, onNavigate, permissions }: CommandPaletteProps) {
   const t = useT();
   const entries = collectPaletteEntries(groups, permissions);
@@ -104,6 +111,8 @@ export function CommandPalette({ groups, open, onOpenChange, currentUrl, onNavig
       if (event.defaultPrevented || event.altKey) return;
       if (!(event.metaKey || event.ctrlKey)) return;
       if (event.key.toLowerCase() !== "k") return;
+      // Inputs, textareas and rich-text/code editors own this key while focused.
+      if (isEditableTarget(event.target)) return;
       event.preventDefault();
       onOpenChange(!open);
     }

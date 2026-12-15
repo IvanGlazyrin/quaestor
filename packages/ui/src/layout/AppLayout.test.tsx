@@ -214,4 +214,13 @@ describe("AppLayout configurable navigation", () => {
     // Denied items never reach the palette: navigation is filtered first.
     expect(within(dialog).queryByText("Secret")).not.toBeInTheDocument();
   });
+
+  it("shows a search trigger with the shortcut hint that opens the palette on click", async () => {
+    renderLayout({ currentUrl: "", permissions: ["unrelated"] });
+    const trigger = screen.getByRole("button", { name: "Найти" });
+    expect(trigger).toHaveTextContent("Ctrl K");
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Todos")).toBeInTheDocument();
+  });
 });

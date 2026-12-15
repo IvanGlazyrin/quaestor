@@ -7,6 +7,7 @@ import { Plus, Link2Off, Trash2, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -43,11 +44,11 @@ export interface RelationManagerProps {
   triggerLabel?: string;
 }
 
-export function RelationManager(props: RelationManagerProps) {
-  const { schema, relation, attached = [], available = [], onAttach, onDetach, onUpdatePivot, onCreate, onDelete, triggerLabel } = props;
+/** Shared body: attached-record table, pivot editing, attach/create controls. */
+function RelationManagerContent(props: RelationManagerProps) {
+  const { schema, relation, attached = [], available = [], onAttach, onDetach, onUpdatePivot, onCreate, onDelete } = props;
   const t = useT();
   const locale = useLocale();
-  const [open, setOpen] = useState(false);
   const kind: RelationKind = schema.kind;
   const columns = schema.columns ?? defaultColumns(attached, t("common.name"));
   const allowCreate = schema.allowCreate !== false;
@@ -57,6 +58,87 @@ export function RelationManager(props: RelationManagerProps) {
   const attachedIds = new Set(attached.map((r) => String(r.id ?? "")));
   const attachable = available.filter((o) => !attachedIds.has(String(o.value)));
 
+  return (
+    <>
+      <div className="max-h-[60vh] overflow-auto rounded border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              {columns.map((c) => (
+                <TableHead key={c.name}>{c.label ?? humanize(c.name)}</TableHead>
+              ))}
+              <TableHead className="w-24" />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {attached.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={columns.length + 1} className="text-center text-muted-foreground">
+                  {t("relation.empty")}
+                </TableCell>
+              </TableRow>
+            )}
+            {attached.map((rec) => (
+              <TableRow key={String(rec.id ?? JSON.stringify(rec))}>
+                {columns.map((c) => (
+                  <TableCell key={c.name}>{formatCellValue(getPath(rec, c.name), c.type, c.format, undefined, locale)}</TableCell>
+                ))}
+                <TableCell className="flex justify-end gap-1">
+                  {pivotFields.length > 0 && onUpdatePivot && (
+                    <PivotDialog
+                      fields={pivotFields}
+                      record={rec}
+                      onSave={(pivot) => onUpdatePivot(idOf(rec), pivot)}
+                      trigger={<Button type="button" variant="ghost" size="sm" aria-label={t("relation.editPivot")}><Settings2 className="size-4" /></Button>}
+                    />
+                  )}
+                  {canDetach && (kind === "belongsToMany" || kind === "morphToMany") && (
+                    <ConfirmAction
+                      label={t("relation.detach")}
+                      title={t("relation.detach")}
+                      description="Запись будет отвязана, но не удалена."
+                      confirmLabel={t("relation.detach")}
+                      onConfirm={() => onDetach?.(idOf(rec))}
+                    >
+                      <Link2Off className="size-4" />
+                    </ConfirmAction>
+                  )}
+                  {onDelete && canDetach && (
+                    <ConfirmAction
+                      label={t("common.remove")}
+                      title={t("common.remove")}
+                      description="Связанная запись будет удалена безвозвратно."
+                      confirmLabel={t("common.remove")}
+                      destructive
+                      onConfirm={() => onDelete(idOf(rec))}
+                    >
+                      <Trash2 className="size-4" />
+                    </ConfirmAction>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {(kind === "belongsToMany" || kind === "morphToMany") && attachable.length > 0 && (
+          <AttachPicker attachable={attachable} pivotFields={pivotFields} onAttach={onAttach} />
+        )}
+        {allowCreate && kind !== "belongsTo" && (
+          <CreateInline onCreate={onCreate} />
+        )}
+      </div>
+    </>
+  );
+}
+
+/** Modal presentation (default). */
+export function RelationManager({ triggerLabel, ...props }: RelationManagerProps) {
+  const { relation } = props;
+  const t = useT();
+  const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -68,79 +150,39 @@ export function RelationManager(props: RelationManagerProps) {
         <DialogHeader>
           <DialogTitle>{humanize(relation)}</DialogTitle>
         </DialogHeader>
-
-        <div className="max-h-[60vh] overflow-auto rounded border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {columns.map((c) => (
-                  <TableHead key={c.name}>{c.label ?? humanize(c.name)}</TableHead>
-                ))}
-                <TableHead className="w-24" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {attached.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={columns.length + 1} className="text-center text-muted-foreground">
-                    {t("relation.empty")}
-                  </TableCell>
-                </TableRow>
-              )}
-              {attached.map((rec) => (
-                <TableRow key={String(rec.id ?? JSON.stringify(rec))}>
-                  {columns.map((c) => (
-                    <TableCell key={c.name}>{formatCellValue(getPath(rec, c.name), c.type, c.format, undefined, locale)}</TableCell>
-                  ))}
-                  <TableCell className="flex justify-end gap-1">
-                    {pivotFields.length > 0 && onUpdatePivot && (
-                      <PivotDialog
-                        fields={pivotFields}
-                        record={rec}
-                        onSave={(pivot) => onUpdatePivot(idOf(rec), pivot)}
-                        trigger={<Button type="button" variant="ghost" size="sm" aria-label={t("relation.editPivot")}><Settings2 className="size-4" /></Button>}
-                      />
-                    )}
-                    {canDetach && (kind === "belongsToMany" || kind === "morphToMany") && (
-                      <ConfirmAction
-                        label={t("relation.detach")}
-                        title={t("relation.detach")}
-                        description="Запись будет отвязана, но не удалена."
-                        confirmLabel={t("relation.detach")}
-                        onConfirm={() => onDetach?.(idOf(rec))}
-                      >
-                        <Link2Off className="size-4" />
-                      </ConfirmAction>
-                    )}
-                    {onDelete && canDetach && (
-                      <ConfirmAction
-                        label={t("common.remove")}
-                        title={t("common.remove")}
-                        description="Связанная запись будет удалена безвозвратно."
-                        confirmLabel={t("common.remove")}
-                        destructive
-                        onConfirm={() => onDelete(idOf(rec))}
-                      >
-                        <Trash2 className="size-4" />
-                      </ConfirmAction>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {(kind === "belongsToMany" || kind === "morphToMany") && attachable.length > 0 && (
-            <AttachPicker attachable={attachable} pivotFields={pivotFields} onAttach={onAttach} />
-          )}
-          {allowCreate && kind !== "belongsTo" && (
-            <CreateInline onCreate={onCreate} />
-          )}
-        </div>
+        <RelationManagerContent {...props} />
       </DialogContent>
     </Dialog>
+  );
+}
+
+export interface RelationDrawerProps extends RelationManagerProps {
+  /** Edge the drawer slides from. Defaults to `right`. */
+  side?: "top" | "right" | "bottom" | "left";
+}
+
+/**
+ * Drawer (Sheet) presentation of {@link RelationManager} for side panels and
+ * narrow viewports: identical content and callbacks, only the shell differs.
+ */
+export function RelationDrawer({ side = "right", ...props }: RelationDrawerProps) {
+  const { relation, triggerLabel } = props;
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        <Button type="button" variant="outline" size="sm">
+          {triggerLabel ?? t("relation.manage", { relation })}
+        </Button>
+      </SheetTrigger>
+      <SheetContent side={side} className="w-full gap-4 overflow-y-auto p-4 sm:max-w-2xl">
+        <SheetHeader className="p-0">
+          <SheetTitle>{humanize(relation)}</SheetTitle>
+        </SheetHeader>
+        <RelationManagerContent {...props} />
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -411,5 +453,3 @@ function idOf(rec: ResourceRecord): string | number {
   return (rec.id as string | number) ?? "";
 }
 
-// Re-export shadcn Sheet-based drawer variant name for parity.
-export const RelationDrawer = RelationManager;

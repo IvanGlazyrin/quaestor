@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../resource.schema.json
 resource: todos
 table: todos
 label: Todos

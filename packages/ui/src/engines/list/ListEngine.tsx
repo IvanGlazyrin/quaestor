@@ -90,8 +90,10 @@ export function ListEngine(props: ListEngineProps) {
       return;
     }
     // Inertia visit: the server response re-renders the list, so keep the
-    // selection until it does — a failed request must not silently drop it.
-    bulkDeleteUrl(baseUrl, selectedIds, mock);
+    // selection until it does - a failed request must not silently drop it.
+    // The promise rejects on failure, which keeps the confirm dialog open.
+    await bulkDeleteUrl(baseUrl, selectedIds, mock);
+    setRowSelection({});
   };
 
   const exportable = list.exportable === true;

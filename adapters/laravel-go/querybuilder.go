@@ -327,55 +327,105 @@ func SafeColumns(res *Resource) map[string]bool {
 	return out
 }
 
-// BuildInsert builds a parameterized INSERT for whitelisted columns present in data.
-func BuildInsert(res *Resource, data map[string]any, dialect Dialect) (sql string, args []any) {
-	safe := SafeColumns(res)
-	var cols []string
-	for k, v := range data {
-		if safe[k] && k != "id" {
-			cols = append(cols, k)
-			args = append(args, v)
+// writeSpec narrows a write statement. Allowed whitelists the columns (nil
+// accepts any valid identifier), Skip always excludes columns, and Scope adds
+// owner predicates to an UPDATE's WHERE clause.
+type writeSpec struct {
+	Allowed map[string]bool
+	Skip    map[string]bool
+	Scope   []updateWhere
+}
+
+// updateWhere is an additional owner-scoping predicate for related updates.
+type updateWhere struct {
+	Column string
+	Value  any
+}
+
+// writeColumns returns the writable columns in data: valid identifiers only,
+// narrowed by spec, sorted so SQL and args are deterministic.
+func writeColumns(data map[string]any, spec writeSpec) []string {
+	cols := make([]string, 0, len(data))
+	for k := range data {
+		if !IsValidIdentifier(k) || spec.Skip[k] {
+			continue
 		}
+		if spec.Allowed != nil && !spec.Allowed[k] {
+			continue
+		}
+		cols = append(cols, k)
 	}
 	sort.Strings(cols)
+	return cols
+}
+
+// buildInsert is the single INSERT implementation shared by resource and
+// relation writes.
+func buildInsert(table string, data map[string]any, dialect Dialect, spec writeSpec) (sql string, args []any) {
+	cols := writeColumns(data, spec)
 	if len(cols) == 0 {
-		return "", nil // no whitelisted data: caller must not run an empty INSERT
+		return "", nil // no writable data: caller must not run an empty INSERT
 	}
-	// re-sort args to match cols
-	args = args[:0]
-	var placeholders []string
+	placeholders := make([]string, len(cols))
+	args = make([]any, len(cols))
 	for i, c := range cols {
-		args = append(args, data[c])
-		placeholders = append(placeholders, placeholder(dialect, i+1))
+		placeholders[i] = placeholder(dialect, i+1)
+		args[i] = data[c]
 	}
 	sql = fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)",
-		quoteIdent(dialect, res.Table), quoteCols(dialect, cols), strings.Join(placeholders, ", "))
+		quoteIdent(dialect, table), quoteCols(dialect, cols), strings.Join(placeholders, ", "))
 	return sql, args
+}
+
+// buildUpdate is the single UPDATE implementation shared by resource and
+// relation writes; spec.Scope predicates follow the id predicate.
+func buildUpdate(table string, id any, data map[string]any, dialect Dialect, spec writeSpec) (sql string, args []any) {
+	cols := writeColumns(data, spec)
+	if len(cols) == 0 {
+		return "", nil // nothing to update: caller treats as no-op
+	}
+	sets := make([]string, len(cols))
+	args = make([]any, 0, len(cols)+1+len(spec.Scope))
+	for i, c := range cols {
+		sets[i] = fmt.Sprintf("%s = %s", quoteIdent(dialect, c), placeholder(dialect, i+1))
+		args = append(args, data[c])
+	}
+	where, whereArgs := scopedWhere(dialect, len(cols)+1, id, spec.Scope)
+	args = append(args, whereArgs...)
+	sql = fmt.Sprintf("UPDATE %s SET %s WHERE %s", quoteIdent(dialect, table), strings.Join(sets, ", "), where)
+	return sql, args
+}
+
+// scopedWhere builds `id = ?` plus the owner predicates, starting at the given
+// placeholder index so it can be shared by SELECT and UPDATE statements.
+func scopedWhere(d Dialect, n int, id any, scope []updateWhere) (string, []any) {
+	args := []any{id}
+	where := "id = " + placeholder(d, n)
+	for _, s := range scope {
+		if !IsValidIdentifier(s.Column) {
+			continue
+		}
+		n++
+		where += " AND " + quoteIdent(d, s.Column) + " = " + placeholder(d, n)
+		args = append(args, s.Value)
+	}
+	return where, args
+}
+
+// BuildInsert builds a parameterized INSERT for whitelisted columns present in data.
+func BuildInsert(res *Resource, data map[string]any, dialect Dialect) (sql string, args []any) {
+	return buildInsert(res.Table, data, dialect, writeSpec{
+		Allowed: SafeColumns(res),
+		Skip:    map[string]bool{"id": true},
+	})
 }
 
 // BuildUpdate builds a parameterized UPDATE for whitelisted columns present in data.
 func BuildUpdate(res *Resource, id any, data map[string]any, dialect Dialect) (sql string, args []any) {
-	safe := SafeColumns(res)
-	var cols []string
-	for k := range data {
-		if safe[k] && k != "id" {
-			cols = append(cols, k)
-		}
-	}
-	sort.Strings(cols)
-	if len(cols) == 0 {
-		return "", nil // nothing to update: caller treats as no-op
-	}
-	var sets []string
-	for i, c := range cols {
-		sets = append(sets, fmt.Sprintf("%s = %s", quoteIdent(dialect, c), placeholder(dialect, i+1)))
-		args = append(args, data[c])
-	}
-	idN := len(cols) + 1
-	sql = fmt.Sprintf("UPDATE %s SET %s WHERE id = %s",
-		quoteIdent(dialect, res.Table), strings.Join(sets, ", "), placeholder(dialect, idN))
-	args = append(args, id)
-	return sql, args
+	return buildUpdate(res.Table, id, data, dialect, writeSpec{
+		Allowed: SafeColumns(res),
+		Skip:    map[string]bool{"id": true},
+	})
 }
 
 // BuildDelete builds a parameterized DELETE.

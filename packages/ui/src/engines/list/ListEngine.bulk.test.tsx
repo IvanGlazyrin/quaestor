@@ -3,6 +3,14 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { ListEngine } from "./ListEngine";
 import type { ResourceSchema } from "@quaestor/spec";
 
+const { post } = vi.hoisted(() => ({ post: vi.fn() }));
+vi.mock("@inertiajs/react", () => ({ router: { post, visit: vi.fn() } }));
+
+interface VisitOptions {
+  onSuccess?: () => void;
+  onError?: (errors: Record<string, string>) => void;
+}
+
 const resource: ResourceSchema = {
   resource: "todos",
   table: "todos",
@@ -66,5 +74,30 @@ describe("ListEngine bulk delete selection", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(screen.getAllByRole("checkbox", { name: "Выбрать строку" })[0]).not.toBeChecked();
     expect(onBulkDelete).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the dialog and selection when the default Inertia delete fails, clears them on success", async () => {
+    post.mockImplementation((_url: string, _data: unknown, options: VisitOptions) => options.onError?.({}));
+    render(
+      <ListEngine
+        resource={resource}
+        records={records}
+        query={{ page: 1, perPage: 15, filters: {} }}
+        baseUrl="/admin/todos"
+      />,
+    );
+
+    const dialog = await selectFirstRowAndConfirm();
+    // Failure: the visit rejected, so the dialog stays open and the selection survives.
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: /Удалить/ })).not.toBeDisabled());
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(document.querySelector('tr[data-state="selected"]')).not.toBeNull();
+    expect(post).toHaveBeenCalledWith("/admin/todos/bulk-delete", { ids: [1] }, expect.anything());
+
+    // Retry succeeds: dialog closes and the selection is cleared.
+    post.mockImplementation((_url: string, _data: unknown, options: VisitOptions) => options.onSuccess?.());
+    fireEvent.click(within(dialog).getByRole("button", { name: /Удалить/ }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(screen.getAllByRole("checkbox", { name: "Выбрать строку" })[0]).not.toBeChecked();
   });
 });

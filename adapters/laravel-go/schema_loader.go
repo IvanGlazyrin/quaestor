@@ -89,6 +89,11 @@ func (l *SchemaLoader) Load() error {
 				"file", path, "key", key,
 				"hint", "it is ignored; check the spelling against spec/resource.schema.json")
 		}
+		for _, key := range contractOnlyResourceKeys(normalized) {
+			l.warnOnce(path+"#"+key, "resource schema key has no effect",
+				"file", path, "key", key,
+				"hint", "it is accepted by the contract but ignored by the Go adapter + bundled UI; see docs-site/resource-schema.md (Contract-only keys)")
+		}
 		normalizedData, err := yaml.Marshal(normalized)
 		if err != nil {
 			return fmt.Errorf("schema loader: normalize %s: %w", path, err)
@@ -376,11 +381,117 @@ func validateRelationManager(m *RelationManager) error {
 // unknownResourceKeys walks a normalized YAML document against the Resource
 // schema and returns dotted paths of keys the typed decoder would silently
 // drop (spec/resource.schema.json declares additionalProperties: false).
+// Contract-only keys are excluded: they are reported by
+// contractOnlyResourceKeys with a more useful message.
 func unknownResourceKeys(raw map[string]any) []string {
 	var out []string
 	collectUnknownKeys(raw, reflect.TypeOf(Resource{}), "", &out)
 	sort.Strings(out)
 	return out
+}
+
+// contractOnlyField marks a schema key the shared contract accepts but the Go
+// adapter + bundled UI ignore. Unsupported, when set, limits the warning to
+// values that are actually inert (e.g. bulkActions other than "delete").
+type contractOnlyField struct {
+	Unsupported func(value any) bool
+}
+
+func (f contractOnlyField) inert(value any) bool {
+	return f.Unsupported == nil || f.Unsupported(value)
+}
+
+// contractOnlyFields is the single list of contract-accepted keys that have no
+// effect in the Go+UI stack, grouped by the struct that decodes them. It mirrors
+// the "Contract-only keys" section of docs-site/resource-schema.md - re-verify
+// against the structs and packages/ui before adding or removing entries. Keys
+// are matched through the typed structure, so map-valued sections (form fields,
+// tabs, pivot fields, nested repeater forms) are covered wherever they appear.
+var contractOnlyFields = map[reflect.Type]map[string]contractOnlyField{
+	reflect.TypeOf(Resource{}): {
+		"design": {},
+	},
+	reflect.TypeOf(FormPage{}): {
+		"title":     {},
+		"flashSave": {},
+		"design":    {},
+	},
+	reflect.TypeOf(CustomMessages{}): {
+		"flashSave": {},
+	},
+	reflect.TypeOf(ListSchema{}): {
+		"showSetup":       {},
+		"showPageNumbers": {},
+		"toolbar":         {},
+		"filter":          {},
+		"bulkActions":     {Unsupported: unsupportedBulkActions},
+	},
+	reflect.TypeOf(FieldSchema{}): {
+		"sortableItems": {},
+		"comment":       {},
+	},
+}
+
+// unsupportedBulkActions reports whether a bulkActions value asks for anything
+// the bundled UI cannot run: only "delete" is wired (an empty list is honored
+// by hiding the action, so it is supported).
+func unsupportedBulkActions(value any) bool {
+	actions, ok := value.([]any)
+	if !ok {
+		return false
+	}
+	for _, action := range actions {
+		if stringValue(action) != "delete" {
+			return true
+		}
+	}
+	return false
+}
+
+// contractOnlyResourceKeys walks a normalized YAML document and returns dotted
+// paths of contract-only keys that are present and inert.
+func contractOnlyResourceKeys(raw map[string]any) []string {
+	var out []string
+	collectContractOnlyKeys(raw, reflect.TypeOf(Resource{}), "", &out)
+	sort.Strings(out)
+	return out
+}
+
+func collectContractOnlyKeys(value any, t reflect.Type, path string, out *[]string) {
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t == nil {
+		return
+	}
+	switch v := value.(type) {
+	case map[string]any:
+		switch t.Kind() {
+		case reflect.Struct:
+			known := structYAMLFields(t)
+			contractOnly := contractOnlyFields[t]
+			for key, child := range v {
+				childPath := joinSchemaPath(path, key)
+				if spec, ok := contractOnly[key]; ok && spec.inert(child) {
+					*out = append(*out, childPath)
+					continue // the whole subtree is inert
+				}
+				if childType, ok := known[key]; ok {
+					collectContractOnlyKeys(child, childType, childPath, out)
+				}
+			}
+		case reflect.Map:
+			for key, child := range v {
+				collectContractOnlyKeys(child, t.Elem(), joinSchemaPath(path, key), out)
+			}
+		}
+	case []any:
+		if t.Kind() == reflect.Slice || t.Kind() == reflect.Array {
+			for i, child := range v {
+				collectContractOnlyKeys(child, t.Elem(), fmt.Sprintf("%s[%d]", path, i), out)
+			}
+		}
+	}
 }
 
 // collectUnknownKeys mirrors yaml.Unmarshal into t: struct fields match yaml
@@ -398,7 +509,11 @@ func collectUnknownKeys(value any, t reflect.Type, path string, out *[]string) {
 		switch t.Kind() {
 		case reflect.Struct:
 			known := structYAMLFields(t)
+			contractOnly := contractOnlyFields[t]
 			for key, child := range v {
+				if _, ok := contractOnly[key]; ok {
+					continue // reported by contractOnlyResourceKeys instead
+				}
 				childType, ok := known[key]
 				if !ok {
 					*out = append(*out, joinSchemaPath(path, key))

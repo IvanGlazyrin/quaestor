@@ -18,6 +18,8 @@
     "test:ui": "npm test --workspace @quaestor/ui",
     "docs:dev": "npm run demo:build --workspace @quaestor/ui && vitepress dev docs-site",
     "docs:build": "npm run demo:build --workspace @quaestor/ui && vitepress build docs-site",
+    "demo:watch": "npm run demo:build --workspace @quaestor/ui -- --watch",
+    "validate:resources": "node scripts/validate-resources.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "prebuild:ui": "npm run build --workspace @quaestor/spec",
     "predocs:build": "npm run build --workspace @quaestor/spec"

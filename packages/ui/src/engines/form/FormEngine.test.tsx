@@ -35,4 +35,14 @@ describe("FormEngine (mock data)", () => {
     expect(screen.getAllByText("Статус").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /Создать/ })).toBeInTheDocument();
   });
+
+  it("renders the submit bar after secondary-tab content so mobile stacking keeps it last", () => {
+    render(
+      <FormEngine resource={resource} mode="create" submitUrl="/admin/todos" baseUrl="/admin/todos" onSubmit={() => {}} />,
+    );
+    const submit = screen.getByRole("button", { name: /Создать/ });
+    const secondaryTab = screen.getByRole("tab", { name: "Статус" });
+    // DOCUMENT_POSITION_FOLLOWING on the submit button means the secondary content comes first.
+    expect(secondaryTab.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });

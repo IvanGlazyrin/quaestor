@@ -20,6 +20,9 @@ import { humanize } from "@/lib/format";
 /** Typed text/number filters settle before navigating; selects and dates apply at once. */
 const DEBOUNCE_MS = 300;
 
+/** Radix forbids an empty SelectItem value; the "all" entry renders under this sentinel. */
+const ALL_SELECT_VALUE = "__all__";
+
 export interface FilterEngineProps {
   filters: FilterSchema[];
   value: Record<string, unknown>;
@@ -119,11 +122,15 @@ export function FilterEngine({ filters, value, onChange, relationOptions }: Filt
                 )}
               </div>
             ) : f.type === "relation" ? (
-              <Select value={cur == null ? "" : String(cur)} onValueChange={(v) => set(f.name, v || undefined)}>
+              <Select
+                value={cur == null ? "" : String(cur)}
+                onValueChange={(v) => set(f.name, v === ALL_SELECT_VALUE ? undefined : v)}
+              >
                 <SelectTrigger className="w-44">
                   <SelectValue placeholder={f.emptyOption ?? t("filter.all")} />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value={ALL_SELECT_VALUE}>{f.emptyOption ?? t("filter.all")}</SelectItem>
                   {(relationOptions?.[f.name] ?? []).map((o) => (
                     <SelectItem key={String(o.value)} value={String(o.value)}>
                       {o.label}
@@ -132,11 +139,15 @@ export function FilterEngine({ filters, value, onChange, relationOptions }: Filt
                 </SelectContent>
               </Select>
             ) : f.type === "select" ? (
-              <Select value={cur == null ? "" : String(cur)} onValueChange={(v) => set(f.name, v || undefined)}>
+              <Select
+                value={cur == null ? "" : String(cur)}
+                onValueChange={(v) => set(f.name, v === ALL_SELECT_VALUE ? undefined : v)}
+              >
                 <SelectTrigger className="w-44">
                   <SelectValue placeholder={f.emptyOption ?? t("filter.all")} />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value={ALL_SELECT_VALUE}>{f.emptyOption ?? t("filter.all")}</SelectItem>
                   {normalizeRawOptions((f.options ?? []) as RawOptions).map((opt) => (
                     <SelectItem key={String(opt.value)} value={String(opt.value)}>
                       {opt.label}

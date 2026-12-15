@@ -1,5 +1,6 @@
 /** AppLayout — configurable navigation + breadcrumbs + notifications (Sonner) + theme toggle. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Search } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import { Separator } from "@/components/ui/separator";
@@ -14,7 +15,7 @@ import {
 } from "@/components/ui/breadcrumb";
 import { ThemeProvider, useTheme } from "./theme";
 import { cn } from "@/lib/utils";
-import { I18nProvider } from "@/lib/i18n";
+import { I18nProvider, useT } from "@/lib/i18n";
 import type {
   Breadcrumb as Crumb,
   NavigationBranding,
@@ -60,6 +61,12 @@ function nonBlank(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+/** Keyboard hint matching the platform; Ctrl+K everywhere except Apple devices. */
+function paletteShortcut(): string {
+  if (typeof navigator === "undefined") return "Ctrl K";
+  return /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent) ? "⌘K" : "Ctrl K";
+}
+
 export function AppLayout(props: AppLayoutProps) {
   return (
     <I18nProvider locale={props.locale} translations={props.translations}>
@@ -86,6 +93,7 @@ function AppLayoutInner({
   branding,
 }: AppLayoutProps) {
   const { theme, setTheme } = useTheme();
+  const t = useT();
   // undefined = no permission info (show everything); [] = explicitly no permissions.
   const perms = Array.isArray(permissions) ? new Set(permissions) : undefined;
   // Renderers below require a Set, so "no info" grants every permission the tree declares.
@@ -259,7 +267,22 @@ function AppLayoutInner({
             {config.layout === "sidebar" && (hasNavigation || branding) && <div className="md:hidden">{brandingView}</div>}
             {breadcrumb}
           </div>
-          {themeToggle}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label={t("common.search")}
+              aria-keyshortcuts="Control+K Meta+K"
+              className="inline-flex h-8 items-center gap-2 rounded-lg border border-input bg-transparent px-2.5 text-sm text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-accent-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              <Search className="size-4" aria-hidden="true" />
+              <span className="hidden sm:inline">{t("common.search")}</span>
+              <kbd aria-hidden="true" className="hidden items-center rounded border bg-muted px-1.5 font-mono text-[10px] font-medium sm:inline-flex">
+                {paletteShortcut()}
+              </kbd>
+            </button>
+            {themeToggle}
+          </div>
         </div>
         <main className="flex-1 p-4 md:p-6">{children}</main>
       </div>

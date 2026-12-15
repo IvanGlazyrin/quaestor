@@ -170,4 +170,32 @@ describe("FilterEngine", () => {
     fireEvent.change(screen.getByLabelText("Период: с"), { target: { value: "" } });
     expect(onChange).toHaveBeenCalledWith({});
   });
+
+  it("clears select and relation filters back to all", async () => {
+    const onChange = vi.fn();
+    const selectFilters: FilterSchema[] = [
+      { name: "state", label: "Статус", type: "select", options: ["open", "done"] },
+      { name: "owner", label: "Владелец", type: "relation" },
+    ];
+    const view = (value: Record<string, unknown>) => (
+      <FilterEngine
+        filters={selectFilters}
+        value={value}
+        relationOptions={{ owner: [{ value: 7, label: "Семён" }] }}
+        onChange={onChange}
+      />
+    );
+    const { rerender } = render(view({ state: "open", owner: 7 }));
+
+    const [state, owner] = screen.getAllByRole("combobox");
+    fireEvent.keyDown(state!, { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "Все" }));
+    expect(onChange).toHaveBeenCalledWith({ owner: 7 });
+
+    // Controlled parent: apply the emitted value before the next interaction.
+    rerender(view({ owner: 7 }));
+    fireEvent.keyDown(owner!, { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "Все" }));
+    expect(onChange).toHaveBeenLastCalledWith({});
+  });
 });

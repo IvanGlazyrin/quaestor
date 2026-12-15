@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -634,66 +633,20 @@ func (r *SQLRepository) DeleteRelated(ctx context.Context, rc RelationContext, r
 	return err
 }
 
+// insertInto adapts the shared INSERT builder for relation writes: the table
+// must be a valid identifier, and the builder drops invalid column keys.
 func insertInto(table string, values map[string]any, d Dialect) (string, []any) {
-	if !IsValidIdentifier(table) || len(values) == 0 {
+	if !IsValidIdentifier(table) {
 		return "", nil
 	}
-	cols := make([]string, 0, len(values))
-	for k := range values {
-		if IsValidIdentifier(k) {
-			cols = append(cols, k)
-		}
-	}
-	sort.Strings(cols)
-	ph := make([]string, len(cols))
-	args := make([]any, len(cols))
-	for i, c := range cols {
-		ph[i] = placeholder(d, i+1)
-		args[i] = values[c]
-	}
-	return fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", quoteIdent(d, table), quoteCols(d, cols), joinComma(ph)), args
+	return buildInsert(table, values, d, writeSpec{})
 }
 
-// updateWhere is an additional owner-scoping predicate for related updates.
-type updateWhere struct {
-	Column string
-	Value  any
-}
-
+// updateTable adapts the shared UPDATE builder for relation writes, adding
+// owner-scoping predicates after the id predicate.
 func updateTable(table, id string, values map[string]any, d Dialect, scope ...updateWhere) (string, []any) {
-	if !IsValidIdentifier(table) || len(values) == 0 {
+	if !IsValidIdentifier(table) {
 		return "", nil
 	}
-	cols := make([]string, 0, len(values))
-	for k := range values {
-		if IsValidIdentifier(k) {
-			cols = append(cols, k)
-		}
-	}
-	sort.Strings(cols)
-	sets := make([]string, len(cols))
-	args := make([]any, len(cols))
-	for i, c := range cols {
-		sets[i] = quoteIdent(d, c) + " = " + placeholder(d, i+1)
-		args[i] = values[c]
-	}
-	where, whereArgs := scopedWhere(d, len(cols)+1, id, scope)
-	args = append(args, whereArgs...)
-	return fmt.Sprintf("UPDATE %s SET %s WHERE %s", quoteIdent(d, table), joinComma(sets), where), args
-}
-
-// scopedWhere builds `id = ?` plus the owner predicates, starting at the given
-// placeholder index so it can be shared by SELECT and UPDATE statements.
-func scopedWhere(d Dialect, n int, id string, scope []updateWhere) (string, []any) {
-	args := []any{id}
-	where := "id = " + placeholder(d, n)
-	for _, s := range scope {
-		if !IsValidIdentifier(s.Column) {
-			continue
-		}
-		n++
-		where += " AND " + quoteIdent(d, s.Column) + " = " + placeholder(d, n)
-		args = append(args, s.Value)
-	}
-	return where, args
+	return buildUpdate(table, id, values, d, writeSpec{Scope: scope})
 }

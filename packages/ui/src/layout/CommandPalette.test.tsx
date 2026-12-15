@@ -79,6 +79,27 @@ describe("CommandPalette", () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
+  it.each(["input", "textarea", "select", "contenteditable", "cm-editor", "prosemirror"])(
+    "ignores Ctrl+K while the event target is an editable %s",
+    (target) => {
+      const onOpenChange = vi.fn();
+      render(
+        <>
+          <CommandPalette groups={navigation} open={false} onOpenChange={onOpenChange} />
+          <input data-testid="input" />
+          <textarea data-testid="textarea" />
+          <select data-testid="select" />
+          <div data-testid="contenteditable" contentEditable />
+          <div data-testid="cm-editor" className="cm-editor" />
+          <div data-testid="prosemirror" className="ProseMirror" />
+        </>,
+      );
+      fireEvent.keyDown(screen.getByTestId(target), { key: "k", ctrlKey: true });
+      fireEvent.keyDown(screen.getByTestId(target), { key: "k", metaKey: true });
+      expect(onOpenChange).not.toHaveBeenCalled();
+    },
+  );
+
   it("filters entries while typing and shows the empty state", () => {
     renderPalette();
     const input = screen.getByRole("combobox");

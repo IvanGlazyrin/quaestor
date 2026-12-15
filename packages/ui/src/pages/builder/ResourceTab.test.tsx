@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResourceSchema } from "@quaestor/spec";
 import { ResourceTab } from "./ResourceTab";
@@ -55,5 +55,14 @@ describe("ResourceTab layout", () => {
     expect(document.querySelector('[data-slot="resizable-handle"]')).not.toBeNull();
     expect(screen.getByText("Ресурс")).toBeInTheDocument();
     expect(screen.getByText("Превью списка")).toBeInTheDocument();
+  });
+
+  it("opens preview list targets in a new tab instead of leaving the Builder", () => {
+    stubViewport(false);
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    renderTab();
+    // The list preview's Create button is the first "Создать" action on the page.
+    fireEvent.click(screen.getAllByRole("button", { name: /Создать/ })[0]!);
+    expect(open).toHaveBeenCalledWith("/admin/todos/create", "_blank", "noopener,noreferrer");
   });
 });
