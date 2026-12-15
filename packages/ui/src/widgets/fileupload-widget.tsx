@@ -4,6 +4,7 @@ import { Upload, X, FileIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { useT } from "@/lib/i18n";
+import { xsrfHeaders } from "@/lib/http";
 import type { WidgetProps } from "./widget-registry";
 
 const DEFAULT_UPLOAD_URL = "/admin/upload";
@@ -115,7 +116,7 @@ async function uploadOne(url: string, file: File, disk?: string): Promise<string
   const form = new FormData();
   form.append("file", file);
   if (disk) form.append("disk", disk);
-  const res = await fetch(url, { method: "POST", body: form, headers: { "X-Requested-With": "XMLHttpRequest" } });
+  const res = await fetch(url, { method: "POST", body: form, headers: xsrfHeaders() });
   if (!res.ok) throw new Error(String(res.status));
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   const path = data.url ?? data.path ?? data.location ?? data.filename;

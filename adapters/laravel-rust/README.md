@@ -3,10 +3,18 @@
 **Phase 4.** Thin Laravel Rust adapter implementing the same
 [`spec/inertia-contract.ts`](../../spec/inertia-contract.ts).
 
-- Parses `admin/resources/*.yaml`, validates against `spec/resource.schema.json`
-- Safe whitelisted query builder (no raw HTTP into SQL), parameterized
-- Universal CRUD controller -> Inertia `ResourceIndex` / `ResourceForm`
-- `ExtendForm` / `ExtendList` hooks, string-permission middleware
-- `POST /admin/upload`, embeds UI via `rust-embed`, `admin:install`
+What the crate actually contains (`src/lib.rs`):
 
-Not implemented yet; reference implementation is `../laravel-go`.
+- the schema model (`Resource`, `Permissions`, `Navigation`, list/form schemas)
+  and `SchemaLoader` for `admin/resources/*.yaml`
+- schema validation (`validate_resource`, identifier checks)
+- a whitelisted, parameterized SQL builder (`build_select`, `is_sortable`)
+- the Inertia page envelope (`inertia_page`) and permission-key lookup
+  (`permission_key`)
+- UI assets via `rust-embed` (`UiAssets`) and an `admin_install` helper
+
+There is no HTTP controller, no upload endpoint, no permission middleware and
+no relation manager or Builder yet - it is a skeleton below the HTTP layer. See
+[docs-site/adapters-rust.md](../../docs-site/adapters-rust.md) for details.
+
+The reference implementation is `../laravel-go`.

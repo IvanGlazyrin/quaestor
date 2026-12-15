@@ -393,6 +393,14 @@
         "hidden": {
           "type": "boolean"
         },
+        "collapsible": {
+          "type": "boolean",
+          "description": "section fields: group the following fields into a collapsible block."
+        },
+        "collapsed": {
+          "type": "boolean",
+          "description": "section fields: start the collapsible block collapsed."
+        },
         "placeholder": {
           "type": "string"
         },

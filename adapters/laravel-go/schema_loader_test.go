@@ -1,6 +1,7 @@
 package laravelgo
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -157,5 +158,41 @@ func TestHotReloadDev(t *testing.T) {
 	}
 	if _, ok := l.Get("y"); !ok {
 		t.Fatal("hot reload did not pick up new resource")
+	}
+}
+
+func TestSchemaLoaderPreservesCollapsibleSection(t *testing.T) {
+	dir := writeTemp(t, "settings.yaml", `
+resource: settings
+table: settings
+label: Settings
+form:
+  fields:
+    advanced: { label: Advanced, type: section, collapsible: true, collapsed: true }
+    cache_ttl: { label: Cache TTL, type: number }
+`)
+	l := NewSchemaLoader(dir, false)
+	if err := l.Load(); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	res, ok := l.Get("settings")
+	if !ok {
+		t.Fatal("settings not loaded")
+	}
+	advanced := res.Form.Fields["advanced"]
+	if !advanced.Collapsible || !advanced.Collapsed {
+		t.Fatalf("collapsible section options dropped: %+v", advanced)
+	}
+	// The UI reads the flags from JSON, so the json tags must emit them too.
+	raw, err := json.Marshal(advanced)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["collapsible"] != true || payload["collapsed"] != true {
+		t.Fatalf("json payload = %s", raw)
 	}
 }

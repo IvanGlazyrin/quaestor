@@ -10,26 +10,34 @@ class PermissionMiddleware
 {
     public function handle(Request $request, Closure $next, string $action = 'view')
     {
-        $resource = $request->route('resource');
+        // Upload routes have no {resource} segment; the UI scopes them with ?resource=.
+        $resource = $request->route('resource') ?? $request->query('resource');
+        $resource = is_string($resource) ? $resource : '';
         $loader = app(SchemaLoader::class);
-        $res = $loader->get((string) $resource);
+        $res = $loader->get($resource);
         $key = $res['permissions'][$action] ?? null;
 
-        // no key => allowed; app wires its own authorizer on `Gate`
-        if ($key && !$this->authorize($request, $key)) {
+        if (! self::allows($key)) {
             abort(403);
         }
 
         return $next($request);
     }
 
-    private function authorize(Request $request, string $key): bool
+    /**
+     * A missing key means the app declared no permission for this action, so
+     * access is allowed. A declared key must pass Laravel's `Gate`: Gate denies
+     * abilities it does not know about, and a broken Gate must never fail open.
+     */
+    public static function allows(?string $key): bool
     {
-        // Laravel apps: `Gate::allows($key)`; default allow if Gate has no such check
+        if (! $key) {
+            return true;
+        }
         try {
             return \Illuminate\Support\Facades\Gate::allows($key);
         } catch (\Throwable) {
-            return true;
+            return false;
         }
     }
 }

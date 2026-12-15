@@ -64,7 +64,7 @@ describe("RelationManager wiring", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/tags", expect.objectContaining({
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: expect.objectContaining({ "Content-Type": "application/json" }),
       body: JSON.stringify({ data: { name: "New tag" } }),
     })));
     expect(await screen.findByText("New tag")).toBeInTheDocument();
@@ -125,6 +125,28 @@ describe("RelationManager wiring", () => {
     await act(async () => { await result.current.onDelete!(3); });
     expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/tags/3", expect.objectContaining({ method: "DELETE" }));
     expect(onData).toHaveBeenCalledTimes(5);
+  });
+
+  it("sends the XSRF + XHR headers on relation mutations when the cookie exists", async () => {
+    document.cookie = "XSRF-TOKEN=relation%2Btoken; path=/";
+    try {
+      const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => jsonResponse({ attached: [], available: [] }));
+      vi.stubGlobal("fetch", fetchMock);
+      const { result } = renderHook(() => useRelationActions({
+        baseUrl: "/admin/todos", recordId: "7", relation: "tags", enabled: true, onData: vi.fn(),
+      }));
+
+      await act(async () => { await result.current.onAttach!("2"); });
+
+      const init = fetchMock.mock.calls[0][1] as RequestInit;
+      expect(init.headers).toMatchObject({
+        "Content-Type": "application/json",
+        "X-Requested-With": "XMLHttpRequest",
+        "X-XSRF-TOKEN": "relation+token",
+      });
+    } finally {
+      document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+    }
   });
 
   it("returns no actions when relation management is disabled", () => {

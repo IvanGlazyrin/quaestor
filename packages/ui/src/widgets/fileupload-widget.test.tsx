@@ -62,6 +62,30 @@ describe("FileUploadWidget upload endpoint", () => {
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("stored.txt"));
   });
 
+  it("sends the XSRF header alongside the upload when the cookie exists", async () => {
+    document.cookie = "XSRF-TOKEN=upload%2Btoken; path=/";
+    try {
+      const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => jsonResponse({ path: "stored.txt" }));
+      vi.stubGlobal("fetch", fetchMock);
+      const { container } = render(
+        <FileUploadWidget name="attachment" value={undefined} onChange={vi.fn()} schema={{ type: "fileupload" }} />,
+      );
+
+      fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+        target: { files: [new File(["x"], "d.txt")] },
+      });
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      const init = fetchMock.mock.calls[0][1] as RequestInit;
+      expect(init.headers).toMatchObject({
+        "X-Requested-With": "XMLHttpRequest",
+        "X-XSRF-TOKEN": "upload+token",
+      });
+    } finally {
+      document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+    }
+  });
+
   it("shows an error when the server rejects the upload", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ error: "no" }, 403)));
     const onChange = vi.fn();

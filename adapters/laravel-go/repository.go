@@ -3,8 +3,13 @@ package laravelgo
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 )
+
+// ErrRecordNotFound reports that an UPDATE matched no row. It wraps
+// sql.ErrNoRows so callers can test for either sentinel.
+var ErrRecordNotFound = fmt.Errorf("repository: record not found: %w", sql.ErrNoRows)
 
 // Repository abstracts persistence. SQLRepository implements it; tests can fake.
 // CRUDRepository is persistence for records (Interface Segregation).
@@ -146,8 +151,26 @@ func (r *SQLRepository) Update(ctx context.Context, res *Resource, id string, da
 	if sqlStr == "" {
 		return nil // nothing whitelisted: no-op instead of invalid SQL
 	}
-	_, err := r.db().ExecContext(ctx, sqlStr, args...)
-	return err
+	result, err := r.db().ExecContext(ctx, sqlStr, args...)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil || affected > 0 {
+		// Drivers that cannot report RowsAffected keep the old best-effort behavior.
+		return nil
+	}
+	// Zero affected rows is ambiguous: MySQL counts changed rows, not matched
+	// rows, so an idempotent re-save also reports 0. Only a missing row is an error.
+	_, findErr := r.Find(ctx, res, id)
+	switch {
+	case findErr == nil:
+		return nil
+	case errors.Is(findErr, sql.ErrNoRows):
+		return ErrRecordNotFound
+	default:
+		return findErr
+	}
 }
 
 func (r *SQLRepository) Delete(ctx context.Context, res *Resource, id string) error {
@@ -157,12 +180,23 @@ func (r *SQLRepository) Delete(ctx context.Context, res *Resource, id string) er
 }
 
 func (r *SQLRepository) BulkDelete(ctx context.Context, res *Resource, ids []string) error {
-	for _, id := range ids {
-		if err := r.Delete(ctx, res, id); err != nil {
-			return err
-		}
+	if len(ids) == 0 {
+		return nil
 	}
-	return nil
+	deleteAll := func(repo Repository) error {
+		for _, id := range ids {
+			if err := repo.Delete(ctx, res, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	// All-or-nothing when the backend can open a transaction; plain repos keep
+	// the old sequential behavior.
+	if tr, ok := Repository(r).(TransactionalRepository); ok {
+		return tr.InTransaction(ctx, deleteAll)
+	}
+	return deleteAll(r)
 }
 
 func (r *SQLRepository) RelationOptions(ctx context.Context, model, labelField, valueField, search string, limit int) ([]Option, error) {

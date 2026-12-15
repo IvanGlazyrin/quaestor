@@ -18,6 +18,7 @@ type fakeRepo struct {
 	created   map[string]any
 	updatedID string
 	updated   map[string]any
+	updateErr error
 	deleted   string
 	bulk      []string
 	list      []map[string]any
@@ -37,7 +38,7 @@ func (f *fakeRepo) Create(ctx context.Context, res *Resource, data map[string]an
 func (f *fakeRepo) Update(ctx context.Context, res *Resource, id string, data map[string]any) error {
 	f.updatedID = id
 	f.updated = data
-	return nil
+	return f.updateErr
 }
 func (f *fakeRepo) Delete(ctx context.Context, res *Resource, id string) error {
 	f.deleted = id
@@ -161,6 +162,20 @@ func TestUniversalCRUD(t *testing.T) {
 	mux.ServeHTTP(w, r)
 	if w.Code != http.StatusSeeOther || len(repo.bulk) != 3 {
 		t.Fatalf("bulk %d %+v", w.Code, repo.bulk)
+	}
+}
+
+func TestResourceUpdateMissingRecordReturns404(t *testing.T) {
+	repo := &fakeRepo{updateErr: ErrRecordNotFound}
+	_, mux := newTestAdapter(t, repo, nil)
+
+	r := httptest.NewRequest("PUT", "/admin/todos/999", strings.NewReader(`{"serial":"SN-3"}`))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("want 404 for a missing record, got %d body=%s", w.Code, w.Body.String())
 	}
 }
 

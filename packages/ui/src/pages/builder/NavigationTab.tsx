@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { jsonHeaders } from "@/lib/http";
+import { jsonMutationHeaders } from "@/lib/http";
 import type { PermissionKey, ResourceSchema } from "@quaestor/spec";
 
 export interface NavigationTabProps {
@@ -30,7 +30,7 @@ export function NavigationTab({ api, res, setRes, initialKeys, navigation, onSav
   async function generateKeys() {
     const r = await fetch(`${api}/permissions`, {
       method: "POST",
-      headers: jsonHeaders,
+      headers: jsonMutationHeaders(),
       body: JSON.stringify({ resource: res.resource, label: res.label, permissions: { view, manage } }),
     });
     const j = await r.json();

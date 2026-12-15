@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { jsonHeaders } from "@/lib/http";
+import { jsonMutationHeaders } from "@/lib/http";
 import type { DbColumnInfo, SchemaChange, TableInfo } from "@quaestor/spec";
 import { clone } from "./helpers";
 
@@ -30,7 +30,7 @@ export function DatabaseTab({ api, initialTables, onUseTable }: { api: string; i
 
   async function selectTable(name: string) {
     setCreatingNew(false);
-    const r = await fetch(`${api}/introspect`, { method: "POST", headers: jsonHeaders, body: JSON.stringify({ name }) });
+    const r = await fetch(`${api}/introspect`, { method: "POST", headers: jsonMutationHeaders(), body: JSON.stringify({ name }) });
     const t: TableInfo = await r.json();
     setCurrent(t);
     setDesired(clone(t));
@@ -60,7 +60,7 @@ export function DatabaseTab({ api, initialTables, onUseTable }: { api: string; i
     try {
       const r = await fetch(`${api}/table`, {
         method: "POST",
-        headers: jsonHeaders,
+        headers: jsonMutationHeaders(),
         body: JSON.stringify({ table: tablePayload, apply }),
       });
       if (!r.ok) throw new Error(await r.text());
@@ -83,10 +83,10 @@ export function DatabaseTab({ api, initialTables, onUseTable }: { api: string; i
     if (!current || !desired) return;
     setBusy(true);
     try {
-      const r = await fetch(`${api}/diff`, { method: "POST", headers: jsonHeaders, body: JSON.stringify({ current, desired }) });
+      const r = await fetch(`${api}/diff`, { method: "POST", headers: jsonMutationHeaders(), body: JSON.stringify({ current, desired }) });
       const j = await r.json();
       setDiff(j.changes ?? []);
-      const m = await fetch(`${api}/migration`, { method: "POST", headers: jsonHeaders, body: JSON.stringify({ changes: j.changes ?? [] }) });
+      const m = await fetch(`${api}/migration`, { method: "POST", headers: jsonMutationHeaders(), body: JSON.stringify({ changes: j.changes ?? [] }) });
       setSql((await m.json()).sql ?? "");
     } finally {
       setBusy(false);
@@ -98,7 +98,7 @@ export function DatabaseTab({ api, initialTables, onUseTable }: { api: string; i
     setBusy(true);
     try {
       // Guardrail: send the schema diff, not SQL; the server generates SQL.
-      const r = await fetch(`${api}/apply`, { method: "POST", headers: jsonHeaders, body: JSON.stringify({ changes: diff }) });
+      const r = await fetch(`${api}/apply`, { method: "POST", headers: jsonMutationHeaders(), body: JSON.stringify({ changes: diff }) });
       if (!r.ok) throw new Error(await r.text());
       toast.success("Миграция применена");
       await reload();

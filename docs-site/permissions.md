@@ -70,6 +70,14 @@ stored files must not be readable by URL alone:
 adapter.UploadPermission = "uploads.manage"
 ```
 
+## CSRF
+
+Cookie-authenticated deployments must keep CSRF protection on the admin
+routes. The UI sends `X-Requested-With` and, when the `XSRF-TOKEN` cookie is
+present, an `X-XSRF-TOKEN` header on raw `fetch` mutations; the Go adapter ships
+an opt-in `RequireSameOrigin` guard. See
+[Uploads & security](/uploads#csrf-and-cross-origin-writes).
+
 ## Builder
 
 The Builder (and its API) is registered only when `Env` is `local` or

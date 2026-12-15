@@ -11,7 +11,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { ListEngine } from "@/engines/list/ListEngine";
 import { FormEngine } from "@/engines/form/FormEngine";
 import { humanize } from "@/lib/format";
-import { jsonHeaders } from "@/lib/http";
+import { jsonMutationHeaders } from "@/lib/http";
 import type { ColumnSchema, FieldSpan, FilterSchema, FilterType, FormFields, ResourceSchema } from "@quaestor/spec";
 import { replace, sampleRecord } from "./helpers";
 import { useMediaQuery } from "./use-media-query";
@@ -62,7 +62,7 @@ export function ResourceTab({ api, widgetTypes, res, setRes, onSave, saving, sav
 
   async function generateModel() {
     try {
-      const r = await fetch(`${api}/model`, { method: "POST", headers: jsonHeaders, body: JSON.stringify(res) });
+      const r = await fetch(`${api}/model`, { method: "POST", headers: jsonMutationHeaders(), body: JSON.stringify(res) });
       if (!r.ok) throw new Error(await r.text());
       const j = await r.json();
       setModelStub(j.model ?? "");

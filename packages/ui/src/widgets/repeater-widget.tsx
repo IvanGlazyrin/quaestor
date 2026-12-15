@@ -4,11 +4,12 @@
  * min/max items, sortable. Nested `rules` validation handled by makeResolver.
  */
 import { useState } from "react";
-import { useFieldArray, type Control } from "react-hook-form";
+import { useFieldArray, useFormState, type Control } from "react-hook-form";
 import { Plus, Trash2, GripVertical, ChevronUp, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FieldRenderer } from "@/engines/form/field-renderer";
+import { getPath } from "@/lib/format";
 import { normalizeNested } from "@/lib/nested-form";
 import { useT } from "@/lib/i18n";
 import type { WidgetProps } from "./widget-registry";
@@ -16,6 +17,9 @@ import type { WidgetProps } from "./widget-registry";
 export function RepeaterWidget({ name, schema, control, disabled, readonly, uploadUrl, resourceName, options, onRelationSearch, renderRelationManager }: WidgetProps) {
   const ctrl = control as Control;
   const { fields, append, remove, move } = useFieldArray({ control: ctrl, name });
+  // Resolver errors for row fields live under `name.<index>.<field>`, so the
+  // widget must read them itself: FieldRenderer only receives what we pass.
+  const { errors } = useFormState({ control: ctrl });
   const nested = normalizeNested(schema.form);
   const maxItems = schema.maxItems ?? Infinity;
   const minItems = schema.minItems ?? 0;
@@ -55,6 +59,7 @@ export function RepeaterWidget({ name, schema, control, disabled, readonly, uplo
                 relationOptions={options}
                 onRelationSearch={onRelationSearch}
                 renderRelationManager={renderRelationManager}
+                rhfError={getPath(errors as Record<string, unknown>, `${name}.${index}.${fieldName}`)}
               />
             ))}
           </div>

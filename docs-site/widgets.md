@@ -174,12 +174,16 @@ form:
 | `section` | section heading/divider (no data); with `collapsible` it groups the following fields into an accordion | `label`, `comment`, `collapsible`, `collapsed` |
 | `partial` | October partial placeholder + hidden value | `path` |
 | `hint` | read-only help box | `hint`, `comment`, `label` |
-| `html` | raw HTML block | `html` |
-| `markup` | alias of `html` | `html` |
+| `html` | HTML shown as text, escaped and never executed (XSS-safe) | `html` |
+| `markup` | alias of `html`, same text-only rendering | `html` |
 | `button` | form button | `label`, `prompt` |
 
 `section` and `partial` are non-data fields: they are skipped by validation,
 save filtering and column whitelisting.
+
+`html` and `markup` display their HTML source as plain text for safety: the
+markup is escaped, not injected into the page, so untrusted values cannot run
+scripts. The example below therefore shows `<strong>Hello</strong>` literally.
 
 A `section` with `collapsible: true` (also accepted as `props.collapsible`)
 groups every following field until the next `section` into a collapsible

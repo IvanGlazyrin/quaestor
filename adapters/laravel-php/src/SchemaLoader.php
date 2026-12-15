@@ -7,12 +7,15 @@ use Symfony\Component\Yaml\Yaml;
 /** Reads + validates admin/resources/*.yaml. YAML single source of truth. */
 class SchemaLoader
 {
+    /** @var array<string,array>|null */
+    private ?array $resources = null;
+
     public function __construct(
         private string $dir,
         private bool $dev = false,
     ) {}
 
-    /** @return array<string,array> */
+    /** (Re)scan the directory from disk. @return array<string,array> */
     public function load(): array
     {
         $resources = [];
@@ -24,12 +27,27 @@ class SchemaLoader
             $resources[$res['resource']] = $res;
         }
         ksort($resources);
+        $this->resources = $resources;
         return $resources;
+    }
+
+    /**
+     * Parsed resources. Cached after the first access; dev mode re-scans on
+     * every access for hot-reload (mirrors the Go SchemaLoader).
+     *
+     * @return array<string,array>
+     */
+    public function resources(): array
+    {
+        if ($this->dev || $this->resources === null) {
+            $this->load();
+        }
+        return $this->resources ?? [];
     }
 
     public function get(string $name): ?array
     {
-        return $this->load()[$name] ?? null; // hot-reload in dev; safe
+        return $this->resources()[$name] ?? null;
     }
 
     /** @param array<string,mixed> $r */
@@ -133,7 +151,7 @@ class SchemaLoader
     public function navigation(string $baseUrl = '/admin', ?callable $can = null): array
     {
         $groups = [];
-        foreach ($this->load() as $r) {
+        foreach ($this->resources() as $r) {
             if (($r['navigation']['hidden'] ?? false)) continue;
             $perm = $r['permissions']['view'] ?? null;
             if ($can && $perm && !$can($perm)) continue;

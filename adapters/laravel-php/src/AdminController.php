@@ -21,6 +21,12 @@ class AdminController
         return $this->loader->navigation('/admin', fn ($perm) => true);
     }
 
+    /** Same check as PermissionMiddleware: a missing key is allowed, a declared key goes through Gate. */
+    private function canManage(array $res): bool
+    {
+        return PermissionMiddleware::allows($res['permissions']['manage'] ?? null);
+    }
+
     public function index(Request $r, string $resource)
     {
         $res = $this->resource($resource);
@@ -55,7 +61,7 @@ class AdminController
             'query' => $q,
             'baseUrl' => '/admin/' . $res['resource'],
             'navigation' => $this->navigation($r),
-            'canManage' => true,
+            'canManage' => $this->canManage($res),
         ]);
     }
 
@@ -120,9 +126,28 @@ class AdminController
 
     public function upload(Request $r)
     {
-        $r->validate(['file' => 'required|file']);
-        $path = $r->file('file')->store('admin', $r->input('disk', 'public'));
-        return response()->json(['url' => \Storage::url($path), 'path' => $path]);
+        $maxKb = max(1, (int) config('quaestor.uploads.max_kb', 10240));
+        $mimes = array_values(array_filter((array) config('quaestor.uploads.mimes', []), 'is_string'));
+        $rules = ['required', 'file', 'max:' . $maxKb];
+        if ($mimes) {
+            $rules[] = 'mimes:' . implode(',', $mimes);
+        }
+        $r->validate(['file' => $rules]);
+
+        $disk = (string) $r->input('disk', config('quaestor.uploads.disk', 'public'));
+        $disks = array_keys((array) config('filesystems.disks', []));
+        if ($disks && ! in_array($disk, $disks, true)) {
+            abort(422, 'Unknown upload disk.');
+        }
+        $path = $r->file('file')->store('admin', $disk);
+
+        $payload = ['path' => $path, 'disk' => $disk];
+        // Only public disks get a direct URL. A private disk path must be
+        // streamed by the host app behind its own authorization.
+        if ($disk === 'public' || config("filesystems.disks.$disk.visibility") === 'public') {
+            $payload['url'] = \Storage::disk($disk)->url($path);
+        }
+        return response()->json($payload);
     }
 
     private function formProps(Request $r, array $res, ?array $record, string $mode, string $submitUrl, string $method): array
@@ -135,7 +160,7 @@ class AdminController
             'method' => $method,
             'baseUrl' => '/admin/' . $res['resource'],
             'navigation' => $this->navigation($r),
-            'canManage' => true,
+            'canManage' => $this->canManage($res),
         ];
     }
 

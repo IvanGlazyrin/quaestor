@@ -96,6 +96,17 @@ describe("AppLayout configurable navigation", () => {
     expect(screen.queryByRole("link", { name: "Secret" })).not.toBeInTheDocument();
   });
 
+  it("hides permission-gated items when the host sends an explicit empty list", () => {
+    renderLayout({ permissions: [] });
+    expect(screen.getByRole("link", { name: "Todos" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Secret" })).not.toBeInTheDocument();
+  });
+
+  it("shows permission-gated items when the host sends no permission info", () => {
+    renderLayout();
+    expect(screen.getByRole("link", { name: "Secret" })).toBeInTheDocument();
+  });
+
   it("does not reopen explicitly collapsed active branches on permission-only rerenders", () => {
     const currentUrl = "/admin/todos/archive/2025";
     const config = { layout: "sidebar", collapsible: true, tree: true } as const;

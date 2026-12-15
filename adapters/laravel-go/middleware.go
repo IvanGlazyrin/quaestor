@@ -1,6 +1,10 @@
 package laravelgo
 
-import "net/http"
+import (
+	"net/http"
+	"net/url"
+	"strings"
+)
 
 // Permission middleware (SOLID: separated from routing/CRUD).
 
@@ -77,4 +81,46 @@ func (a *Adapter) resource(w http.ResponseWriter, r *http.Request) (*Resource, b
 		return nil, false
 	}
 	return a.hooks().apply(res), true
+}
+
+// RequireSameOrigin is opt-in, defense-in-depth CSRF protection for
+// cookie-authenticated admin routes. It rejects state-changing requests whose
+// Origin (or, when Origin is absent, Referer) names a different host than the
+// request. Requests with neither header pass so non-browser clients keep
+// working.
+//
+// It complements - it does not replace - CSRF tokens or SameSite cookies:
+//
+//	handler := laravelgo.RequireSameOrigin(mux)
+//
+// Behind a reverse proxy that rewrites Host, preserve the public host (or wrap
+// only the routes that see it), otherwise legitimate requests are rejected.
+func RequireSameOrigin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isSafeMethod(r.Method) {
+			source := strings.TrimSpace(r.Header.Get("Origin"))
+			if source == "" {
+				source = strings.TrimSpace(r.Header.Get("Referer"))
+			}
+			if source != "" {
+				u, err := url.Parse(source)
+				// "null" (sandboxed/opaque origin) parses with an empty host: reject.
+				if err != nil || u.Host == "" || !strings.EqualFold(u.Host, r.Host) {
+					http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// isSafeMethod reports whether the method is defined as safe (read-only) by RFC 9110.
+func isSafeMethod(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace:
+		return true
+	default:
+		return false
+	}
 }

@@ -3,6 +3,7 @@ package laravelgo
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -317,6 +318,10 @@ func (a *Adapter) ResourceUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := SaveForm(r.Context(), a.Repo, a.hooks(), res, data, SaveUpdate, id); err != nil {
+		if errors.Is(err, ErrRecordNotFound) {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
 		http.Error(w, "update error", http.StatusInternalServerError)
 		return
 	}

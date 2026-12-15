@@ -5,6 +5,7 @@ import { addRequiredRule } from "@quaestor/spec/normalize-resource";
 import { validateValue } from "@/lib/rules";
 import { getPath, humanize } from "@/lib/format";
 import { getterFrom, isFieldVisible } from "@/lib/conditional";
+import { normalizeNested } from "@/lib/nested-form";
 
 /** Flatten every field across fields + tabs + secondaryTabs. */
 export function flattenFields(form?: FormSchema): Array<[string, FieldSchema]> {
@@ -98,7 +99,7 @@ function validateField(name: string, schema: FieldSchema, values: Record<string,
 
   if (schema.type === "nestedform") {
     // nested fields under name.*
-    for (const [n, s] of nestedEntries(schema)) validateField(`${name}.${n}`, s, values, errors);
+    for (const [n, s] of normalizeNested(schema.form)) validateField(`${name}.${n}`, s, values, errors);
     return;
   }
 
@@ -112,22 +113,11 @@ function validateField(name: string, schema: FieldSchema, values: Record<string,
       setNested(errors, name, { type: "validate", message: `${label}: максимум ${schema.maxItems} элементов.` });
     }
     // validate nested field `rules` for each item (recursive -> nested repeater)
-    const nested = nestedEntries(schema);
+    const nested = normalizeNested(schema.form);
     arr.forEach((_item, i) => {
       for (const [n, s] of nested) validateField(`${name}.${i}.${n}`, s, values, errors);
     });
   }
-}
-
-function nestedEntries(schema: FieldSchema): Array<[string, FieldSchema]> {
-  const form = schema.form;
-  if (!form) return [];
-  if (Array.isArray(form)) return form.map((f, i) => [f.label ? slugLabel(f.label) : `field_${i}`, f]);
-  return Object.entries(form);
-}
-
-function slugLabel(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
 }
 
 export function setNested(obj: Record<string, unknown>, path: string, val: unknown): void {

@@ -152,6 +152,10 @@ export interface FieldSchema {
   disabled?: boolean;
   /** Do not render the field at all. */
   hidden?: boolean;
+  /** `section` field: group the following fields into a collapsible block. */
+  collapsible?: boolean;
+  /** `section` field: start the collapsible block collapsed. */
+  collapsed?: boolean;
   placeholder?: string;
   /** Help text under the control. */
   hint?: string;

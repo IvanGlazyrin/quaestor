@@ -34,9 +34,9 @@ class QuaestorServiceProvider extends ServiceProvider
         $mw = ['web'];
 
         Route::middleware($mw)->prefix($base)->group(function () use ($base) {
-            Route::get('{resource}', [AdminController::class, 'index']);
-            Route::get('{resource}/create', [AdminController::class, 'create']);
-            Route::get('{resource}/{id}/edit', [AdminController::class, 'edit']);
+            Route::get('{resource}', [AdminController::class, 'index'])->middleware(PermissionMiddleware::class . ':view');
+            Route::get('{resource}/create', [AdminController::class, 'create'])->middleware(PermissionMiddleware::class . ':view');
+            Route::get('{resource}/{id}/edit', [AdminController::class, 'edit'])->middleware(PermissionMiddleware::class . ':view');
             Route::post('{resource}', [AdminController::class, 'store'])->middleware(PermissionMiddleware::class . ':manage');
             Route::put('{resource}/{id}', [AdminController::class, 'update'])->middleware(PermissionMiddleware::class . ':manage');
             Route::patch('{resource}/{id}', [AdminController::class, 'update'])->middleware(PermissionMiddleware::class . ':manage');

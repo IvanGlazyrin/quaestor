@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { NavigationGroup, NavigationItem } from "@quaestor/spec";
 import {
   canSeeNavigation,
+  declaredPermissions,
   filterNavigationGroups,
   isCurrent,
   isCurrentPage,
@@ -139,7 +140,27 @@ describe("recursive permissions", () => {
     expect(canSeeNavigation(nested(), perms)).toBe(true);
     expect(canSeeNavigation(nested("admin.x.view"), perms)).toBe(true);
     expect(canSeeNavigation(nested("admin.x.manage"), perms)).toBe(false);
-    expect(canSeeNavigation(nested("admin.x.manage"), new Set())).toBe(true); // no info -> show
+    expect(canSeeNavigation(nested("admin.x.manage"))).toBe(true); // no info -> show
+    expect(canSeeNavigation(nested("admin.x.manage"), new Set())).toBe(false); // explicitly none -> hide
+  });
+
+  it("distinguishes missing permission info from an explicitly empty set", () => {
+    const groups: NavigationGroup[] = [{ label: "G", items: [nested("a"), nested()] }];
+    // No info: keep everything, including gated items.
+    expect(filterNavigationGroups(groups, undefined)[0]?.items.map((item) => item.permission)).toEqual(["a", undefined]);
+    // Explicitly none: permission-gated items disappear, ungated ones stay.
+    expect(filterNavigationGroups(groups, new Set())[0]?.items.map((item) => item.permission)).toEqual([undefined]);
+    // Granted: only the matching key survives.
+    expect(filterNavigationGroups(groups, new Set(["a"]))[0]?.items.map((item) => item.permission)).toEqual(["a", undefined]);
+  });
+
+  it("collects every declared permission so renderers can treat 'no info' as show-all", () => {
+    const groups: NavigationGroup[] = [
+      { label: "G", items: [{ ...nested("root.view"), children: [nested("child.view"), nested()] }] },
+      { label: "Other", items: [nested("other.view")] },
+    ];
+    expect([...declaredPermissions(groups)].sort()).toEqual(["child.view", "other.view", "root.view"]);
+    expect(declaredPermissions(undefined as never).size).toBe(0);
   });
 
   it("checks parent and child permissions independently at every depth", () => {

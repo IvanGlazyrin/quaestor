@@ -258,7 +258,7 @@ function Gallery() {
         <Card title="partial" value="$/acme/_docs.htm">
           <PartialWidget name="docs" value="" onChange={() => {}} schema={{ type: "partial", path: "$/acme/_docs.htm" }} />
         </Card>
-        <Card title="markup" value="html alias">
+        <Card title="markup" value="html alias, shown as text">
           <HtmlWidget name="legal" value={undefined} onChange={() => {}} schema={{ type: "markup", html: "<em>Markup block</em>" }} />
         </Card>
         <Card title="hidden (no UI, value only)" value={token}>
@@ -284,7 +284,7 @@ function Gallery() {
       <div className="space-y-4">
         <SectionWidget name="section" value={undefined} onChange={() => {}} schema={{ type: "section", label: "Section heading", comment: "A non-data field" }} />
         <HintWidget name="hint" value={undefined} onChange={() => {}} schema={{ type: "hint", hint: "A hint widget renders read-only help text." }} />
-        <HtmlWidget name="html" value={undefined} onChange={() => {}} schema={{ type: "html", html: "<strong>Raw HTML</strong> rendered by the html widget." }} />
+        <HtmlWidget name="html" value={undefined} onChange={() => {}} schema={{ type: "html", html: "<strong>HTML as text</strong>: the html widget escapes its value for safety, it is never rendered." }} />
       </div>
     </div>
   );

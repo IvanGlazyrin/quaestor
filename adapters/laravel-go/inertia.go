@@ -73,14 +73,47 @@ func escapeAttr(s string) string {
 	return replacer.Replace(s)
 }
 
-// Redirect issues a 303 See Other (Inertia-friendly) redirect.
+// Flash cookie name.
+const flashCookie = "quaestor_flash"
+
+// Redirect issues a 303 See Other (Inertia-friendly) redirect. Any flash
+// cookie queued on w is marked Secure first when the request is HTTPS.
 func Redirect(w http.ResponseWriter, r *http.Request, url string) {
+	secureFlashCookies(w, r)
 	w.Header().Set("Location", url)
 	w.WriteHeader(http.StatusSeeOther)
 }
 
-// Flash cookie name.
-const flashCookie = "quaestor_flash"
+// isHTTPS reports whether the request reached the app over TLS, either
+// directly or through a TLS-terminating proxy.
+func isHTTPS(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.TLS != nil {
+		return true
+	}
+	return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+// secureFlashCookies upgrades queued flash Set-Cookie headers with Secure on
+// HTTPS. SetFlash cannot do it itself because it does not receive the request,
+// and every flash is written just before a Redirect.
+func secureFlashCookies(w http.ResponseWriter, r *http.Request) {
+	if !isHTTPS(r) {
+		return
+	}
+	header := w.Header()
+	cookies := header.Values("Set-Cookie")
+	for i, c := range cookies {
+		if strings.HasPrefix(c, flashCookie+"=") && !strings.Contains(strings.ToLower(c), "; secure") {
+			cookies[i] = c + "; Secure"
+		}
+	}
+	if len(cookies) > 0 {
+		header["Set-Cookie"] = cookies
+	}
+}
 
 // SetFlash stores a one-time flash message in a cookie consumed next request.
 func SetFlash(w http.ResponseWriter, kind, message string) {
@@ -94,7 +127,7 @@ func takeFlash(w http.ResponseWriter, r *http.Request) map[string]any {
 	if err != nil || c.Value == "" {
 		return nil
 	}
-	http.SetCookie(w, &http.Cookie{Name: flashCookie, Value: "", Path: "/", MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: flashCookie, Value: "", Path: "/", MaxAge: -1, Secure: isHTTPS(r)})
 	var m map[string]string
 	raw, _ := url.QueryUnescape(c.Value)
 	if json.Unmarshal([]byte(raw), &m) != nil {

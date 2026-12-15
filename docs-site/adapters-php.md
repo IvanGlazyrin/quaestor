@@ -36,12 +36,18 @@ it. The whole file today:
 return [
     'resources_path' => base_path('admin/resources'),
     'base_url' => '/admin',
+    'uploads' => [
+        'disk' => 'public',
+        'max_kb' => 10240,
+        'mimes' => ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'txt', 'csv'],
+    ],
 ];
 ```
 
 `resources_path` is the YAML resource directory; `base_url` is the route
-prefix. In `local` / `development` the `SchemaLoader` runs in dev mode and the
-Builder route is registered.
+prefix; `uploads` caps upload size and extensions (see below). In `local` /
+`development` the `SchemaLoader` runs in dev mode and the Builder route is
+registered.
 
 ## Routes and controller
 
@@ -50,9 +56,9 @@ per-resource controllers:
 
 ```php
 Route::middleware('web')->prefix(config('quaestor.base_url', '/admin'))->group(function () {
-    Route::get('{resource}', [AdminController::class, 'index']);
-    Route::get('{resource}/create', [AdminController::class, 'create']);
-    Route::get('{resource}/{id}/edit', [AdminController::class, 'edit']);
+    Route::get('{resource}', [AdminController::class, 'index'])->middleware(PermissionMiddleware::class . ':view');
+    Route::get('{resource}/create', [AdminController::class, 'create'])->middleware(PermissionMiddleware::class . ':view');
+    Route::get('{resource}/{id}/edit', [AdminController::class, 'edit'])->middleware(PermissionMiddleware::class . ':view');
     Route::post('{resource}', [AdminController::class, 'store'])->middleware(PermissionMiddleware::class . ':manage');
     // PUT/PATCH {resource}/{id}, DELETE {resource}/{id},
     // POST {resource}/bulk-delete, POST upload - same "manage" middleware
@@ -93,9 +99,23 @@ return Inertia::render('ResourceIndex', [
     'query' => $q,
     'baseUrl' => '/admin/' . $res['resource'],
     'navigation' => $this->navigation($r),
-    'canManage' => true,
+    'canManage' => $this->canManage($res),
 ]);
 ```
+
+## Uploads
+
+`POST /admin/upload` accepts a multipart `file` (plus an optional `disk`) and
+validates it against the `uploads` config: `max_kb` size cap and the `mimes`
+extension allowlist. The file is stored under `admin/` on the requested disk
+(default `uploads.disk`). When the request carries `?resource=<name>` (the UI
+does), the route middleware enforces that resource's `manage` permission.
+
+The response always contains `path` and `disk`; `url` is included **only** for
+public disks (`public`, or a disk with `visibility: public`). A private disk
+path has to be streamed by the host app behind its own authorization - the
+adapter does not ship such a route yet. Uploads are therefore as safe as the
+disk you configure: keep SVG/HTML off the allowlist when the disk is public.
 
 ## Install
 
@@ -116,7 +136,9 @@ Partial. It does not yet reach Go-adapter parity:
 - no RelationController / RelationManager endpoints;
 - no relation synchronization in form saving;
 - no Builder;
-- no VitePress-documented widget previews.
+- no VitePress-documented widget previews;
+- uploads are size/extension limited, but private-disk files have no
+  authorized download route yet (public disks are served directly).
 
 The Go adapter remains the reference implementation. Track the shared
 contract in the [Quaestor repository](https://github.com/IvanGlazyrin/quaestor)

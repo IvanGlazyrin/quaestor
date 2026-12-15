@@ -24,7 +24,7 @@ import type {
 } from "@quaestor/spec";
 import { NavigationBranding as NavigationBrandingView } from "./NavigationBranding";
 import { CommandPalette } from "./CommandPalette";
-import { filterNavigationGroups, normalizeNavigationConfig, safeLinkHref } from "./navigation";
+import { declaredPermissions, filterNavigationGroups, normalizeNavigationConfig, safeLinkHref } from "./navigation";
 import { collectActiveBranchIds } from "./navigation-expansion";
 import { MobileNavigation, SidebarContent } from "./SidebarContent";
 import { ThemeToggle } from "./ThemeToggle";
@@ -86,7 +86,10 @@ function AppLayoutInner({
   branding,
 }: AppLayoutProps) {
   const { theme, setTheme } = useTheme();
-  const perms = new Set(Array.isArray(permissions) ? permissions : []);
+  // undefined = no permission info (show everything); [] = explicitly no permissions.
+  const perms = Array.isArray(permissions) ? new Set(permissions) : undefined;
+  // Renderers below require a Set, so "no info" grants every permission the tree declares.
+  const renderPerms = perms ?? declaredPermissions(Array.isArray(navigation) ? navigation : []);
   const config = normalizeNavigationConfig(navigationConfig);
   const filteredNavigation = filterNavigationGroups(Array.isArray(navigation) ? navigation : [], perms);
   const callerTitle = nonBlank(title) ? title : "Quaestor";
@@ -119,7 +122,7 @@ function AppLayoutInner({
     } catch {
       saved = [];
     }
-    const active = collectActiveBranchIds(filteredNavigation, currentUrl, perms, config.tree);
+    const active = collectActiveBranchIds(filteredNavigation, currentUrl, renderPerms, config.tree);
     setExpanded((previous) => new Set([...saved, ...previous, ...active]));
     // Mount restoration; current-URL changes are handled separately and never remove user choices.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -128,7 +131,7 @@ function AppLayoutInner({
   // Entering an active route expands permitted ancestors but does not collapse anything.
   useEffect(() => {
     if (!config.collapsible || !config.tree) return;
-    const active = collectActiveBranchIds(filteredNavigation, currentUrl, perms, config.tree);
+    const active = collectActiveBranchIds(filteredNavigation, currentUrl, renderPerms, config.tree);
     if (active.length === 0) return;
     setExpanded((previous) => {
       let changed = false;
@@ -166,7 +169,7 @@ function AppLayoutInner({
 
   const navigationProps = {
     currentUrl,
-    permissions: perms,
+    permissions: renderPerms,
     tree: config.tree,
     collapsible: config.collapsible,
     expanded,

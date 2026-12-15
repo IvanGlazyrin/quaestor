@@ -1,7 +1,7 @@
 /** Transport for RelationManager actions (SOLID: UI emits intents, this hook talks HTTP). */
 import { useCallback } from "react";
 import { toast } from "sonner";
-import { jsonHeaders } from "@/lib/http";
+import { jsonHeaders, xsrfHeaders } from "@/lib/http";
 import { useT } from "@/lib/i18n";
 import type { RelationManagerData } from "@quaestor/spec";
 
@@ -31,7 +31,7 @@ export function useRelationActions({
     try {
       const res = await fetch(url + suffix, {
         method,
-        headers: jsonHeaders,
+        headers: { ...jsonHeaders, ...xsrfHeaders() },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       if (!res.ok) throw new Error(`relation ${method} failed (${res.status})`);

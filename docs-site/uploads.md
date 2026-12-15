@@ -58,6 +58,30 @@ registered - the files are served elsewhere.
   as a capability and are open unless `UploadPermission` or `?resource=` is
   supplied. See [Permissions & auth](/permissions#uploads).
 
+## CSRF and cross-origin writes
+
+Quaestor does not own CSRF tokens. When the host app authenticates with
+cookies, it must keep CSRF (or equivalent same-origin) protection on the admin
+routes - Laravel's `web` group does this by default for the PHP adapter; the Go
+adapter leaves the decision to the host app.
+
+The UI helps: every raw `fetch` mutation (uploads, imports, relation actions)
+sends `X-Requested-With: XMLHttpRequest` and, when the `XSRF-TOKEN` cookie is
+present, echoes it as `X-XSRF-TOKEN` (URL-decoded) - the same convention
+Inertia's axios client uses. Cookie/session setups that validate that header
+therefore accept these requests without extra UI work.
+
+For the Go adapter, `RequireSameOrigin` is an opt-in, defense-in-depth guard:
+
+```go
+handler := laravelgo.RequireSameOrigin(mux)
+```
+
+It rejects state-changing requests whose `Origin`/`Referer` host differs from
+the request host; requests with neither header (curl, server-to-server) pass.
+It is not a replacement for a CSRF token or `SameSite` cookies - use it in
+addition to them.
+
 ## File fields
 
 `fileupload` widgets post to `/admin/upload?resource=<resource>` (when the

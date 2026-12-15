@@ -171,6 +171,12 @@ type FieldSchema struct {
 	Disabled    bool   `yaml:"disabled,omitempty" json:"disabled,omitempty"`
 	Hidden      bool   `yaml:"hidden,omitempty" json:"hidden,omitempty"`
 	Placeholder string `yaml:"placeholder,omitempty" json:"placeholder,omitempty"`
+
+	// Section layout: a `section` field with Collapsible groups the fields that
+	// follow it; Collapsed starts the group closed. The UI also accepts the same
+	// flags under `props` (isCollapsibleSection/sectionStartsCollapsed).
+	Collapsible bool   `yaml:"collapsible,omitempty" json:"collapsible,omitempty"`
+	Collapsed   bool   `yaml:"collapsed,omitempty" json:"collapsed,omitempty"`
 	Hint        string `yaml:"hint,omitempty" json:"hint,omitempty"`
 
 	DependsOn any      `yaml:"dependsOn,omitempty" json:"dependsOn,omitempty"`

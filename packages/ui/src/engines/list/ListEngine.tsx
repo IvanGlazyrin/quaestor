@@ -12,6 +12,7 @@ import { ListPagination } from "./ListPagination";
 import { useServerTable } from "./useServerTable";
 import { toggleSort, buildListParams } from "./list-query";
 import { makeNavigate, navigateTo, bulkDeleteUrl } from "./list-navigation";
+import { xsrfHeaders } from "@/lib/http";
 
 export interface ListEngineProps extends ListProps {
   onBulkDelete?: (ids: Array<string | number>) => void | Promise<void>;
@@ -102,7 +103,7 @@ export function ListEngine(props: ListEngineProps) {
     const res = await fetch(`${baseUrl}/import`, {
       method: "POST",
       body,
-      headers: { "X-Requested-With": "XMLHttpRequest" },
+      headers: xsrfHeaders(),
     });
     if (!res.ok) throw new Error(String(res.status));
     window.location.reload();

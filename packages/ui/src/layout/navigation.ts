@@ -113,35 +113,54 @@ export function isCurrent(url: string, currentUrl?: string): boolean {
   return current.startsWith(`${target}/`);
 }
 
-function permissionGranted(permission: string | undefined, permissions: Set<string>): boolean {
+/**
+ * `permissions === undefined` means "no information" (show everything);
+ * an empty set means "explicitly no permissions" (hide gated items).
+ */
+function permissionGranted(permission: string | undefined, permissions?: Set<string>): boolean {
   if (!permission) return true;
-  if (permissions.size === 0) return true; // no info -> show
+  if (!permissions) return true; // no info -> show
   return permissions.has(permission);
 }
 
-export function canSeeNavigation(item: NavigationItem, permissions: Set<string> = new Set()): boolean {
+export function canSeeNavigation(item: NavigationItem, permissions?: Set<string>): boolean {
   if (!item) return false;
   if ((item as NavigationItem & { hidden?: boolean }).hidden === true) return false;
-  return permissionGranted(item.permission, permissions ?? new Set());
+  return permissionGranted(item.permission, permissions);
 }
 
 export function itemContainsCurrent(
   item: NavigationItem,
   currentUrl?: string,
-  permissions: Set<string> = new Set(),
+  permissions?: Set<string>,
   ancestors: NavigationItem[] = [],
 ): boolean {
   if (!item || !currentUrl || ancestors.includes(item)) return false;
-  const perms = permissions ?? new Set<string>();
-  const currentOwnPage = canSeeNavigation(item, perms) && isCurrent(item.url, currentUrl);
+  const currentOwnPage = canSeeNavigation(item, permissions) && isCurrent(item.url, currentUrl);
   if (currentOwnPage) return true;
   const nextAncestors = [...ancestors, item];
   return (Array.isArray(item.children) ? item.children : []).some((child) =>
-    Boolean(child) && itemContainsCurrent(child, currentUrl, perms, nextAncestors),
+    Boolean(child) && itemContainsCurrent(child, currentUrl, permissions, nextAncestors),
   );
 }
 
-function filterNavigationItem(item: NavigationItem, permissions: Set<string>, ancestors: NavigationItem[] = []): NavigationItem | null {
+/** Every permission key the navigation tree declares, for when the host sends no granted set. */
+export function declaredPermissions(groups: NavigationGroup[]): Set<string> {
+  const declared = new Set<string>();
+  const visit = (items: NavigationItem[] | undefined) => {
+    for (const item of Array.isArray(items) ? items : []) {
+      if (!item || typeof item !== "object") continue;
+      if (item.permission) declared.add(item.permission);
+      visit(item.children);
+    }
+  };
+  for (const group of Array.isArray(groups) ? groups : []) {
+    if (group && typeof group === "object") visit(group.items);
+  }
+  return declared;
+}
+
+function filterNavigationItem(item: NavigationItem, permissions: Set<string> | undefined, ancestors: NavigationItem[] = []): NavigationItem | null {
   if (!item || typeof item !== "object") return null;
   if ((item as NavigationItem & { hidden?: boolean }).hidden === true) return null;
   if (ancestors.includes(item)) return null;
@@ -159,15 +178,14 @@ function filterNavigationItem(item: NavigationItem, permissions: Set<string>, an
   return output;
 }
 
-export function filterNavigationGroups(groups: NavigationGroup[], permissions: Set<string>): NavigationGroup[] {
-  const perms = permissions ?? new Set<string>();
+export function filterNavigationGroups(groups: NavigationGroup[], permissions?: Set<string>): NavigationGroup[] {
   const sourceGroups = Array.isArray(groups) ? groups : [];
   const output: NavigationGroup[] = [];
   for (const group of sourceGroups) {
     if (!group || typeof group !== "object") continue;
     const sourceItems = Array.isArray(group.items) ? group.items : [];
     const items = sourceItems
-      .map((item) => filterNavigationItem(item, perms))
+      .map((item) => filterNavigationItem(item, permissions))
       .filter((item): item is NavigationItem => item !== null);
     if (items.length === 0) continue; // Empty groups are removed; empty navigation itself remains safe.
     output.push({ ...group, items });

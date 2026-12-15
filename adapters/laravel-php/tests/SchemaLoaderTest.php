@@ -57,4 +57,25 @@ assert(str_contains($fields['name']['rules'] ?? '', 'required'));
 assert($fields['name']['options'] === ['open' => 'Open', 'done' => 'Done'] || $fields['name']['options'] === [['value'=>'done','label'=>'Done'],['value'=>'open','label'=>'Open']]);
 assert($fields['numbers']['form']['value']['type'] === 'number');
 
+// get() caches parsed resources in non-dev mode (no re-parse on every access)...
+$loader->get('todos');
+file_put_contents($tmp . '/todos.yaml', str_replace('label: Todos', 'label: Changed', file_get_contents($tmp . '/todos.yaml')));
+assert($loader->get('todos')['label'] === 'Todos');
+
+// ...dev mode re-scans on every access (hot-reload)...
+$dev = new SchemaLoader($tmp, true);
+assert($dev->get('todos')['label'] === 'Changed');
+
+// ...and an explicit load() always reads from disk.
+assert($loader->load()['todos']['label'] === 'Changed');
+
+// navigation() uses the same cache.
+file_put_contents($tmp . '/todos.yaml', str_replace('label: Changed', 'label: Again', file_get_contents($tmp . '/todos.yaml')));
+assert($loader->navigation()[0]['items'][0]['label'] === 'Changed');
+$devNavigation = new SchemaLoader($tmp, true);
+assert($devNavigation->navigation()[0]['items'][0]['label'] === 'Again');
+
+array_map('unlink', glob($tmp . '/*'));
+rmdir($tmp);
+
 echo "OK\n";
