@@ -65,6 +65,7 @@ list action is the whole pipeline in miniature:
 ```php
 // AdminController::index - the list pipeline in miniature
 $res = $this->resource($resource);
+$list = $res['list'] ?? [];
 $q = [
     'page' => max(1, (int) $r->query('page', 1)),
     'perPage' => max(1, (int) $r->query('perPage', $list['perPage'] ?? 15)),

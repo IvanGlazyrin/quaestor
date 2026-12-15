@@ -121,7 +121,7 @@ describe("FormEngine collapsible sections", () => {
     await user.click(screen.getByRole("button", { name: "Создать" }));
 
     expect(onSubmit).not.toHaveBeenCalled();
-    expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(await screen.findByText("API key обязательно.")).toBeInTheDocument();
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
   });
 });

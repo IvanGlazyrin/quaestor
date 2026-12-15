@@ -96,7 +96,7 @@ function CollapsibleSection({
     <Accordion
       type="single"
       collapsible
-      value={open ? name : undefined}
+      value={open ? name : ""}
       onValueChange={(v) => setOpen(v === name)}
       className="md:col-span-2"
     >
