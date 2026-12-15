@@ -25,3 +25,14 @@ docs/superpowers/
 
 # widget demo build output (produced by npm run docs:build)
 docs-site/public/widget-demo/
+
+# Multi-agent workflow tooling (vedmalex/workflow) - local only, never pushed
+WORKFLOW_TEMPLATE.md
+skills/
+.agents/
+.claude/
+.codex/
+AGENTS.md
+DEVLOG.md
+RISK_REGISTER.md
+results/
