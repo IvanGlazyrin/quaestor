@@ -4,21 +4,13 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { formatCellValue, truthy } from "@/lib/format";
 import { normalizeRawOptions, type RawOptions } from "@/lib/options";
+import { sanitizeUrl, WEB_LINK_SCHEMES } from "@/lib/url";
 import { columnRendererRegistry } from "./column-renderer-registry";
 import type { ColumnSchema, ResourceRecord } from "@quaestor/spec";
 
 /** Only allow safe URL schemes in data-driven links (blocks javascript:, data:, ...). */
 function safeHref(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  // Browsers ignore ASCII controls/whitespace inside a scheme, so probe a
-  // normalized copy: "java\tscript:" must be treated as javascript:.
-  const probe = trimmed.replace(/[\u0000-\u0020\u007F]/g, "").toLowerCase();
-  // Protocol-relative and backslash variants point at another host.
-  if (/^[\\/]{2}/.test(probe)) return null;
-  const scheme = /^([a-z][a-z0-9+.-]*):/.exec(probe);
-  if (scheme && !["http", "https", "mailto", "tel"].includes(scheme[1])) return null;
-  return trimmed;
+  return sanitizeUrl(raw, { allow: WEB_LINK_SCHEMES, rejectProtocolRelative: true });
 }
 
 function badgeCell(value: unknown, col: ColumnSchema, locale?: string): React.ReactNode {

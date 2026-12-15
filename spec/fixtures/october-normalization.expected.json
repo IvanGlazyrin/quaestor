@@ -1,0 +1,68 @@
+{
+  "form": {
+    "fields": {
+      "title": {
+        "type": "text",
+        "span": "auto",
+        "placeholder": "Article title"
+      },
+      "summary": {
+        "type": "textarea",
+        "span": "left"
+      },
+      "body": {
+        "type": "richeditor",
+        "span": "full"
+      },
+      "slug": {
+        "type": "text",
+        "hiddenOnCreate": true,
+        "updateOnly": true,
+        "hiddenOnUpdate": false,
+        "createOnly": false
+      },
+      "published": {
+        "type": "switch",
+        "hiddenOnUpdate": true,
+        "createOnly": true,
+        "hiddenOnCreate": false,
+        "updateOnly": false
+      },
+      "meta": {
+        "type": "text",
+        "tabSuffix": true,
+        "tab": "meta"
+      },
+      "hero": {
+        "type": "partial",
+        "vendor": true,
+        "path": "$/acme/blog/_hero.htm"
+      },
+      "status": {
+        "type": "select",
+        "options": [
+          { "value": "done", "label": "Done" },
+          { "value": "open", "label": "Open" }
+        ]
+      },
+      "published_at": {
+        "type": "datetime",
+        "mode": "datetime"
+      },
+      "starts_at": {
+        "type": "time",
+        "mode": "time",
+        "format": "H:i"
+      },
+      "expires_at": {
+        "type": "date"
+      },
+      "author": {
+        "type": "relation",
+        "labelField": "full_name",
+        "nameFrom": "full_name",
+        "hint": "Pick an author"
+      }
+    }
+  }
+}

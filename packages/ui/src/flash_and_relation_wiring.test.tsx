@@ -24,7 +24,7 @@ describe("AppLayout flash & FormEngine RelationManager wiring", () => {
     });
   });
 
-  it("forwards relationManagers data and callbacks into RelationManager", () => {
+  it("forwards relationManagers data and callbacks into RelationManager", async () => {
     const onCreate = vi.fn();
     const onDelete = vi.fn();
     const res: ResourceSchema = {

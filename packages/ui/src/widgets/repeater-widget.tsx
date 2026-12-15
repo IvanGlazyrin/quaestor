@@ -9,9 +9,11 @@ import { Plus, Trash2, GripVertical, ChevronUp, ChevronDown } from "lucide-react
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FieldRenderer } from "@/engines/form/field-renderer";
+import { defaultFieldValue } from "@/engines/form/form-schema";
 import { getPath } from "@/lib/format";
 import { normalizeNested } from "@/lib/nested-form";
 import { useT } from "@/lib/i18n";
+import type { FieldSchema } from "@quaestor/spec";
 import type { WidgetProps } from "./widget-registry";
 
 export function RepeaterWidget({ name, schema, control, disabled, readonly, uploadUrl, resourceName, options, onRelationSearch, renderRelationManager }: WidgetProps) {
@@ -92,15 +94,8 @@ export function RepeaterWidget({ name, schema, control, disabled, readonly, uplo
   );
 }
 
-function buildEmpty(nested: Array<[string, import("@quaestor/spec").FieldSchema]>): Record<string, unknown> {
+function buildEmpty(nested: Array<[string, FieldSchema]>): Record<string, unknown> {
   const obj: Record<string, unknown> = {};
-  for (const [name, schema] of nested) {
-    obj[name] =
-      schema.default ??
-      (schema.type === "number" ? null :
-      schema.type === "switch" || schema.type === "checkbox" ? false :
-      schema.type === "repeater" ? [] :
-      schema.type === "nestedform" ? {} : "");
-  }
+  for (const [name, schema] of nested) obj[name] = defaultFieldValue(schema);
   return obj;
 }

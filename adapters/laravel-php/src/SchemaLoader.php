@@ -124,13 +124,31 @@ class SchemaLoader
         $out = [];
         foreach ($fields as $name => $field) {
             if (!is_array($field)) $field = ['type' => is_string($field) ? $field : 'text'];
-            $clean = explode('@', (string) $name)[0];
+            [$clean, $suffix] = $this->splitFieldSuffix((string) $name);
             $field['type'] = $field['type'] ?? 'text';
             if ($field['type'] === 'dropdown') $field['type'] = 'select';
             if ($field['type'] === 'datepicker') {
                 $field['type'] = ($field['mode'] ?? '') === 'time' ? 'time' : (($field['mode'] ?? '') === 'datetime' ? 'datetime' : 'date');
             }
-            if (($field['span'] ?? null) === 'auto') $field['span'] = 'adaptive';
+            // `span: auto` is a valid contract span; keep it lossless (the UI
+            // maps auto/adaptive), matching spec/normalize-resource.ts.
+            // October `@update/@create/@tab/@vendor/@...` suffixes are stripped
+            // from the key but their semantics are preserved as flags.
+            if ($suffix === '@update' || ($field['updateOnly'] ?? false)) $field['hiddenOnCreate'] = true;
+            if ($suffix === '@create' || ($field['createOnly'] ?? false)) $field['hiddenOnUpdate'] = true;
+            if ($suffix === '@update') $field['updateOnly'] = true;
+            if ($suffix === '@create') $field['createOnly'] = true;
+            if ($suffix === '@tab') {
+                $field['tabSuffix'] = true;
+                $field['tab'] = $field['tab'] ?? $clean;
+            }
+            if ($suffix === '@vendor') $field['vendor'] = true;
+            if ($suffix !== '' && !in_array($suffix, ['@update', '@create', '@tab', '@vendor'], true)) {
+                $field['customSuffix'] = $field['customSuffix'] ?? substr($suffix, 1);
+            }
+            if (is_array($field['options'] ?? null)) {
+                $field['options'] = $this->normalizeOptions($field['options']);
+            }
             $field['readonly'] = (bool) ($field['readOnly'] ?? $field['readonly'] ?? false);
             $field['readOnly'] = $field['readonly'];
             if (($field['required'] ?? false) === true) {
@@ -143,6 +161,36 @@ class SchemaLoader
                 $field['form'] = $this->normalizeFields($nested);
             }
             $out[$clean] = $field;
+        }
+        return $out;
+    }
+
+    /** @return array{0:string,1:string} clean name + `@suffix` ('' when none) */
+    private function splitFieldSuffix(string $name): array
+    {
+        $at = strpos($name, '@');
+        if ($at === false || $at === 0) return [$name, ''];
+        return [substr($name, 0, $at), substr($name, $at)];
+    }
+
+    /**
+     * October options may be a map (value => label or value => {label,...});
+     * normalize to the canonical list form, like the Go adapter.
+     *
+     * @param array<int|string,mixed> $options
+     * @return array<int,mixed>
+     */
+    private function normalizeOptions(array $options): array
+    {
+        if (array_is_list($options)) return $options;
+        $out = [];
+        foreach ($options as $value => $label) {
+            if (is_array($label)) {
+                $label['value'] = $label['value'] ?? $value;
+                $out[] = $label;
+                continue;
+            }
+            $out[] = ['value' => (string) $value, 'label' => (string) ($label ?? $value)];
         }
         return $out;
     }

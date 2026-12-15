@@ -124,7 +124,13 @@ export function NavigationTree(props: NavigationTreeProps) {
     pathPrefix = "0",
   } = props;
 
-  const renderedItems = renderItems(items, {
+  // Permissions are applied once at the tree boundary (AppLayout has already
+  // filtered the app navigation; standalone trees get the same guarantees).
+  // Everything passed down from here is already clean, so rendering never
+  // re-filters a subtree: O(n) instead of O(n * depth).
+  const visibleItems = permittedItems(items, permissions);
+
+  const renderedItems = renderItems(visibleItems, {
     currentUrl,
     permissions,
     tree: typeof tree === "boolean" ? tree : true,
@@ -156,8 +162,9 @@ function permittedItems(items: NavigationItem[] | undefined, permissions: Set<st
   return filterNavigationGroups([{ label: "", items }], permissions)[0]?.items ?? [];
 }
 
+/** Render already-permitted items; recursion carries the clean children down. */
 function renderItems(items: NavigationItem[] | undefined, options: RenderOptions, ancestors: NavigationItem[] = []): ReactNode[] {
-  return permittedItems(items, options.permissions)
+  return (Array.isArray(items) ? items : [])
     .map((item, index) => renderItem(item, index, options, ancestors))
     .filter(Boolean);
 }
@@ -177,8 +184,7 @@ function renderItem(item: NavigationItem, index: number, options: RenderOptions,
   const domId = navigationItemId(item, itemPath);
   const childrenId = `${domId}-children`;
   const sourceChildren = Array.isArray(item.children) ? item.children : [];
-  const permittedChildren = permittedItems(sourceChildren, options.permissions);
-  const hasChildren = options.tree && permittedChildren.length > 0;
+  const hasChildren = options.tree && sourceChildren.length > 0;
   const open = !options.collapsible || options.expanded.has(id);
   const current = canSeeNavigation(item, options.permissions) && isCurrentPage(item.url, options.currentUrl);
   const activeBranch = itemContainsCurrent(item, options.currentUrl, options.permissions);
@@ -189,7 +195,7 @@ function renderItem(item: NavigationItem, index: number, options: RenderOptions,
   const renderedChildren =
     hasChildren && open
       ? renderItems(
-          permittedChildren,
+          sourceChildren,
           { ...options, depth: options.depth + 1, pathPrefix: itemPath },
           [...ancestors, item],
         )

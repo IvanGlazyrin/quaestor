@@ -1,6 +1,9 @@
 package laravelgo
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 func jsonString(v any) string {
 	b, err := json.Marshal(v)
@@ -8,6 +11,11 @@ func jsonString(v any) string {
 		return ""
 	}
 	return string(b)
+}
+
+// joinComma joins SQL fragments with ", ".
+func joinComma(parts []string) string {
+	return strings.Join(parts, ", ")
 }
 
 // (removed unused jsonBytes)

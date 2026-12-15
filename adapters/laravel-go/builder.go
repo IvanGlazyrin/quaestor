@@ -457,11 +457,7 @@ func GenerateMigration(dialect Dialect, changes []SchemaChange) string {
 			if !IsValidIdentifier(ch.From) || !IsValidIdentifier(ch.To) {
 				continue
 			}
-			if dialect == DialectMySQL {
-				stmts = append(stmts, fmt.Sprintf("ALTER TABLE %s RENAME COLUMN %s TO %s", table, quoteIdent(dialect, ch.From), quoteIdent(dialect, ch.To)))
-			} else {
-				stmts = append(stmts, fmt.Sprintf("ALTER TABLE %s RENAME COLUMN %s TO %s", table, quoteIdent(dialect, ch.From), quoteIdent(dialect, ch.To)))
-			}
+			stmts = append(stmts, fmt.Sprintf("ALTER TABLE %s RENAME COLUMN %s TO %s", table, quoteIdent(dialect, ch.From), quoteIdent(dialect, ch.To)))
 		case "alter_column":
 			if ch.Column == nil || !IsValidIdentifier(ch.Column.Name) {
 				continue

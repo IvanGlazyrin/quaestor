@@ -3,6 +3,12 @@ import type { Resolver } from "react-hook-form";
 import type { FieldSchema, FormFields, FormProps, FormSchema } from "@quaestor/spec";
 /** Flatten every field across fields + tabs + secondaryTabs. */
 export declare function flattenFields(form?: FormSchema): Array<[string, FieldSchema]>;
+/**
+ * Widget-appropriate starting value: the schema default when present,
+ * otherwise the widget's empty value ([] for repeaters, {} for nested forms,
+ * false for booleans, null for numbers, "" for everything else).
+ */
+export declare function defaultFieldValue(schema: FieldSchema): unknown;
 export declare function buildDefaults(form: FormSchema | undefined, record?: Record<string, unknown> | null): Record<string, unknown>;
 /** Whether a field carries submittable data (not hidden/read-only/disabled, not a non-data section/partial). */
 export declare function isDataField(schema: FieldSchema): boolean;

@@ -175,9 +175,8 @@ func normalizeRawField(name string, in any) map[string]any {
 	}
 	field["type"] = fieldType
 
-	if field["span"] == "auto" {
-		field["span"] = "adaptive"
-	}
+	// `span: auto` is a valid contract span; keep it lossless (the UI maps
+	// auto/adaptive), matching spec/normalize-resource.ts.
 
 	readOnly := boolValue(field["readOnly"]) || boolValue(field["readonly"])
 	field["readOnly"] = readOnly

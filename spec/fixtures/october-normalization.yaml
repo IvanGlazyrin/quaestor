@@ -1,0 +1,52 @@
+# Shared October CMS normalization fixture.
+# Canonical expected output: october-normalization.expected.json.
+#
+# Consumed by:
+#   packages/ui/src/october-schema-normalize.test.ts  (TS reference normalizer)
+#   adapters/laravel-go/october_aliases_test.go
+#   adapters/laravel-php/tests/SchemaLoaderTest.php
+#
+# Keep this file inside the YAML subset the PHP test parser understands:
+# block mappings, inline maps/sequences and plain scalars.
+resource: articles
+table: articles
+label: Articles
+form:
+  fields:
+    title:
+      type: text
+      span: auto
+      placeholder: Article title
+    summary:
+      type: textarea
+      span: left
+    body:
+      type: richeditor
+      span: full
+    slug@update:
+      type: text
+    published@create:
+      type: switch
+    meta@tab:
+      type: text
+    hero@vendor:
+      type: partial
+      path: $/acme/blog/_hero.htm
+    status:
+      type: dropdown
+      options:
+        done: Done
+        open: Open
+    published_at:
+      type: datepicker
+      mode: datetime
+    starts_at:
+      type: datepicker
+      mode: time
+      format: H:i
+    expires_at:
+      type: datepicker
+    author:
+      type: relation
+      nameFrom: full_name
+      hint: Pick an author

@@ -146,6 +146,31 @@ describe("NavigationTree", () => {
     expect(sameLabelLinks.map((link) => link.getAttribute("href"))).toEqual(["/a", "/a", "/c"]);
   });
 
+  it("filters at the boundary: keeps permitted descendants under a denied parent", () => {
+    const hidden = { resource: "hidden", label: "Hidden", url: "/root/hidden", hidden: true } as unknown as NavigationItem;
+    renderTree({
+      items: [
+        {
+          resource: "root",
+          label: "Root",
+          url: "/root",
+          permission: "root.view",
+          children: [
+            { resource: "child", label: "Child", url: "/root/child", permission: "child.view" },
+            hidden,
+          ],
+        },
+      ],
+      permissions: new Set(["child.view"]),
+      collapsible: false,
+    });
+    // Parent without permission stays as a label-only row; permitted child renders.
+    expect(screen.getByText("Root")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Root" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Child" })).toBeInTheDocument();
+    expect(screen.queryByText("Hidden")).not.toBeInTheDocument();
+  });
+
   it("does not recurse infinitely when a child cycle is present", () => {
     const cyclic: NavigationItem = { resource: "x", label: "Cycle", url: "/x", children: [] };
     cyclic.children = [cyclic];

@@ -2,8 +2,10 @@ package laravelgo
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -83,7 +85,7 @@ form:
 	}
 
 	name := fields["name"]
-	if name.Type != "select" || name.Span != "adaptive" || name.ReadOnly || name.Readonly || !name.Required {
+	if name.Type != "select" || name.Span != "auto" || name.ReadOnly || name.Readonly || !name.Required {
 		t.Fatalf("dropdown/span/readOnly/required: %+v", name)
 	}
 	if len(name.Options) != 2 || name.Options[0].Value != "done" || name.Options[1].Label != "Open" {
@@ -104,6 +106,96 @@ form:
 	}
 	if fields["numbers"].Type != "repeater" || fields["numbers"].Form["value"].Type != "number" || fields["numbers"].Prompt != "Add" {
 		t.Fatalf("form.fields repeater: %+v", fields["numbers"])
+	}
+}
+
+func TestOctoberNormalizationFixture(t *testing.T) {
+	fixtureDir := filepath.Join("..", "..", "spec", "fixtures")
+	yamlData, err := os.ReadFile(filepath.Join(fixtureDir, "october-normalization.yaml"))
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	expectedData, err := os.ReadFile(filepath.Join(fixtureDir, "october-normalization.expected.json"))
+	if err != nil {
+		t.Fatalf("read expected: %v", err)
+	}
+	var expected struct {
+		Form struct {
+			Fields map[string]map[string]any `json:"fields"`
+		} `json:"form"`
+	}
+	if err := json.Unmarshal(expectedData, &expected); err != nil {
+		t.Fatalf("parse expected: %v", err)
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "articles.yaml"), yamlData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loader := NewSchemaLoader(dir, false)
+	if err := loader.Load(); err != nil {
+		t.Fatalf("load fixture: %v", err)
+	}
+	res, ok := loader.Get("articles")
+	if !ok {
+		t.Fatal("articles not loaded")
+	}
+	fields := res.Form.Fields
+
+	for name, want := range expected.Form.Fields {
+		field, ok := fields[name]
+		if !ok {
+			t.Fatalf("field %q missing", name)
+		}
+		// Project the typed Go schema onto the canonical keys the fixture
+		// asserts; the Go adapter produces a subset of the TS normalizer.
+		actual := map[string]any{
+			"type":           field.Type,
+			"span":           field.Span,
+			"hiddenOnCreate": field.HiddenOnCreate,
+			"hiddenOnUpdate": field.HiddenOnUpdate,
+			"createOnly":     field.CreateOnly,
+			"updateOnly":     field.UpdateOnly,
+			"tabSuffix":      field.TabSuffix,
+			"tab":            field.Tab,
+			"vendor":         field.Vendor,
+			"customSuffix":   field.CustomSuffix,
+			"mode":           field.Mode,
+			"format":         field.Format,
+			"placeholder":    field.Placeholder,
+			"hint":           field.Hint,
+			"path":           field.Path,
+			"labelField":     field.LabelField,
+			"nameFrom":       field.NameFrom,
+		}
+		for key, wantValue := range want {
+			if key == "options" {
+				wantOptions, _ := wantValue.([]any)
+				if len(field.Options) != len(wantOptions) {
+					t.Fatalf("%s.options: got %d, want %d", name, len(field.Options), len(wantOptions))
+				}
+				for i, raw := range wantOptions {
+					option, _ := raw.(map[string]any)
+					if field.Options[i].Value != option["value"] || field.Options[i].Label != option["label"] {
+						t.Fatalf("%s.options[%d] = %+v, want %v", name, i, field.Options[i], option)
+					}
+				}
+				continue
+			}
+			got, exists := actual[key]
+			if !exists {
+				t.Fatalf("%s: key %q is not projected by the Go adapter", name, key)
+			}
+			if !reflect.DeepEqual(got, wantValue) {
+				t.Fatalf("%s.%s = %#v, want %#v", name, key, got, wantValue)
+			}
+		}
+	}
+
+	for _, suffixed := range []string{"slug@update", "published@create", "meta@tab", "hero@vendor"} {
+		if _, exists := fields[suffixed]; exists {
+			t.Fatalf("suffix not stripped: %q", suffixed)
+		}
 	}
 }
 

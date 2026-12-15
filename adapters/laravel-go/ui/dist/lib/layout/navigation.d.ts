@@ -1,4 +1,5 @@
 import type { NavigationConfig, NavigationGroup, NavigationItem } from "@quaestor/spec";
+import { type UrlPolicy } from "@/lib/url";
 declare const defaults: {
     readonly layout: "sidebar";
     readonly side: "left";
@@ -10,6 +11,13 @@ export type NormalizedNavigationConfig = Required<NavigationConfig>;
 export declare function normalizeNavigationConfig(config?: NavigationConfig): Required<NavigationConfig>;
 /** Remove query + hash suffixes without changing the path itself. */
 export declare function stripUrlSuffix(url: string): string;
+/**
+ * Navigation hrefs are app routes (relative) or explicit web/mail/tel targets.
+ * Deliberately an allow-list: `javascript:`, `data:`, `vbscript:`, `file:`,
+ * `blob:` and arbitrary app schemes are not navigation destinations. Raw
+ * control bytes are rejected and every href must survive URL parsing.
+ */
+export declare const NAVIGATION_URL_POLICY: UrlPolicy;
 /** Safe navigation href. Invalid runtime values fall back; dangerous schemes are rejected. */
 export declare function safeLinkHref(value: unknown, fallback?: string): string;
 /** True for relative/same-app hrefs that Inertia should handle; false for external URLs and non-http schemes. */

@@ -74,6 +74,19 @@ describe("safe link URLs", () => {
     expect(safeLinkHref("/admin/todos?x=1#y")).toBe("/admin/todos?x=1#y");
     expect(safeLinkHref("https://example.com/a")).toBe("https://example.com/a");
     expect(safeLinkHref("mailto:user@example.com")).toBe("mailto:user@example.com");
+    expect(safeLinkHref("tel:+123")).toBe("tel:+123");
+  });
+
+  it("deliberately allows only web/mail/tel schemes and same-origin paths", () => {
+    for (const rejected of [
+      "file:///etc/passwd",
+      "blob:https://example.com/x",
+      "custom-app://open",
+      "//cdn.example.com/a",
+      "\\\\evil.example/x",
+    ]) {
+      expect(safeLinkHref(rejected), rejected).toBe("/");
+    }
   });
 
   it("distinguishes internal Inertia hrefs from external + non-http schemes", () => {

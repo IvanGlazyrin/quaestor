@@ -1,4 +1,5 @@
 import type { NavigationConfig, NavigationGroup, NavigationItem } from "@quaestor/spec";
+import { sanitizeUrl, WEB_LINK_SCHEMES, type UrlPolicy } from "@/lib/url";
 
 const defaults = {
   layout: "sidebar",
@@ -52,24 +53,23 @@ function cleanPath(url: string | undefined): string {
   return value || "/";
 }
 
+/**
+ * Navigation hrefs are app routes (relative) or explicit web/mail/tel targets.
+ * Deliberately an allow-list: `javascript:`, `data:`, `vbscript:`, `file:`,
+ * `blob:` and arbitrary app schemes are not navigation destinations. Raw
+ * control bytes are rejected and every href must survive URL parsing.
+ */
+export const NAVIGATION_URL_POLICY: UrlPolicy = {
+  allow: WEB_LINK_SCHEMES,
+  rejectProtocolRelative: true,
+  rejectControlChars: true,
+  requireParsable: true,
+  base: "http://quaestor.local",
+};
+
 /** Safe navigation href. Invalid runtime values fall back; dangerous schemes are rejected. */
 export function safeLinkHref(value: unknown, fallback = "/"): string {
-  if (typeof value !== "string") return fallback;
-  const trimmed = value.trim();
-  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return fallback;
-
-  // Remove embedded whitespace/control bytes only for scheme detection.
-  const schemeProbe = trimmed.replace(/[\u0000-\u0020\u007f-\u00a0]+/g, "").toLowerCase();
-  if (/^(javascript|vbscript|data):/.test(schemeProbe)) return fallback;
-
-  const hasScheme = /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed);
-  try {
-    if (hasScheme) new URL(trimmed);
-    else new URL(trimmed, "http://quaestor.local");
-  } catch {
-    return fallback;
-  }
-  return trimmed;
+  return sanitizeUrl(value, NAVIGATION_URL_POLICY) ?? fallback;
 }
 
 /** True for relative/same-app hrefs that Inertia should handle; false for external URLs and non-http schemes. */

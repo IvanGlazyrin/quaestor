@@ -94,6 +94,8 @@ describe("renderCell link safety", () => {
       "\\\\evil.example/x",
       "data:text/html,<script>alert(1)</script>",
       "vbscript:msgbox(1)",
+      "file:///etc/passwd",
+      "blob:https://example.com/x",
     ];
     for (const value of evil) {
       const { unmount } = render(<>{renderCell(value, link, {})}</>);

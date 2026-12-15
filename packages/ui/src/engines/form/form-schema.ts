@@ -21,16 +21,33 @@ export function flattenFields(form?: FormSchema): Array<[string, FieldSchema]> {
   return out;
 }
 
+/**
+ * Widget-appropriate starting value: the schema default when present,
+ * otherwise the widget's empty value ([] for repeaters, {} for nested forms,
+ * false for booleans, null for numbers, "" for everything else).
+ */
+export function defaultFieldValue(schema: FieldSchema): unknown {
+  if (schema.default !== undefined) return schema.default;
+  switch (schema.type) {
+    case "repeater":
+      return [];
+    case "nestedform":
+      return {};
+    case "switch":
+    case "checkbox":
+      return false;
+    case "number":
+      return null;
+    default:
+      return "";
+  }
+}
+
 export function buildDefaults(form: FormSchema | undefined, record?: Record<string, unknown> | null): Record<string, unknown> {
   const defaults: Record<string, unknown> = {};
   for (const [name, schema] of flattenFields(form)) {
     const fromRecord = record ? getPath(record, name) : undefined;
-    if (fromRecord !== undefined) defaults[name] = fromRecord;
-    else if (schema.default !== undefined) defaults[name] = schema.default;
-    else if (schema.type === "repeater") defaults[name] = [];
-    else if (schema.type === "nestedform") defaults[name] = schema.default ?? {};
-    else if (schema.type === "switch" || schema.type === "checkbox") defaults[name] = false;
-    else defaults[name] = "";
+    defaults[name] = fromRecord !== undefined ? fromRecord : defaultFieldValue(schema);
   }
   return defaults;
 }
