@@ -81,8 +81,9 @@ function RatingWidget({ value, onChange, schema, disabled, readonly }: WidgetPro
 ```
 
 `WidgetProps` includes `name`, `value`, `onChange`, `onBlur`, `schema`,
-`disabled`, `readonly`, `error`, `options`, `control`, `uploadUrl` and
-relation helpers. Register the same name under `widget:` for aliases.
+`disabled`, `readonly`, `error`, `options`, `control`, `uploadUrl` /
+`resourceName` and relation helpers. Register the same name under `widget:`
+for aliases.
 
 The live gallery below includes the `rating` widget (the "custom -> rating"
 card) alongside the built-ins:
@@ -216,11 +217,13 @@ text comes from the resource:
 
 ```yaml
 customMessages:
-  flashSave: Saved.
   flashCreate: Created.
   flashUpdate: Updated.
   flashDelete: Deleted.
 ```
+
+The Go adapter reads `flashCreate`, `flashUpdate`, `flashDelete` and
+`notFound`; `flashSave` is accepted by the contract but currently unused.
 
 ## Dark mode
 
@@ -320,9 +323,12 @@ const navigation: NavigationGroup[] = [
 ### Command palette
 
 Ctrl/Cmd+K opens a command palette over the navigation tree: type to filter,
-Enter or click to go to a page. It lists only entries the current user may
-see (it consumes the same permission-filtered navigation as the sidebar), so
-it needs no extra configuration. Navigation uses the same split as the
+Enter or click to go to a page. A search trigger in the header (with the
+platform shortcut hint) opens it too, and the shortcut is ignored while an
+input, textarea or rich-text/code editor is focused so those keep Ctrl/Cmd+K.
+It lists only entries the current user may see (it consumes the same
+permission-filtered navigation as the sidebar), so it needs no extra
+configuration. Navigation uses the same split as the
 sidebar links (Inertia `router.visit` for internal URLs,
 `window.location.assign` otherwise); `AppLayout` does not expose a routing
 override. Labels come from the `palette.*` translation keys and can be

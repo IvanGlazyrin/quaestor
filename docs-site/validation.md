@@ -45,8 +45,8 @@ The Go adapter implements:
 | `regex:/pattern/flags` | value must match the regex |
 
 The client validator implements the same core plus `date`, `size`,
-`not_regex`. Rules with missing parameters (for example a bare `max`) are
-ignored instead of panicking.
+`not_regex`. The Go validator ignores rules with missing parameters (for
+example a bare `max`) instead of panicking.
 
 ## Rule examples
 

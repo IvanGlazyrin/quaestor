@@ -2,7 +2,7 @@
 title: Widget reference
 keywords: Quaestor widgets, October CMS field types, shadcn form controls,
   repeater widget, relation widget
-description: All 43 built-in Quaestor widget types with live preview, YAML
+description: All 44 built-in Quaestor widget types with live preview, YAML
   examples, October CMS aliases and common field options.
 ---
 
@@ -27,7 +27,7 @@ component.
 | `text` | single-line text input | `placeholder` |
 | `email` | email input | `placeholder` |
 | `password` | password input | `placeholder` |
-| `url` | URL text input (alias of `text`) | `placeholder` |
+| `url` | URL input (`type="url"`) | `placeholder` |
 | `textarea` | multi-line text area | `placeholder` |
 | `number` | numeric input | `min`, `max`, `step` |
 | `switch` | boolean toggle | `default` |
@@ -105,7 +105,7 @@ form:
 | --- | --- | --- |
 | `relation` | select backed by a related table; selected multi options open a hover-card preview on hover/focus | `relation`, `model`, `labelField`, `valueField`, `multiple`, `relationManager` |
 | `fileupload` | upload to `POST /admin/upload?resource=<resource>` | `mode` (`single`/`multiple`/`image`), `accept`, `maxSize` (KB), `uploadUrl`; `disk` is echoed in the response but storage is always `UploadDir` |
-| `attach`, `attachOne`, `attachMany`, `media` | file attachment input (stores the value locally, does not upload) | `relation`, `accept` |
+| `attach`, `attachOne`, `attachMany`, `media` | file attachment input; uploads to the upload endpoint when one is known and stores the returned path, otherwise keeps the file name locally | `relation`, `accept`, `uploadUrl`, `disk` |
 
 ```yaml
 form:

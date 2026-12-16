@@ -61,12 +61,12 @@ collapsible accordion block (see [Widgets](/widgets)).
 
 The shared contract (`spec/inertia-contract.ts` + JSON Schema) is broader than
 what the Go adapter and the bundled UI implement today. These keys are parsed
-but currently have no effect in the Go+UI stack: `sortableItems` and
-`comment` on fields, per-page `title` / `flashSave` overrides (only
-`preview.form` and redirects are applied), `design`, and the list options
-`showSetup`, `showPageNumbers`, `toolbar`, `filter` (only `showCheckboxes` and
-`showSorting` are rendered). `bulkActions` currently only supports `delete`.
-Other adapters may implement them.
+but currently have no effect in the Go+UI stack: `sortableItems` and `comment`
+on fields, per-page `title` / `flashSave` overrides (only `preview.form` and
+redirects are applied), `flashSave` in `customMessages` (the other messages are
+used), `design`, and the list options `showSetup`, `showPageNumbers`, `toolbar`,
+`filter` (only `showCheckboxes` and `showSorting` are rendered). `bulkActions`
+currently only supports `delete`. Other adapters may implement them.
 
 ## Annotated example
 
@@ -78,7 +78,7 @@ icon: check-square
 navigation: { group: Work, order: 10 }
 permissions: { view: todos.todos.view, manage: todos.todos.manage }
 modelClass: app.models.Todo
-customMessages: { flashSave: Saved, flashDelete: Deleted, notFound: Not found }
+customMessages: { flashCreate: Created, flashUpdate: Updated, flashDelete: Deleted, notFound: Not found }
 
 list:
   defaultSort: { field: created_at, dir: desc }
@@ -117,7 +117,7 @@ The Go adapter validates every file on load (`SchemaLoader.Load`):
 - relation managers must declare the metadata required by their kind.
 
 The Go adapter decodes into typed structs, so keys it does not know are
-ignored; `spec/resource.schema.json` is the complete contract and the
-source of truth for what a file may contain.
+ignored (in dev mode the loader logs a warning for each); `spec/resource.schema.json`
+is the complete contract and the source of truth for what a file may contain.
 
 The JSON Schema itself is `spec/resource.schema.json` (draft 2020-12).

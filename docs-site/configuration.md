@@ -34,6 +34,7 @@ development.
 | `NavigationFunc` | - | per-request navigation builder `func(*http.Request) []NavigationGroup`; takes precedence over `Navigation` |
 | `Branding` | - | `*NavigationBranding`: `title`, `logoUrl`, `logoAlt`, `href`, `icon` |
 | `Permissions` | - | optional `func(*http.Request) []string` forwarded as the `permissions` shared prop |
+| `Logger` | `slog.Default()` | `*slog.Logger` for operational errors and dev-mode warnings |
 | `Locale` | - | UI locale forwarded as the `locale` shared prop (UI defaults to `ru`) |
 | `Translations` | - | flat UI translation overrides forwarded as `translations` |
 
@@ -111,7 +112,8 @@ loader.Reload()           // re-read from disk (dev mode)
   `local`/`development`.
 - Invalid identifiers and malformed relation metadata make `Load` fail
   loudly. The Go adapter decodes into typed structs, so keys it does not
-  know are ignored; `spec/resource.schema.json` is the full contract.
+  know are ignored (dev mode logs a warning for each); `spec/resource.schema.json`
+  is the full contract.
 
 ## Routing
 

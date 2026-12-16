@@ -26,7 +26,7 @@ features:
     title: Contract first
     details: One TypeScript contract and JSON Schema define every resource, list and form prop - the UI never depends on a backend language.
   - icon: 🧩
-    title: 38 built-in widgets
+    title: 44 built-in widgets
     details: Text, choice, date/time, relations, repeaters, nested forms, rich content and October-compatible aliases - extendable with custom widgets.
   - icon: 🛡️
     title: Whitelisted SQL

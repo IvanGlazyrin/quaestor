@@ -75,9 +75,9 @@ list:
 The contract defines `text`, `number`, `boolean`, `switch`, `date`,
 `datetime`, `relation`, `badge`, `link`, `time`, `partial`, `image`,
 `currency`, `selectable`, `timetense`, `html` and `custom`. The UI has
-dedicated rendering for `switch`/`boolean`, `badge`, `number`, `currency`,
-`relation`, `image`, `link`, `timetense` and `selectable`; other types fall
-back to formatted text. Any type can be overridden with `renderer`.
+dedicated rendering for `switch`/`boolean`, `badge`, `avatar`, `number`,
+`currency`, `relation`, `image`, `link`, `timetense` and `selectable`; other
+types fall back to formatted text. Any type can be overridden with `renderer`.
 
 ### Built-in renderers
 

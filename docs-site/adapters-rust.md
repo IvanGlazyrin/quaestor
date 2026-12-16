@@ -61,8 +61,8 @@ that exist.
 
 ## Status
 
-Skeleton. The schema types exist, but there is no HTTP controller, no SQL
-layer, no relation manager and no Builder yet. It is also not compiled in this
-environment (no cargo toolchain installed).
+Skeleton. The schema types and a whitelisted SQL builder (`build_select`) exist,
+but there is no HTTP controller, no relation manager and no Builder yet. It is
+also not compiled in this environment (no cargo toolchain installed).
 
 The Go adapter remains the reference implementation.

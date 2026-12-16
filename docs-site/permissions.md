@@ -25,9 +25,9 @@ adapter := &laravelgo.Adapter{
 With `Perms == nil` everything is allowed (useful for local development).
 Every resource route is wrapped:
 
-- `RequireView` - read routes (list, preview).
-- `RequireManage` - create, edit, store, update, delete, bulk delete and all
-  relation mutations.
+- `RequireView` - read routes (list, preview, export).
+- `RequireManage` - create, edit, store, update, delete, bulk delete, import
+  and all relation mutations.
 
 ## Resource permission keys
 
@@ -45,8 +45,9 @@ permissions:
 them: index/preview need `view` + `modelView`, create/store need `manage` +
 `modelCreate`, edit/update need `manage` + `modelUpdate`, delete needs
 `manage` + `modelDelete`. A top-level `requiredPermissions` list is checked on
-every route as well. The pages receive `canView`, `canManage`, `canCreate`,
-`canUpdate` and `canDelete` props, and the UI hides actions accordingly.
+every route as well. The index receives `canView`, `canManage`, `canCreate`,
+`canUpdate` and `canDelete` props (forms receive the relevant subset), and the
+UI hides actions accordingly.
 
 ## Uploads
 

@@ -65,6 +65,12 @@ Route::middleware('web')->prefix(config('quaestor.base_url', '/admin'))->group(f
 });
 ```
 
+`PermissionMiddleware` allows an action whose resource declares no permission
+key, and checks a declared key through Laravel's `Gate`. A Gate error denies
+the request (it never fails open). Upload routes have no `{resource}` segment,
+so the UI scopes them with `?resource=` and the middleware resolves that query
+parameter instead.
+
 Each action resolves the resource from YAML and renders an Inertia page. The
 list action is the whole pipeline in miniature:
 
