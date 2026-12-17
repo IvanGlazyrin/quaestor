@@ -15,8 +15,10 @@ func (a *Adapter) logger() *slog.Logger {
 }
 
 // Validate reports configuration that would otherwise fail silently: a
-// missing schema loader (every admin route 404s) or repository (lists come
-// back empty). RegisterRoutes calls it and panics with the returned message.
+// missing schema loader (every admin route 404s), repository (lists come
+// back empty) or - outside local/development - a missing PermissionChecker
+// (every permission check would pass). RegisterRoutes calls it and panics
+// with the returned message.
 func (a *Adapter) Validate() error {
 	var problems []error
 	if a.Loader == nil {
@@ -24,6 +26,9 @@ func (a *Adapter) Validate() error {
 	}
 	if a.Repo == nil {
 		problems = append(problems, errors.New("Adapter.Repo is nil: set it with NewSQLRepository(db, dialect) or a custom Repository"))
+	}
+	if a.Perms == nil && !a.devMode() {
+		problems = append(problems, errors.New(`Adapter.Perms is nil outside local/development: every permission check would pass; wire a PermissionChecker or set Env=local for development`))
 	}
 	return errors.Join(problems...)
 }

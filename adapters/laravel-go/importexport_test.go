@@ -174,7 +174,7 @@ form:
 func TestImportAcceptsRawCSVBody(t *testing.T) {
 	repo := &recordingRepo{}
 	_, mux := newAdapterFromYAML(t, "posts.yaml", importExportYAML, repo, nil)
-	r := httptest.NewRequest("POST", "/admin/posts/import", strings.NewReader("title\nRaw\n"))
+	r := sameOriginRequest("POST", "/admin/posts/import", strings.NewReader("title\nRaw\n"))
 	r.Header.Set("Content-Type", "text/csv")
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -198,7 +198,7 @@ func postImport(t *testing.T, mux *http.ServeMux, csvContent string) (int, strin
 		t.Fatal(err)
 	}
 	_ = mw.Close()
-	r := httptest.NewRequest("POST", "/admin/posts/import", &buf)
+	r := sameOriginRequest("POST", "/admin/posts/import", &buf)
 	r.Header.Set("Content-Type", mw.FormDataContentType())
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)

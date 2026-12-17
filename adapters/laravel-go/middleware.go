@@ -86,11 +86,12 @@ func (a *Adapter) resource(w http.ResponseWriter, r *http.Request) (*Resource, b
 	return a.hooks().apply(res), true
 }
 
-// RequireSameOrigin is opt-in, defense-in-depth CSRF protection for
-// cookie-authenticated admin routes. It rejects state-changing requests whose
-// Origin (or, when Origin is absent, Referer) names a different host than the
-// request. Requests with neither header pass so non-browser clients keep
-// working.
+// RequireSameOrigin is the default same-origin CSRF guard for state-changing
+// admin routes. It rejects state-changing requests whose Origin (or, when
+// Origin is absent, Referer) is missing or names a different host than the
+// request. Browsers send Origin on every non-GET request, so a mutation with
+// neither header is rejected as well; non-browser clients either send the
+// header or opt out via Adapter.DisableSameOrigin.
 //
 // It complements - it does not replace - CSRF tokens or SameSite cookies:
 //
@@ -105,17 +106,28 @@ func RequireSameOrigin(next http.Handler) http.Handler {
 			if source == "" {
 				source = strings.TrimSpace(r.Header.Get("Referer"))
 			}
-			if source != "" {
-				u, err := url.Parse(source)
-				// "null" (sandboxed/opaque origin) parses with an empty host: reject.
-				if err != nil || u.Host == "" || !strings.EqualFold(u.Host, r.Host) {
-					http.Error(w, "cross-origin request rejected", http.StatusForbidden)
-					return
-				}
+			if source == "" {
+				http.Error(w, "same-origin check failed: missing Origin/Referer header", http.StatusForbidden)
+				return
+			}
+			u, err := url.Parse(source)
+			// "null" (sandboxed/opaque origin) parses with an empty host: reject.
+			if err != nil || u.Host == "" || !strings.EqualFold(u.Host, r.Host) {
+				http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+				return
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// sameOrigin wraps a mutating handler with RequireSameOrigin unless the
+// adapter opted out for non-browser clients.
+func (a *Adapter) sameOrigin(next http.Handler) http.Handler {
+	if a.DisableSameOrigin {
+		return next
+	}
+	return RequireSameOrigin(next)
 }
 
 // isSafeMethod reports whether the method is defined as safe (read-only) by RFC 9110.

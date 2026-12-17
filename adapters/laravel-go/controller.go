@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -25,6 +27,10 @@ type Adapter struct {
 	UploadPermission string // optional permission key checked on POST /admin/upload
 	MaxUploadBytes   int64
 	Env              string // local|development|production; Builder only in local/development
+	// DisableSameOrigin turns off the default same-origin CSRF guard on
+	// state-changing routes. Only for non-browser clients that cannot send
+	// Origin/Referer; the browser admin UI works with the guard on.
+	DisableSameOrigin bool
 	// Logger receives operational errors; slog.Default() when nil.
 	Logger           *slog.Logger
 	NavigationConfig *NavigationConfig
@@ -96,6 +102,13 @@ func (a *Adapter) devMode() bool {
 	return a.Env == "local" || a.Env == "development"
 }
 
+// handleMutation registers a state-changing route behind the same-origin CSRF
+// guard unless DisableSameOrigin is set. Read-only routes are registered with
+// mux.Handle directly and are never touched by the guard.
+func (a *Adapter) handleMutation(mux *http.ServeMux, pattern string, h http.Handler) {
+	mux.Handle(pattern, a.sameOrigin(h))
+}
+
 // RegisterRoutes wires the universal CRUD controller onto a ServeMux.
 // It panics when the Adapter is unusable (nil Loader or Repo): a route table
 // built on a misconfigured adapter silently 404s or returns empty lists.
@@ -122,18 +135,18 @@ func (a *Adapter) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("GET "+base+"/{resource}/create", a.RequireManage(a.RequireModel("create", http.HandlerFunc(a.ResourceCreate))))
 	mux.Handle("GET "+base+"/{resource}/{id}/edit", a.RequireManage(a.RequireModel("update", http.HandlerFunc(a.ResourceEdit))))
 	mux.Handle("GET "+base+"/{resource}/{id}/preview", a.RequireView(a.RequireModel("view", http.HandlerFunc(a.ResourcePreview))))
-	mux.Handle("POST "+base+"/{resource}", a.RequireManage(a.RequireModel("create", http.HandlerFunc(a.ResourceStore))))
-	mux.Handle("PUT "+base+"/{resource}/{id}", a.RequireManage(a.RequireModel("update", http.HandlerFunc(a.ResourceUpdate))))
-	mux.Handle("PATCH "+base+"/{resource}/{id}", a.RequireManage(a.RequireModel("update", http.HandlerFunc(a.ResourceUpdate))))
-	mux.Handle("DELETE "+base+"/{resource}/{id}", a.RequireManage(a.RequireModel("delete", http.HandlerFunc(a.ResourceDestroy))))
-	mux.Handle("POST "+base+"/{resource}/bulk-delete", a.RequireManage(a.RequireModel("delete", http.HandlerFunc(a.ResourceBulkDelete))))
+	a.handleMutation(mux, "POST "+base+"/{resource}", a.RequireManage(a.RequireModel("create", http.HandlerFunc(a.ResourceStore))))
+	a.handleMutation(mux, "PUT "+base+"/{resource}/{id}", a.RequireManage(a.RequireModel("update", http.HandlerFunc(a.ResourceUpdate))))
+	a.handleMutation(mux, "PATCH "+base+"/{resource}/{id}", a.RequireManage(a.RequireModel("update", http.HandlerFunc(a.ResourceUpdate))))
+	a.handleMutation(mux, "DELETE "+base+"/{resource}/{id}", a.RequireManage(a.RequireModel("delete", http.HandlerFunc(a.ResourceDestroy))))
+	a.handleMutation(mux, "POST "+base+"/{resource}/bulk-delete", a.RequireManage(a.RequireModel("delete", http.HandlerFunc(a.ResourceBulkDelete))))
 	mux.Handle("GET "+base+"/{resource}/export", a.RequireView(a.RequireModel("view", http.HandlerFunc(a.ResourceExport))))
-	mux.Handle("POST "+base+"/{resource}/import", a.RequireManage(a.RequireModel("create", http.HandlerFunc(a.ResourceImport))))
-	mux.Handle("POST "+base+"/upload", http.HandlerFunc(a.Upload))
+	a.handleMutation(mux, "POST "+base+"/{resource}/import", a.RequireManage(a.RequireModel("create", http.HandlerFunc(a.ResourceImport))))
+	a.handleMutation(mux, "POST "+base+"/upload", http.HandlerFunc(a.Upload))
 	mux.Handle("GET "+base+"/{resource}/{id}/{relation}", a.RequireManage(http.HandlerFunc(a.RelationIndex)))
-	mux.Handle("POST "+base+"/{resource}/{id}/{relation}", a.RequireManage(http.HandlerFunc(a.RelationStore)))
-	mux.Handle("PUT "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(http.HandlerFunc(a.RelationUpdate)))
-	mux.Handle("DELETE "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(http.HandlerFunc(a.RelationDestroy)))
+	a.handleMutation(mux, "POST "+base+"/{resource}/{id}/{relation}", a.RequireManage(http.HandlerFunc(a.RelationStore)))
+	a.handleMutation(mux, "PUT "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(http.HandlerFunc(a.RelationUpdate)))
+	a.handleMutation(mux, "DELETE "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(http.HandlerFunc(a.RelationDestroy)))
 	// Only register the local serve route for path-based URLs; an absolute
 	// UploadURL (CDN/domain) is served elsewhere and would panic ServeMux.
 	if up := a.uploadURL(); strings.HasPrefix(up, "/") {
@@ -322,13 +335,14 @@ func (a *Adapter) ResourceStore(w http.ResponseWriter, r *http.Request) {
 		a.respondValidationErrors(w, r, errs)
 		return
 	}
-	if _, err := SaveForm(r.Context(), a.Repo, a.hooks(), res, data, SaveCreate, ""); err != nil {
+	savedID, err := SaveForm(r.Context(), a.Repo, a.hooks(), res, data, SaveCreate, "")
+	if err != nil {
 		a.fail(w, r, http.StatusInternalServerError, "create error", err)
 		return
 	}
 	base := a.baseURL() + "/" + res.Resource
 	SetFlash(w, "success", a.message(res, "flashCreate", res.Label+": создано."))
-	Redirect(w, r, a.redirectURL(res, res.Create, base, data, r, "redirect", base))
+	Redirect(w, r, a.redirectURL(res, res.Create, savedID, data, r, "redirect", base))
 }
 
 // ResourceUpdate PUT/PATCH -> update + flash + redirect.
@@ -343,7 +357,8 @@ func (a *Adapter) ResourceUpdate(w http.ResponseWriter, r *http.Request) {
 		a.respondValidationErrors(w, r, errs)
 		return
 	}
-	if _, err := SaveForm(r.Context(), a.Repo, a.hooks(), res, data, SaveUpdate, id); err != nil {
+	savedID, err := SaveForm(r.Context(), a.Repo, a.hooks(), res, data, SaveUpdate, id)
+	if err != nil {
 		if errors.Is(err, ErrRecordNotFound) {
 			a.fail(w, r, http.StatusNotFound, "not found", err)
 			return
@@ -353,7 +368,7 @@ func (a *Adapter) ResourceUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	base := a.baseURL() + "/" + res.Resource
 	SetFlash(w, "success", a.message(res, "flashUpdate", res.Label+": сохранено."))
-	Redirect(w, r, a.redirectURL(res, res.Update, base, data, r, "redirect", base))
+	Redirect(w, r, a.redirectURL(res, res.Update, savedID, data, r, "redirect", base))
 }
 
 // ResourceDestroy DELETE -> delete + flash + redirect.
@@ -585,24 +600,71 @@ func (a *Adapter) message(res *Resource, key, def string) string {
 }
 
 // redirectURL resolves October `redirect`/`redirectClose`/`defaultRedirect` + `close`.
-// `close` post var selects redirectClose (save-and-close).
-func (a *Adapter) redirectURL(res *Resource, page *FormPage, def string, data map[string]any, r *http.Request, field, fallback string) string {
+// `close` post var selects redirectClose (save-and-close). The saved record id
+// fills `:id`, and relative targets resolve against BaseURL (not the current
+// request path), matching the UI.
+func (a *Adapter) redirectURL(res *Resource, page *FormPage, id any, data map[string]any, r *http.Request, field, fallback string) string {
 	closeReq := false
 	if v, ok := data["close"]; ok {
 		closeReq = toString(v) == "1" || toString(v) == "true"
 	} else if r != nil {
 		closeReq = r.URL.Query().Get("close") == "1" || r.URL.Query().Get("close") == "true"
 	}
+	target := ""
 	if closeReq && page != nil && page.RedirectClose != "" {
-		return page.RedirectClose
+		target = page.RedirectClose
 	}
-	if page != nil {
-		if field == "redirect" && page.Redirect != "" {
-			return page.Redirect
-		}
+	if target == "" && page != nil && field == "redirect" && page.Redirect != "" {
+		target = page.Redirect
 	}
-	if res.DefaultRedirect != "" {
-		return res.DefaultRedirect
+	if target == "" {
+		target = res.DefaultRedirect
 	}
-	return fallback
+	if target == "" {
+		return fallback
+	}
+	return a.resolveAdminURL(target, id)
+}
+
+// idPlaceholder matches October's `:id` token: `:id` followed by a non-word
+// character or the end of the string, mirroring the UI's /:id\b/g.
+var idPlaceholder = regexp.MustCompile(`:id\b`)
+
+// resolveAdminURL substitutes `:id` with the saved record id and makes a
+// relative target absolute from BaseURL. Absolute paths and full URLs pass
+// through unchanged.
+func (a *Adapter) resolveAdminURL(target string, id any) string {
+	if idPlaceholder.MatchString(target) {
+		target = substituteID(target, toString(id))
+	}
+	if target == "" {
+		return a.baseURL()
+	}
+	if strings.HasPrefix(target, "/") {
+		return target
+	}
+	if u, err := url.Parse(target); err == nil && u.Scheme != "" && u.Host != "" {
+		return target
+	}
+	return a.baseURL() + "/" + strings.TrimLeft(target, "/")
+}
+
+// substituteID replaces `:id` in each part of a URL target with the value
+// escaped for that part: url.PathEscape in the path and fragment (where `+` and
+// space are literal), url.QueryEscape in the query (where `+` means space and
+// `&`/`=` separate parameters). The template is split before substitution, so
+// an id containing `?` or `#` cannot restructure the target.
+func substituteID(target, value string) string {
+	beforeFragment, fragment, hasFragment := strings.Cut(target, "#")
+	pathPart, query, hasQuery := strings.Cut(beforeFragment, "?")
+	pathPart = idPlaceholder.ReplaceAllStringFunc(pathPart, func(string) string { return url.PathEscape(value) })
+	if hasQuery {
+		query = idPlaceholder.ReplaceAllStringFunc(query, func(string) string { return url.QueryEscape(value) })
+		pathPart += "?" + query
+	}
+	if hasFragment {
+		fragment = idPlaceholder.ReplaceAllStringFunc(fragment, func(string) string { return url.PathEscape(value) })
+		pathPart += "#" + fragment
+	}
+	return pathPart
 }

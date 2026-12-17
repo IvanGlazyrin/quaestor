@@ -2,9 +2,14 @@ package laravelgo
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"strings"
 )
+
+// BuilderPermission is the permission key that allows Builder DDL operations
+// (apply migration, create table with apply) from a non-loopback client.
+const BuilderPermission = "builder.apply"
 
 // RegisterBuilderRoutes adds Phase-3 Builder API routes. Dev-only; caller
 // (RegisterRoutes) gates on devMode. Guardrail: never register in production.
@@ -15,14 +20,14 @@ func (a *Adapter) RegisterBuilderRoutes(mux *http.ServeMux) {
 	base := a.baseURL() + "/builder"
 
 	mux.HandleFunc("GET "+base+"/tables", a.builderTables)
-	mux.HandleFunc("POST "+base+"/introspect", a.builderTable)
-	mux.HandleFunc("POST "+base+"/diff", a.builderDiff)
-	mux.HandleFunc("POST "+base+"/migration", a.builderMigration)
-	mux.HandleFunc("POST "+base+"/table", a.builderCreateTable)
-	mux.HandleFunc("POST "+base+"/apply", a.builderApply)
-	mux.HandleFunc("POST "+base+"/resource", a.builderSaveResource)
-	mux.HandleFunc("POST "+base+"/permissions", a.builderPermissions)
-	mux.HandleFunc("POST "+base+"/model", a.builderModel)
+	a.handleMutation(mux, "POST "+base+"/introspect", http.HandlerFunc(a.builderTable))
+	a.handleMutation(mux, "POST "+base+"/diff", http.HandlerFunc(a.builderDiff))
+	a.handleMutation(mux, "POST "+base+"/migration", http.HandlerFunc(a.builderMigration))
+	a.handleMutation(mux, "POST "+base+"/table", http.HandlerFunc(a.builderCreateTable))
+	a.handleMutation(mux, "POST "+base+"/apply", http.HandlerFunc(a.builderApply))
+	a.handleMutation(mux, "POST "+base+"/resource", http.HandlerFunc(a.builderSaveResource))
+	a.handleMutation(mux, "POST "+base+"/permissions", http.HandlerFunc(a.builderPermissions))
+	a.handleMutation(mux, "POST "+base+"/model", http.HandlerFunc(a.builderModel))
 }
 
 func (a *Adapter) builderTables(w http.ResponseWriter, r *http.Request) {
@@ -79,9 +84,34 @@ func (a *Adapter) resolveDialect(d Dialect) Dialect {
 	return DialectPostgres
 }
 
+// builderDDLAllowed guards DDL execution: loopback clients (the dev machine)
+// are always allowed; any other client needs BuilderPermission from the
+// PermissionChecker. Without a checker only loopback is allowed.
+func (a *Adapter) builderDDLAllowed(r *http.Request) bool {
+	if isLoopbackRemote(r.RemoteAddr) {
+		return true
+	}
+	return a.Perms != nil && a.Perms(r, BuilderPermission)
+}
+
+// isLoopbackRemote reports whether RemoteAddr is a loopback address
+// (127.0.0.0/8 or ::1). An empty or unparsable address is not loopback.
+func isLoopbackRemote(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
+}
+
 func (a *Adapter) applySQL(w http.ResponseWriter, r *http.Request, sql string) bool {
 	if !a.devMode() {
 		http.NotFound(w, r)
+		return false
+	}
+	if !a.builderDDLAllowed(r) {
+		http.Error(w, "forbidden: Builder DDL requires the "+BuilderPermission+" permission or a loopback address", http.StatusForbidden)
 		return false
 	}
 	sqlRepo, ok := a.Repo.(*SQLRepository)

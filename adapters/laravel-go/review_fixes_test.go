@@ -98,7 +98,7 @@ list: { columns: [{ name: id }] }
 
 	var buf bytes.Buffer
 	mw := newMultipartFile(t, &buf, "hello.txt", "hello")
-	r := httptest.NewRequest("POST", "/admin/upload?resource=docs", &buf)
+	r := sameOriginRequest("POST", "/admin/upload?resource=docs", &buf)
 	r.Header.Set("Content-Type", mw.FormDataContentType())
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)

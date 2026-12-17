@@ -59,7 +59,7 @@ form:
 	}
 
 	// POST attach
-	r = httptest.NewRequest("POST", "/admin/todos/10/tags", strings.NewReader(`{"attach":["2"]}`))
+	r = sameOriginRequest("POST", "/admin/todos/10/tags", strings.NewReader(`{"attach":["2"]}`))
 	r.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -68,7 +68,7 @@ form:
 	}
 
 	// DELETE detach
-	r = httptest.NewRequest("DELETE", "/admin/todos/10/tags/2", nil)
+	r = sameOriginRequest("DELETE", "/admin/todos/10/tags/2", nil)
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
 	if w.Code != 200 {

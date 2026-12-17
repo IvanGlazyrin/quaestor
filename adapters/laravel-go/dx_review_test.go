@@ -51,6 +51,9 @@ func newDXAdapter(t *testing.T, repo Repository, env string, logger *slog.Logger
 	return &Adapter{
 		Loader: loader, Repo: repo, Hooks: NewHooks(),
 		BaseURL: "/admin", Env: env, Logger: logger,
+		// Production adapters must wire a checker; these tests exercise other
+		// behaviour, so grant everything.
+		Perms: func(*http.Request, string) bool { return true },
 	}
 }
 
@@ -326,7 +329,7 @@ func TestHandlerErrorsAreWiredToFail(t *testing.T) {
 				mux := http.NewServeMux()
 				a.RegisterRoutes(mux)
 
-				r := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+				r := sameOriginRequest(tc.method, tc.path, strings.NewReader(tc.body))
 				if tc.body != "" {
 					r.Header.Set("Content-Type", "application/json")
 				}

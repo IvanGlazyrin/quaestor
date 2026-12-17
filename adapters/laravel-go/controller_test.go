@@ -124,7 +124,7 @@ func TestUniversalCRUD(t *testing.T) {
 
 	// POST create
 	body := `{"serial":"SN-9"}`
-	r = httptest.NewRequest("POST", "/admin/todos", strings.NewReader(body))
+	r = sameOriginRequest("POST", "/admin/todos", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -139,7 +139,7 @@ func TestUniversalCRUD(t *testing.T) {
 	}
 
 	// PUT update
-	r = httptest.NewRequest("PUT", "/admin/todos/1", strings.NewReader(`{"serial":"SN-2"}`))
+	r = sameOriginRequest("PUT", "/admin/todos/1", strings.NewReader(`{"serial":"SN-2"}`))
 	r.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -148,7 +148,7 @@ func TestUniversalCRUD(t *testing.T) {
 	}
 
 	// DELETE
-	r = httptest.NewRequest("DELETE", "/admin/todos/1", nil)
+	r = sameOriginRequest("DELETE", "/admin/todos/1", nil)
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
 	if w.Code != http.StatusSeeOther || repo.deleted != "1" {
@@ -156,7 +156,7 @@ func TestUniversalCRUD(t *testing.T) {
 	}
 
 	// bulk delete
-	r = httptest.NewRequest("POST", "/admin/todos/bulk-delete", strings.NewReader(`{"ids":[1,2,3]}`))
+	r = sameOriginRequest("POST", "/admin/todos/bulk-delete", strings.NewReader(`{"ids":[1,2,3]}`))
 	r.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -169,7 +169,7 @@ func TestResourceUpdateMissingRecordReturns404(t *testing.T) {
 	repo := &fakeRepo{updateErr: ErrRecordNotFound}
 	_, mux := newTestAdapter(t, repo, nil)
 
-	r := httptest.NewRequest("PUT", "/admin/todos/999", strings.NewReader(`{"serial":"SN-3"}`))
+	r := sameOriginRequest("PUT", "/admin/todos/999", strings.NewReader(`{"serial":"SN-3"}`))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -183,7 +183,7 @@ func TestValidationRejected(t *testing.T) {
 	repo := &fakeRepo{}
 	_, mux := newTestAdapter(t, repo, nil)
 	// serial required -> 422
-	r := httptest.NewRequest("POST", "/admin/todos", strings.NewReader(`{"location":"x"}`))
+	r := sameOriginRequest("POST", "/admin/todos", strings.NewReader(`{"location":"x"}`))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -217,7 +217,7 @@ func TestPermissionsMiddleware(t *testing.T) {
 		t.Fatalf("view should pass, got %d", w.Code)
 	}
 	// manage forbidden
-	r = httptest.NewRequest("POST", "/admin/todos", strings.NewReader(`{"serial":"x"}`))
+	r = sameOriginRequest("POST", "/admin/todos", strings.NewReader(`{"serial":"x"}`))
 	r.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
@@ -272,7 +272,8 @@ func TestBuilderOnlyInDev(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dir, "todos.yaml"), []byte(todosYAML), 0o644)
 	l := NewSchemaLoader(dir, false)
 	_ = l.Load()
-	a := &Adapter{Loader: l, Repo: repo, BaseURL: "/admin", Env: "production"}
+	a := &Adapter{Loader: l, Repo: repo, BaseURL: "/admin", Env: "production",
+		Perms: func(*http.Request, string) bool { return true }}
 	mux := http.NewServeMux()
 	a.RegisterRoutes(mux)
 	r := httptest.NewRequest("GET", "/admin/builder", nil)
@@ -411,7 +412,7 @@ func TestUploadAndServeUpload(t *testing.T) {
 	_, _ = fw.Write([]byte("hello quaestor"))
 	_ = mw.Close()
 
-	r := httptest.NewRequest("POST", "/admin/upload", &buf)
+	r := sameOriginRequest("POST", "/admin/upload", &buf)
 	r.Header.Set("Content-Type", mw.FormDataContentType())
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)

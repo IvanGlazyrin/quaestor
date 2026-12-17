@@ -1,8 +1,10 @@
 package laravelgo
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -32,7 +34,8 @@ func TestRequireSameOrigin(t *testing.T) {
 		{"origin wins over referer", http.MethodPost, "https://evil.example.com", "https://" + host + "/x", host, http.StatusForbidden},
 		{"referer fallback passes same origin", http.MethodPut, "", "https://" + host + "/admin/todos/1", host, http.StatusNoContent},
 		{"referer fallback rejects cross origin", http.MethodDelete, "", "https://evil.example.com/x", host, http.StatusForbidden},
-		{"no origin or referer passes for non-browser clients", http.MethodPost, "", "", host, http.StatusNoContent},
+		{"no origin or referer is rejected", http.MethodPost, "", "", host, http.StatusForbidden},
+		{"no origin or referer is rejected for patch", http.MethodPatch, "", "", host, http.StatusForbidden},
 	}
 
 	for _, tc := range cases {
@@ -63,5 +66,76 @@ func TestRequireSameOriginDoesNotRunNextOnRejection(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden || called {
 		t.Fatalf("got status %d, next called %v; want 403 and false", rec.Code, called)
+	}
+}
+
+// sameOriginRequest builds a request the way the browser admin UI sends it:
+// state-changing requests carry an Origin header matching the request host.
+func sameOriginRequest(method, target string, body io.Reader) *http.Request {
+	r := httptest.NewRequest(method, target, body)
+	r.Header.Set("Origin", "http://"+r.Host)
+	return r
+}
+
+// TestSameOriginGuardWiredByDefault checks RegisterRoutes puts mutations behind
+// RequireSameOrigin: no header or a foreign Origin is rejected before the
+// controller runs, a same-origin request passes. GET stays open.
+func TestSameOriginGuardWiredByDefault(t *testing.T) {
+	repo := &fakeRepo{}
+	_, mux := newTestAdapter(t, repo, nil)
+
+	// Reads never require Origin.
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/admin/todos", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET without Origin = %d, want 200", w.Code)
+	}
+
+	post := func(origin string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/admin/todos", strings.NewReader(`{"serial":"SN-1"}`))
+		r.Header.Set("Content-Type", "application/json")
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w
+	}
+
+	if w := post(""); w.Code != http.StatusForbidden {
+		t.Fatalf("mutation without Origin = %d, want 403 (body %s)", w.Code, w.Body.String())
+	}
+	if repo.created != nil {
+		t.Fatal("rejected mutation must not reach the controller")
+	}
+	if w := post("https://evil.example.com"); w.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin mutation = %d, want 403", w.Code)
+	}
+	if repo.created != nil {
+		t.Fatal("cross-origin mutation must not reach the controller")
+	}
+	if w := post("http://example.com"); w.Code != http.StatusSeeOther {
+		t.Fatalf("same-origin mutation = %d, want 303 (body %s)", w.Code, w.Body.String())
+	}
+	if repo.created == nil {
+		t.Fatal("same-origin mutation was not handled")
+	}
+}
+
+// TestSameOriginGuardCanBeDisabled pins the explicit opt-out for non-browser
+// clients that cannot send Origin/Referer.
+func TestSameOriginGuardCanBeDisabled(t *testing.T) {
+	repo := &fakeRepo{}
+	adapter, _ := newTestAdapter(t, repo, nil)
+	adapter.DisableSameOrigin = true
+	mux := http.NewServeMux()
+	adapter.RegisterRoutes(mux)
+
+	r := httptest.NewRequest(http.MethodPost, "/admin/todos", strings.NewReader(`{"serial":"SN-1"}`))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("opt-out mutation = %d, want 303 (body %s)", w.Code, w.Body.String())
 	}
 }

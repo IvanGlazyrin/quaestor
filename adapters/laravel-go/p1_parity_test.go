@@ -345,7 +345,7 @@ list: { columns: [{ name: id }] }
 		}
 		_, _ = fw.Write([]byte("hello"))
 		_ = mw.Close()
-		r := httptest.NewRequest("POST", target, &buf)
+		r := sameOriginRequest("POST", target, &buf)
 		r.Header.Set("Content-Type", mw.FormDataContentType())
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, r)
