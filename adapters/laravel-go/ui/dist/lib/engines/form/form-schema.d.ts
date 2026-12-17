@@ -13,6 +13,11 @@ export declare function buildDefaults(form: FormSchema | undefined, record?: Rec
 /** Whether a field carries submittable data (not hidden/read-only/disabled, not a non-data section/partial). */
 export declare function isDataField(schema: FieldSchema): boolean;
 /**
+ * Container widgets render their children (and their children's errors)
+ * themselves: a server error nested under the container belongs to it.
+ */
+export declare function isContainerField(schema: FieldSchema): boolean;
+/**
  * A `section` field becomes a collapsible group when it opts in with
  * `collapsible: true` (top-level) or `props: { collapsible: true }`.
  * FormFieldsGrid then nests the fields that follow it (until the next

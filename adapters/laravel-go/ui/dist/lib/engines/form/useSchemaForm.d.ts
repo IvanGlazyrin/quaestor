@@ -1,6 +1,6 @@
 import { type Control, type UseFormReturn } from "react-hook-form";
 import type { FormProps, FormSchema } from "@quaestor/spec";
-import { type ServerErrors } from "./apply-server-errors";
+import { type ServerErrorEntry, type ServerErrors } from "./apply-server-errors";
 export type FormMethod = "post" | "put" | "patch";
 export interface UseSchemaFormArgs {
     form?: FormSchema;
@@ -17,5 +17,7 @@ export interface SchemaForm {
     control: Control<Record<string, unknown>>;
     processing: boolean;
     handleSubmit: (e?: React.BaseSyntheticEvent) => Promise<void>;
+    /** Server errors no rendered field can display; show them as a form summary. */
+    summaryErrors: ServerErrorEntry[];
 }
 export declare function useSchemaForm(args: UseSchemaFormArgs): SchemaForm;
