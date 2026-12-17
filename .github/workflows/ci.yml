@@ -44,8 +44,28 @@ jobs:
         with:
           go-version-file: adapters/laravel-go/go.mod
           cache-dependency-path: adapters/laravel-go/go.sum
-      - run: go test ./...
+      - run: go test -race ./...
       - run: go vet ./...
+
+  php:
+    name: PHP adapter (assert tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: adapters/laravel-php
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: 8.2
+      # No composer install: the tests are ad-hoc assert scripts and the
+      # symfony/yaml-dependent parts skip themselves when vendor is absent.
+      - name: Run each *Test.php with assertions enabled
+        run: |
+          for test in tests/*Test.php; do
+            echo "== $test"
+            php -d zend.assertions=1 -d assert.exception=1 "$test"
+          done
 
   docs:
     name: Docs (VitePress build)
