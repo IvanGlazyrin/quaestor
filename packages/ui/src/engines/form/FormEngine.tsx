@@ -3,12 +3,14 @@
  * State + transport: useSchemaForm. Rendering: FormFieldsGrid/FormTabs/FormSecondaryTabs/SubmitBar.
  */
 import { useEffect, useMemo, useState } from "react";
+import { router } from "@inertiajs/react";
 import { useSchemaForm } from "./useSchemaForm";
 import { filterFieldsForMode } from "./form-schema";
 import { FormFieldsGrid, type FieldRenderProps } from "./FormFieldsGrid";
 import { FormTabs } from "./FormTabs";
 import { FormSecondaryTabs } from "./FormSecondaryTabs";
 import { SubmitBar } from "./SubmitBar";
+import { FormErrorSummary } from "./FormErrorSummary";
 import { RelationManager } from "@/engines/relation/RelationManager";
 import { useRelationActions } from "@/engines/relation/useRelationActions";
 import { registerBuiltinWidgets } from "@/widgets/register-builtins";
@@ -57,7 +59,7 @@ export function FormEngine(props: FormEngineProps) {
   const recordId = record ? String(record.id ?? "") : "";
   const relationEnabled = mode === "edit" && recordId !== "";
 
-  const { rhf, control, processing, handleSubmit } = useSchemaForm({
+  const { rhf, control, processing, handleSubmit, summaryErrors } = useSchemaForm({
     form, record, serverErrors, method, submitUrl, mode, onSubmit,
   });
 
@@ -112,6 +114,7 @@ export function FormEngine(props: FormEngineProps) {
 
   return (
     <form onSubmit={onSubmitAttempt} className={className} noValidate>
+      <FormErrorSummary errors={summaryErrors} />
       <div className={hasSecondary ? "grid grid-cols-1 gap-6 lg:grid-cols-3" : "grid grid-cols-1 gap-6"}>
         <div className="space-y-6 lg:col-span-2">
           {Object.keys(mainFields).length > 0 && <FormFieldsGrid fields={mainFields} fieldProps={fieldProps} />}
@@ -129,7 +132,15 @@ export function FormEngine(props: FormEngineProps) {
           // Last in the DOM so mobile stacking reaches the submit action after
           // the secondary tabs; on lg it returns below the main column.
           <div className={hasSecondary ? "lg:col-span-2 lg:col-start-1 lg:row-start-2" : undefined}>
-            <SubmitBar processing={processing} mode={mode} submitLabel={submitLabel} cancelUrl={cancelUrl} baseUrl={baseUrl} />
+            <SubmitBar
+              processing={processing}
+              mode={mode}
+              submitLabel={submitLabel}
+              cancelUrl={cancelUrl}
+              baseUrl={baseUrl}
+              // Inertia visit instead of a full reload: the dirty guard intercepts it.
+              onCancel={cancelUrl ? () => router.visit(cancelUrl) : undefined}
+            />
           </div>
         )}
       </div>
@@ -161,17 +172,25 @@ function RelationManagerField({
   const actions = useRelationActions({ baseUrl, recordId, relation, enabled, onData });
   const t = useT();
   if (!schema.relationManager) return null;
+  // Without any transport the manager would render buttons that silently do
+  // nothing (create/preview modes): don't render it at all.
+  const onAttach = externalOnAttach ?? actions.onAttach;
+  const onDetach = externalOnDetach ?? actions.onDetach;
+  const onUpdatePivot = externalOnUpdatePivot ?? actions.onUpdatePivot;
+  const onCreate = externalOnCreate ?? actions.onCreate;
+  const onDelete = externalOnDelete ?? actions.onDelete;
+  if (!onAttach && !onDetach && !onUpdatePivot && !onCreate && !onDelete) return null;
   return (
     <RelationManager
       schema={schema.relationManager}
       relation={relation}
       attached={data.attached ?? []}
       available={data.available ?? []}
-      onAttach={externalOnAttach ?? actions.onAttach}
-      onDetach={externalOnDetach ?? actions.onDetach}
-      onUpdatePivot={externalOnUpdatePivot ?? actions.onUpdatePivot}
-      onCreate={externalOnCreate ?? actions.onCreate}
-      onDelete={externalOnDelete ?? actions.onDelete}
+      onAttach={onAttach}
+      onDetach={onDetach}
+      onUpdatePivot={onUpdatePivot}
+      onCreate={onCreate}
+      onDelete={onDelete}
       triggerLabel={t("relation.manageLabel")}
     />
   );

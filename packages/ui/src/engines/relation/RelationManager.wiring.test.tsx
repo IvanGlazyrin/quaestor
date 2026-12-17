@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor, renderHook, act } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, renderHook, act, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { FormEngine } from "@/engines/form/FormEngine";
 import { useRelationActions } from "@/engines/relation/useRelationActions";
@@ -198,5 +198,52 @@ describe("RelationManager wiring", () => {
     // Same prop content, fresh object identity: the local action result must survive.
     rerender(<FormEngine {...formProps()} />);
     expect(screen.getByText("New tag")).toBeInTheDocument();
+  });
+
+  it("does not render the relation manager in create mode when no relation actions exist", () => {
+    render(
+      <FormEngine
+        resource={resource}
+        mode="create"
+        submitUrl="/admin/todos"
+        baseUrl="/admin/todos"
+        onSubmit={() => {}}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: /Управлять/ })).not.toBeInTheDocument();
+  });
+
+  it("does not render the relation manager in preview mode (read-only)", () => {
+    render(
+      <FormEngine
+        resource={resource}
+        record={{ id: 7, name: "Todo" }}
+        mode="preview"
+        submitUrl="/admin/todos/7"
+        baseUrl="/admin/todos"
+        onSubmit={() => {}}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: /Управлять/ })).not.toBeInTheDocument();
+  });
+
+  it("keeps the relation manager in create mode when the page provides callbacks", () => {
+    render(
+      <FormEngine
+        resource={resource}
+        mode="create"
+        submitUrl="/admin/todos"
+        baseUrl="/admin/todos"
+        onRelationCreate={() => {}}
+        onSubmit={() => {}}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: /Создать/ })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Привязать" })).not.toBeInTheDocument();
   });
 });

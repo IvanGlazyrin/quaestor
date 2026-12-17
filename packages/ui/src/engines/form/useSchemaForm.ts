@@ -4,11 +4,13 @@
  * Single server-error source. (KISS/D-SOLID; isolated transport.)
  */
 import { useEffect, useMemo, useRef } from "react";
-import { useForm, type Control, type UseFormReturn } from "react-hook-form";
+import { useForm, useWatch, type Control, type UseFormReturn } from "react-hook-form";
 import { useForm as useInertiaForm } from "@inertiajs/react";
 import type { FormProps, FormSchema } from "@quaestor/spec";
-import { buildDefaults, makeResolver } from "./form-schema";
-import { applyServerErrors, type ServerErrors } from "./apply-server-errors";
+import { buildDefaults, fieldVisibleForMode, flattenFields, isContainerField, makeResolver } from "./form-schema";
+import { applyServerErrors, splitServerErrors, type ServerErrorEntry, type ServerErrors } from "./apply-server-errors";
+import { useDirtyGuard } from "./useDirtyGuard";
+import { getterFrom, isFieldVisible } from "@/lib/conditional";
 
 export type FormMethod = "post" | "put" | "patch";
 
@@ -28,6 +30,8 @@ export interface SchemaForm {
   control: Control<Record<string, unknown>>;
   processing: boolean;
   handleSubmit: (e?: React.BaseSyntheticEvent) => Promise<void>;
+  /** Server errors no rendered field can display; show them as a form summary. */
+  summaryErrors: ServerErrorEntry[];
 }
 
 export function useSchemaForm(args: UseSchemaFormArgs): SchemaForm {
@@ -42,6 +46,8 @@ export function useSchemaForm(args: UseSchemaFormArgs): SchemaForm {
   });
 
   const inertia = useInertiaForm(defaults as never);
+  // Prompt before leaving with unsaved changes; the form's own submit bypasses it.
+  const guard = useDirtyGuard(rhf.formState.isDirty);
 
   // Inertia re-sends page props as fresh objects on every visit (including a
   // 422 validation redirect), so `defaults` changes identity even when its
@@ -61,19 +67,39 @@ export function useSchemaForm(args: UseSchemaFormArgs): SchemaForm {
     () => ({ ...(serverErrors ?? {}), ...((inertia.errors ?? {}) as ServerErrors) }),
     [serverErrors, inertia.errors],
   );
+  // A 422 key that matches no rendered field (e.g. `message`) would be lost:
+  // keep it out of RHF and surface it in the form summary instead.
+  // Visibility is dynamic: dependsOn/trigger may hide a field after mount, and
+  // then nothing renders its RHF error either - so evaluate it with the values.
+  const watchedValues = useWatch({ control: rhf.control }) as Record<string, unknown> | undefined;
+  const renderedFields = useMemo(
+    () =>
+      flattenFields(form)
+        .filter(([, schema]) => fieldVisibleForMode(schema, mode))
+        .filter(([, schema]) => isFieldVisible(schema, getterFrom(watchedValues ?? {})))
+        .map(([name, schema]) => ({ name, container: isContainerField(schema) })),
+    [form, mode, watchedValues],
+  );
+  const { fieldErrors, summary: summaryErrors } = useMemo(
+    () => splitServerErrors(mergedServerErrors, renderedFields),
+    [mergedServerErrors, renderedFields],
+  );
   useEffect(() => {
-    applyServerErrors(rhf, mergedServerErrors);
+    applyServerErrors(rhf, fieldErrors);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mergedServerErrors]);
+  }, [fieldErrors]);
 
   const handleValid = async (values: Record<string, unknown>) => {
     if (onSubmit) {
       await onSubmit(values);
+      // Saved: the form must not keep guarding navigation away from the page.
+      rhf.reset(values);
       return;
     }
+    guard.bypassNext();
     inertia.clearErrors();
     inertia.setData(values as never);
-    const opts = { preserveScroll: true };
+    const opts = { preserveScroll: true, onSuccess: () => rhf.reset(values) };
     if (method === "put") inertia.put(submitUrl, opts);
     else if (method === "patch") inertia.patch(submitUrl, opts);
     else inertia.post(submitUrl, opts);
@@ -84,6 +110,7 @@ export function useSchemaForm(args: UseSchemaFormArgs): SchemaForm {
     control: rhf.control,
     processing: inertia.processing,
     handleSubmit: rhf.handleSubmit(handleValid),
+    summaryErrors,
   };
 }
 

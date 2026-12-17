@@ -35,6 +35,24 @@ describe("RelationManager flags", () => {
     expect(screen.queryByRole("button", { name: "Отвязать" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Удалить" })).not.toBeInTheDocument();
   });
+
+  it("renders no action controls without callbacks (nothing would happen on click)", () => {
+    render(
+      <RelationManager
+        schema={base}
+        relation="tags"
+        attached={[{ id: 1, name: "Tag" }]}
+        available={[{ value: 2, label: "Other" }]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
+
+    expect(screen.getByText("Tag")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Привязать" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Создать/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Отвязать" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Удалить" })).not.toBeInTheDocument();
+  });
 });
 
 describe("RelationManager async failures", () => {

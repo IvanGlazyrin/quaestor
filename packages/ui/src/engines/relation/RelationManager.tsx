@@ -92,13 +92,13 @@ function RelationManagerContent(props: RelationManagerProps) {
                       trigger={<Button type="button" variant="ghost" size="sm" aria-label={t("relation.editPivot")}><Settings2 className="size-4" /></Button>}
                     />
                   )}
-                  {canDetach && (kind === "belongsToMany" || kind === "morphToMany") && (
+                  {canDetach && onDetach && (kind === "belongsToMany" || kind === "morphToMany") && (
                     <ConfirmAction
                       label={t("relation.detach")}
                       title={t("relation.detach")}
                       description="Запись будет отвязана, но не удалена."
                       confirmLabel={t("relation.detach")}
-                      onConfirm={() => onDetach?.(idOf(rec))}
+                      onConfirm={() => onDetach(idOf(rec))}
                     >
                       <Link2Off className="size-4" />
                     </ConfirmAction>
@@ -123,10 +123,10 @@ function RelationManagerContent(props: RelationManagerProps) {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {(kind === "belongsToMany" || kind === "morphToMany") && attachable.length > 0 && (
+        {onAttach && (kind === "belongsToMany" || kind === "morphToMany") && attachable.length > 0 && (
           <AttachPicker attachable={attachable} pivotFields={pivotFields} onAttach={onAttach} />
         )}
-        {allowCreate && kind !== "belongsTo" && (
+        {allowCreate && onCreate && kind !== "belongsTo" && (
           <CreateInline onCreate={onCreate} />
         )}
       </div>
@@ -248,7 +248,7 @@ function AttachPicker({
 }: {
   attachable: SelectOption[];
   pivotFields: FieldSchema[];
-  onAttach?: (id: string | number, pivot?: Record<string, unknown>) => void | Promise<void>;
+  onAttach: (id: string | number, pivot?: Record<string, unknown>) => void | Promise<void>;
 }) {
   const [value, setValue] = useState("");
   const [pivot, setPivot] = useState<Record<string, unknown>>({});
@@ -289,7 +289,7 @@ function AttachPicker({
         onClick={async () => {
           if (!value) return;
           try {
-            await onAttach?.(value, pivot);
+            await onAttach(value, pivot);
             setValue("");
             setPivot({});
           } catch {
@@ -303,7 +303,7 @@ function AttachPicker({
   );
 }
 
-function CreateInline({ onCreate }: { onCreate?: (values: ResourceRecord) => void | Promise<void> }) {
+function CreateInline({ onCreate }: { onCreate: (values: ResourceRecord) => void | Promise<void> }) {
   const [name, setName] = useState("");
   const t = useT();
   return (
@@ -315,7 +315,7 @@ function CreateInline({ onCreate }: { onCreate?: (values: ResourceRecord) => voi
         disabled={!name}
         onClick={async () => {
           try {
-            await onCreate?.({ name });
+            await onCreate({ name });
             setName("");
           } catch {
             toast.error(t("relation.failed"));

@@ -27,6 +27,9 @@ export function useTabErrorState(
   const tabNames = entries.map(([title]) => title);
   const [active, setActive] = useState(() => firstKey(tabs as Record<string, unknown>));
 
+  // Only errors addressed to a field of this tab count: a general server error
+  // (e.g. `message`) belongs to no tab and is shown in the form summary instead,
+  // so it must not switch tabs.
   const errorCounts = Object.fromEntries(
     entries.map(([title, fields]) => [
       title,

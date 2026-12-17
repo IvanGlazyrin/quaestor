@@ -58,6 +58,14 @@ export function isDataField(schema: FieldSchema): boolean {
 }
 
 /**
+ * Container widgets render their children (and their children's errors)
+ * themselves: a server error nested under the container belongs to it.
+ */
+export function isContainerField(schema: FieldSchema): boolean {
+  return schema.type === "repeater" || schema.type === "nestedform";
+}
+
+/**
  * A `section` field becomes a collapsible group when it opts in with
  * `collapsible: true` (top-level) or `props: { collapsible: true }`.
  * FormFieldsGrid then nests the fields that follow it (until the next
