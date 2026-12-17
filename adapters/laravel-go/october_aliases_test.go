@@ -51,6 +51,11 @@ form:
         fields:
           value:
             type: number
+list:
+  scopes:
+    active:
+      type: switch
+      label: Active
 `
 	if err := os.WriteFile(filepath.Join(dir, "todos.yaml"), []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
@@ -107,8 +112,16 @@ form:
 	if fields["numbers"].Type != "repeater" || fields["numbers"].Form["value"].Type != "number" || fields["numbers"].Prompt != "Add" {
 		t.Fatalf("form.fields repeater: %+v", fields["numbers"])
 	}
+	// October `list.scopes` is an alias for `list.filters`.
+	if res.List == nil || len(res.List.Filters) != 1 || res.List.Filters[0].Name != "active" || res.List.Filters[0].Type != "switch" {
+		t.Fatalf("list.scopes alias: %+v", res.List)
+	}
 }
 
+// TestOctoberNormalizationFixture compares the complete canonical projection
+// (every field, every projected key, every fixture section) against the shared
+// expected document - not a subset. The projection is the adapter surface; a
+// field or key that one language cannot produce fails the test.
 func TestOctoberNormalizationFixture(t *testing.T) {
 	fixtureDir := filepath.Join("..", "..", "spec", "fixtures")
 	yamlData, err := os.ReadFile(filepath.Join(fixtureDir, "october-normalization.yaml"))
@@ -119,11 +132,7 @@ func TestOctoberNormalizationFixture(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read expected: %v", err)
 	}
-	var expected struct {
-		Form struct {
-			Fields map[string]map[string]any `json:"fields"`
-		} `json:"form"`
-	}
+	var expected map[string]any
 	if err := json.Unmarshal(expectedData, &expected); err != nil {
 		t.Fatalf("parse expected: %v", err)
 	}
@@ -140,62 +149,174 @@ func TestOctoberNormalizationFixture(t *testing.T) {
 	if !ok {
 		t.Fatal("articles not loaded")
 	}
-	fields := res.Form.Fields
 
-	for name, want := range expected.Form.Fields {
-		field, ok := fields[name]
-		if !ok {
-			t.Fatalf("field %q missing", name)
-		}
-		// Project the typed Go schema onto the canonical keys the fixture
-		// asserts; the Go adapter produces a subset of the TS normalizer.
-		actual := map[string]any{
-			"type":           field.Type,
-			"span":           field.Span,
-			"hiddenOnCreate": field.HiddenOnCreate,
-			"hiddenOnUpdate": field.HiddenOnUpdate,
-			"createOnly":     field.CreateOnly,
-			"updateOnly":     field.UpdateOnly,
-			"tabSuffix":      field.TabSuffix,
-			"tab":            field.Tab,
-			"vendor":         field.Vendor,
-			"customSuffix":   field.CustomSuffix,
-			"mode":           field.Mode,
-			"format":         field.Format,
-			"placeholder":    field.Placeholder,
-			"hint":           field.Hint,
-			"path":           field.Path,
-			"labelField":     field.LabelField,
-			"nameFrom":       field.NameFrom,
-		}
-		for key, wantValue := range want {
-			if key == "options" {
-				wantOptions, _ := wantValue.([]any)
-				if len(field.Options) != len(wantOptions) {
-					t.Fatalf("%s.options: got %d, want %d", name, len(field.Options), len(wantOptions))
-				}
-				for i, raw := range wantOptions {
-					option, _ := raw.(map[string]any)
-					if field.Options[i].Value != option["value"] || field.Options[i].Label != option["label"] {
-						t.Fatalf("%s.options[%d] = %+v, want %v", name, i, field.Options[i], option)
-					}
-				}
-				continue
-			}
-			got, exists := actual[key]
-			if !exists {
-				t.Fatalf("%s: key %q is not projected by the Go adapter", name, key)
-			}
-			if !reflect.DeepEqual(got, wantValue) {
-				t.Fatalf("%s.%s = %#v, want %#v", name, key, got, wantValue)
-			}
-		}
+	actual := map[string]any{
+		"form":           map[string]any{"fields": projectGoFields(res.Form.Fields)},
+		"list":           map[string]any{"filters": projectGoFilters(res.List.Filters)},
+		"customMessages": projectGoMessages(res.CustomMessages),
 	}
+	// Round-trip through JSON so ints/typed slices compare like the decoded
+	// expected document (int 5 -> float64 5, []any stays []any).
+	actualDoc := jsonRoundTrip(t, actual)
+	if !reflect.DeepEqual(actualDoc, expected) {
+		got, _ := json.MarshalIndent(actualDoc, "", "  ")
+		want, _ := json.MarshalIndent(expected, "", "  ")
+		t.Fatalf("fixture mismatch\n got: %s\nwant: %s", got, want)
+	}
+}
 
-	for _, suffixed := range []string{"slug@update", "published@create", "meta@tab", "hero@vendor"} {
-		if _, exists := fields[suffixed]; exists {
-			t.Fatalf("suffix not stripped: %q", suffixed)
-		}
+func jsonRoundTrip(t *testing.T, value any) any {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("marshal projection: %v", err)
+	}
+	var out any
+	if err := json.Unmarshal(data, &out); err != nil {
+		t.Fatalf("unmarshal projection: %v", err)
+	}
+	return out
+}
+
+func nullString(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func nullZeroInt(n int) any {
+	if n == 0 {
+		return nil
+	}
+	return n
+}
+
+// projectGoField mirrors the TS/PHP projections: the full FieldSchema surface
+// both adapters can emit. Keys the Go struct cannot represent (contract-only,
+// e.g. comment) project as null.
+func projectGoField(field FieldSchema) map[string]any {
+	return map[string]any{
+		"type":            field.Type,
+		"span":            nullString(field.Span),
+		"readOnly":        field.ReadOnly,
+		"readonly":        field.Readonly,
+		"required":        field.Required,
+		"disabled":        field.Disabled,
+		"rules":           nullString(field.Rules),
+		"options":         projectGoOptions(field.Options),
+		"mode":            nullString(field.Mode),
+		"format":          nullString(field.Format),
+		"placeholder":     nullString(field.Placeholder),
+		"hint":            nullString(field.Hint),
+		"path":            nullString(field.Path),
+		"labelField":      nullString(field.LabelField),
+		"nameFrom":        nullString(field.NameFrom),
+		"tab":             nullString(field.Tab),
+		"tabSuffix":       field.TabSuffix,
+		"vendor":          field.Vendor,
+		"customSuffix":    nullString(field.CustomSuffix),
+		"hiddenOnCreate":  field.HiddenOnCreate,
+		"hiddenOnUpdate":  field.HiddenOnUpdate,
+		"createOnly":      field.CreateOnly,
+		"updateOnly":      field.UpdateOnly,
+		"label":           nullString(field.Label),
+		"default":         field.Default,
+		"hidden":          field.Hidden,
+		"cssClass":        nullString(field.CssClass),
+		"comment":         nil,
+		"commentAbove":    nullString(field.CommentAbove),
+		"collapsible":     field.Collapsible,
+		"collapsed":       field.Collapsed,
+		"dependsOn":       field.DependsOn,
+		"trigger":         field.Trigger,
+		"optionsSource":   nullString(field.OptionsSource),
+		"relation":        nullString(field.Relation),
+		"model":           nullString(field.Model),
+		"valueField":      nullString(field.ValueField),
+		"multiple":        field.Multiple,
+		"form":            projectGoFields(field.Form),
+		"minItems":        nullZeroInt(field.MinItems),
+		"maxItems":        nullZeroInt(field.MaxItems),
+		"min":             field.Min,
+		"max":             field.Max,
+		"step":            field.Step,
+		"accept":          nullString(field.Accept),
+		"maxSize":         nullZeroInt(field.MaxSize),
+		"disk":            nullString(field.Disk),
+		"uploadUrl":       nullString(field.UploadURL),
+		"widget":          nullString(field.Widget),
+		"props":           field.Props,
+		"prompt":          nullString(field.Prompt),
+		"emptyOption":     nullString(field.EmptyOption),
+		"orderBy":         nullString(field.OrderBy),
+		"scope":           nullString(field.Scope),
+		"size":            field.Size,
+		"language":        nullString(field.Language),
+		"html":            nullString(field.Html),
+		"attributes":      field.Attributes,
+		"modelClass":      nullString(field.ModelClass),
+		"relationManager": field.RelationManager,
+	}
+}
+
+func projectGoFields(fields map[string]FieldSchema) any {
+	if len(fields) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(fields))
+	for name, field := range fields {
+		out[name] = projectGoField(field)
+	}
+	return out
+}
+
+func projectGoOptions(options []Option) any {
+	if len(options) == 0 {
+		return nil
+	}
+	out := make([]any, 0, len(options))
+	for _, option := range options {
+		out = append(out, map[string]any{"value": option.Value, "label": option.Label})
+	}
+	return out
+}
+
+func projectGoFilter(filter Filter) map[string]any {
+	return map[string]any{
+		"name":       nullString(filter.Name),
+		"type":       nullString(filter.Type),
+		"label":      nullString(filter.Label),
+		"default":    filter.Default,
+		"options":    projectGoOptions(filter.Options),
+		"scope":      nullString(filter.Scope),
+		"labelField": nullString(filter.LabelField),
+		"nameFrom":   nullString(filter.NameFrom),
+		"filters":    projectGoFilters(filter.Filters),
+	}
+}
+
+func projectGoFilters(filters []Filter) any {
+	if len(filters) == 0 {
+		return nil
+	}
+	out := make([]any, 0, len(filters))
+	for _, filter := range filters {
+		out = append(out, projectGoFilter(filter))
+	}
+	return out
+}
+
+func projectGoMessages(messages *CustomMessages) map[string]any {
+	if messages == nil {
+		messages = &CustomMessages{}
+	}
+	return map[string]any{
+		"notFound":    messages.NotFound,
+		"flashSave":   messages.FlashSave,
+		"flashCreate": messages.FlashCreate,
+		"flashUpdate": messages.FlashUpdate,
+		"flashDelete": messages.FlashDelete,
 	}
 }
 

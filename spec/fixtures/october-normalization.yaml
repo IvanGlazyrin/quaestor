@@ -8,45 +8,139 @@
 #
 # Keep this file inside the YAML subset the PHP test parser understands:
 # block mappings, inline maps/sequences and plain scalars.
+#
+# The cases pin the canonical alias semantics (see the report / docs):
+#   readOnly/readonly  - readOnly wins when non-null, both keys mirror the result
+#   required           - strict boolean true, or a `required` validation rule
+#   rules              - a YAML list is joined with `|` (same as a pipe string)
+#   disabled           - strict boolean, independent of readOnly
+#   labelField/nameFrom - mirrored both ways
+#   hidden             - explicit `hidden` or a `hidden` word in `cssClass`
+#   customMessages     - flashCreate/flashUpdate fall back to flashSave
+#   list.filters       - missing type defaults to `group` (October FilterScope)
+#   list.scopes        - alias for list.filters; filters wins when both exist
 resource: articles
 table: articles
 label: Articles
+customMessages:
+  notFound: Missing record
+  flashSave: Saved
+  flashUpdate: ""
+  flashDelete: Deleted
 form:
   fields:
     title:
       type: text
+      label: Title
       span: auto
       placeholder: Article title
+      required: true
+      default: Untitled
+      attributes:
+        autocomplete: "off"
     summary:
       type: textarea
       span: left
+      readOnly: true
+      cssClass: hidden col-md-6
     body:
       type: richeditor
       span: full
+      readonly: true
+      language: html
+      size: large
     slug@update:
       type: text
+      rules: required
     published@create:
       type: switch
+      required: false
     meta@tab:
       type: text
+      hidden: true
+      commentAbove: Meta section
+      html: "<b>meta</b>"
     hero@vendor:
       type: partial
       path: $/acme/blog/_hero.htm
     status:
       type: dropdown
+      readOnly: false
+      readonly: true
+      rules: "max:255|required"
+      emptyOption: "Choose..."
       options:
         done: Done
         open: Open
     published_at:
       type: datepicker
       mode: datetime
+      readOnly: true
+      readonly: false
     starts_at:
       type: datepicker
       mode: time
       format: H:i
+      disabled: true
     expires_at:
       type: datepicker
+      required: true
+      rules: max:255
     author:
       type: relation
       nameFrom: full_name
       hint: Pick an author
+      disabled: "true"
+      relation: author
+      model: Backend\Models\User
+      valueField: id
+      multiple: true
+    editor:
+      type: relation
+      labelField: display_name
+      scope: activeScope
+      orderBy: display_name
+    array_rules:
+      type: text
+      rules: [max:255, required, ""]
+    array_rules_optional:
+      type: text
+      rules: [max:10, min:1]
+    items:
+      type: repeater
+      prompt: Add item
+      minItems: 1
+      maxItems: 5
+      props:
+        variant: compact
+      form:
+        fields:
+          qty:
+            type: number
+            min: 1
+            max: 10
+            step: 0.5
+    summary_required:
+      type: text
+      required: "true"
+    body_required:
+      type: text
+      required: 1
+list:
+  filters:
+    grouped:
+      label: Grouped
+      default: all
+      filters:
+        qty:
+          type: number
+          default: 5
+          nameFrom: quantity
+    status:
+      type: switch
+      label: Status
+      default: open
+      labelField: display_name
+  scopes:
+    ignored:
+      type: text

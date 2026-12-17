@@ -157,21 +157,162 @@ $fixtureDir = __DIR__ . '/../../../spec/fixtures';
 $input = fixtureYamlParse(file_get_contents($fixtureDir . '/october-normalization.yaml'));
 $expected = json_decode(file_get_contents($fixtureDir . '/october-normalization.expected.json'), true);
 
+function fixtureNullString(mixed $value): ?string
+{
+    if ($value === null) return null;
+    $string = is_string($value) ? $value : (string) $value;
+    return $string === '' ? null : $string;
+}
+
+/** Canonical field projection shared with the TS and Go fixture tests. */
+function fixtureProjectField(array $field): array
+{
+    $form = $field['form'] ?? null;
+    return [
+        'type' => (string) ($field['type'] ?? ''),
+        'span' => fixtureNullString($field['span'] ?? null),
+        'readOnly' => ($field['readOnly'] ?? false) === true,
+        'readonly' => ($field['readonly'] ?? false) === true,
+        'required' => ($field['required'] ?? false) === true,
+        'disabled' => ($field['disabled'] ?? false) === true,
+        'rules' => fixtureNullString($field['rules'] ?? null),
+        'options' => is_array($field['options'] ?? null) ? $field['options'] : null,
+        'mode' => fixtureNullString($field['mode'] ?? null),
+        'format' => fixtureNullString($field['format'] ?? null),
+        'placeholder' => fixtureNullString($field['placeholder'] ?? null),
+        'hint' => fixtureNullString($field['hint'] ?? null),
+        'path' => fixtureNullString($field['path'] ?? null),
+        'labelField' => fixtureNullString($field['labelField'] ?? null),
+        'nameFrom' => fixtureNullString($field['nameFrom'] ?? null),
+        'tab' => fixtureNullString($field['tab'] ?? null),
+        'tabSuffix' => ($field['tabSuffix'] ?? false) === true,
+        'vendor' => ($field['vendor'] ?? false) === true,
+        'customSuffix' => fixtureNullString($field['customSuffix'] ?? null),
+        'hiddenOnCreate' => ($field['hiddenOnCreate'] ?? false) === true,
+        'hiddenOnUpdate' => ($field['hiddenOnUpdate'] ?? false) === true,
+        'createOnly' => ($field['createOnly'] ?? false) === true,
+        'updateOnly' => ($field['updateOnly'] ?? false) === true,
+        'label' => fixtureNullString($field['label'] ?? null),
+        'default' => $field['default'] ?? null,
+        'hidden' => ($field['hidden'] ?? false) === true,
+        'cssClass' => fixtureNullString($field['cssClass'] ?? null),
+        'comment' => fixtureNullString($field['comment'] ?? null),
+        'commentAbove' => fixtureNullString($field['commentAbove'] ?? null),
+        'collapsible' => ($field['collapsible'] ?? false) === true,
+        'collapsed' => ($field['collapsed'] ?? false) === true,
+        'dependsOn' => $field['dependsOn'] ?? null,
+        'trigger' => $field['trigger'] ?? null,
+        'optionsSource' => fixtureNullString($field['optionsSource'] ?? null),
+        'relation' => fixtureNullString($field['relation'] ?? null),
+        'model' => fixtureNullString($field['model'] ?? null),
+        'valueField' => fixtureNullString($field['valueField'] ?? null),
+        'multiple' => ($field['multiple'] ?? false) === true,
+        'form' => is_array($form) ? fixtureProjectForm($form) : null,
+        'minItems' => $field['minItems'] ?? null,
+        'maxItems' => $field['maxItems'] ?? null,
+        'min' => $field['min'] ?? null,
+        'max' => $field['max'] ?? null,
+        'step' => $field['step'] ?? null,
+        'accept' => fixtureNullString($field['accept'] ?? null),
+        'maxSize' => $field['maxSize'] ?? null,
+        'disk' => fixtureNullString($field['disk'] ?? null),
+        'uploadUrl' => fixtureNullString($field['uploadUrl'] ?? null),
+        'widget' => fixtureNullString($field['widget'] ?? null),
+        'props' => is_array($field['props'] ?? null) ? $field['props'] : null,
+        'prompt' => fixtureNullString($field['prompt'] ?? null),
+        'emptyOption' => fixtureNullString($field['emptyOption'] ?? null),
+        'orderBy' => fixtureNullString($field['orderBy'] ?? null),
+        'scope' => fixtureNullString($field['scope'] ?? null),
+        'size' => $field['size'] ?? null,
+        'language' => fixtureNullString($field['language'] ?? null),
+        'html' => fixtureNullString($field['html'] ?? null),
+        'attributes' => is_array($field['attributes'] ?? null) ? $field['attributes'] : null,
+        'modelClass' => fixtureNullString($field['modelClass'] ?? null),
+        'relationManager' => is_array($field['relationManager'] ?? null) ? $field['relationManager'] : null,
+    ];
+}
+
+function fixtureProjectForm(array $fields): array
+{
+    $out = [];
+    foreach ($fields as $name => $field) {
+        $out[$name] = fixtureProjectField(is_array($field) ? $field : []);
+    }
+    return $out;
+}
+
+/** Canonical filter projection shared with the TS and Go fixture tests. */
+function fixtureProjectFilters(?array $filters): ?array
+{
+    if (!$filters) return null;
+    $out = [];
+    foreach ($filters as $filter) {
+        $out[] = [
+            'name' => fixtureNullString($filter['name'] ?? null),
+            'type' => fixtureNullString($filter['type'] ?? null),
+            'label' => fixtureNullString($filter['label'] ?? null),
+            'default' => $filter['default'] ?? null,
+            'options' => is_array($filter['options'] ?? null) ? $filter['options'] : null,
+            'scope' => fixtureNullString($filter['scope'] ?? null),
+            'labelField' => fixtureNullString($filter['labelField'] ?? null),
+            'nameFrom' => fixtureNullString($filter['nameFrom'] ?? null),
+            'filters' => fixtureProjectFilters($filter['filters'] ?? null),
+        ];
+    }
+    return $out;
+}
+
+/** Order-insensitive map keys, order-preserving lists, strict JSON types. */
+function fixtureCanonical(mixed $value): mixed
+{
+    if (!is_array($value)) return $value;
+    $out = [];
+    foreach ($value as $key => $item) $out[$key] = fixtureCanonical($item);
+    if (!array_is_list($out)) ksort($out);
+    return $out;
+}
+
 $loader = new SchemaLoader(__DIR__);
 $normalized = $loader->normalizeResource($input);
-$fields = $normalized['form']['fields'];
+$messages = $normalized['customMessages'] ?? [];
+$actual = [
+    'form' => ['fields' => array_map('fixtureProjectField', $normalized['form']['fields'])],
+    'list' => ['filters' => fixtureProjectFilters($normalized['list']['filters'] ?? null)],
+    'customMessages' => [
+        'notFound' => (string) ($messages['notFound'] ?? ''),
+        'flashSave' => (string) ($messages['flashSave'] ?? ''),
+        'flashCreate' => (string) ($messages['flashCreate'] ?? ''),
+        'flashUpdate' => (string) ($messages['flashUpdate'] ?? ''),
+        'flashDelete' => (string) ($messages['flashDelete'] ?? ''),
+    ],
+];
+$actualJson = json_encode(fixtureCanonical($actual));
+$expectedJson = json_encode(fixtureCanonical($expected));
+if ($actualJson !== $expectedJson) {
+    throw new RuntimeException("fixture mismatch\n got: {$actualJson}\nwant: {$expectedJson}");
+}
 
-foreach ($expected['form']['fields'] as $name => $want) {
-    assert(isset($fields[$name]));
-    foreach ($want as $key => $value) {
-        // Absent boolean flags mean false (same as the Go struct zero value).
-        $got = array_key_exists($key, $fields[$name]) ? $fields[$name][$key] : false;
-        assert($got === $value);
-    }
-}
-foreach (['slug@update', 'published@create', 'meta@tab', 'hero@vendor'] as $suffixed) {
-    assert(!isset($fields[$suffixed]));
-}
+/* ---- list.scopes is an alias for list.filters (filters wins when both exist) ---- */
+
+$scoped = $loader->normalizeResource([
+    'resource' => 'scoped',
+    'table' => 'scoped',
+    'label' => 'Scoped',
+    'list' => ['scopes' => ['status' => ['type' => 'switch', 'label' => 'Status']]],
+]);
+assert(($scoped['list']['filters'][0]['name'] ?? null) === 'status');
+assert(($scoped['list']['filters'][0]['type'] ?? null) === 'switch');
+
+$bothAliases = $loader->normalizeResource([
+    'resource' => 'scoped',
+    'table' => 'scoped',
+    'label' => 'Scoped',
+    'list' => [
+        'filters' => ['grouped' => ['label' => 'Grouped']],
+        'scopes' => ['ignored' => ['type' => 'text']],
+    ],
+]);
+assert(($bothAliases['list']['filters'][0]['name'] ?? null) === 'grouped');
 
 /* ---- SchemaLoader::load() aliases + cache (needs symfony/yaml) ---- */
 

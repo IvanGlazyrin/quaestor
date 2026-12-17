@@ -57,15 +57,15 @@ export function normalizeField(inputName: string, input: unknown): [string | nul
   const type = normalizeWidgetType(stringValue(raw.type) || "text", raw);
   const span = normalizeSpan(raw.span);
   const readonly = raw.readOnly ?? raw.readonly ?? false;
-  const required = raw.required === true || hasRule(stringValue(raw.rules), "required");
-  const rules = addRequiredRule(stringValue(raw.rules), raw.required === true);
+  const rules = rulesString(raw.rules);
+  const required = raw.required === true || hasRule(rules, "required");
 
   const field: FieldSchema = {
     ...raw,
     label: stringValue(raw.label),
     type,
     span,
-    rules,
+    rules: addRequiredRule(rules, raw.required === true),
     default: raw.default,
     readOnly: readonly === true,
     readonly: readonly === true,
@@ -325,6 +325,20 @@ export function addRequiredRule(rules: string, required: boolean): string {
   return rules ? `required|${rules}` : "required";
 }
 
+/**
+ * October `rules` may be a pipe string or a YAML list. Lists are joined with
+ * `|` (the Laravel separator) so `required` is recognized the same way in all
+ * adapters; non-scalar entries are ignored.
+ */
+export function rulesString(input: unknown): string {
+  if (typeof input === "string") return input;
+  if (!Array.isArray(input)) return "";
+  return input
+    .map((rule) => (typeof rule === "string" ? rule : typeof rule === "number" ? String(rule) : ""))
+    .filter((rule) => rule !== "")
+    .join("|");
+}
+
 function hasRule(rules: string, rule: string): boolean {
   return rules.split("|").map((r) => r.trim().toLowerCase()).includes(rule);
 }
@@ -358,3 +372,4 @@ function arrayOfNumbers(input: unknown): number[] | undefined {
   if (!Array.isArray(input)) return undefined;
   return input.map((x) => Number(x)).filter((x) => Number.isFinite(x));
 }
+

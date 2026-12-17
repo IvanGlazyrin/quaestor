@@ -29,10 +29,25 @@ func NormalizeRawResource(in map[string]any) map[string]any {
 			}
 		}
 		// October filter options may be a map; normalize like form field options.
+		// `scopes` is October's alias for `filters`; explicit filters win.
+		if list["filters"] == nil && list["scopes"] != nil {
+			list["filters"] = list["scopes"]
+		}
 		if list["filters"] != nil {
 			list["filters"] = normalizeRawFilters(list["filters"])
 		}
 		in["list"] = list
+	}
+	// October's FormController falls back from flashCreate/flashUpdate to the
+	// deprecated flashSave only when the specific key is missing (nullish).
+	if messages, ok := in["customMessages"].(map[string]any); ok {
+		save := messages["flashSave"]
+		for _, key := range []string{"flashCreate", "flashUpdate"} {
+			if value, exists := messages[key]; (!exists || value == nil) && save != nil {
+				messages[key] = save
+			}
+		}
+		in["customMessages"] = messages
 	}
 	return in
 }
@@ -76,11 +91,18 @@ func normalizeRawFilters(in any) any {
 
 func normalizeRawFilter(fm map[string]any) map[string]any {
 	fm = cloneMap(fm)
+	// October's FilterScope defaults a filter without a type to `group`.
+	if stringValue(fm["type"]) == "" {
+		fm["type"] = "group"
+	}
 	if fm["options"] != nil {
 		fm["options"] = normalizeRawOptions(fm["options"])
 	}
 	if fm["nameFrom"] != nil && fm["labelField"] == nil {
 		fm["labelField"] = fm["nameFrom"]
+	}
+	if fm["labelField"] != nil && fm["nameFrom"] == nil {
+		fm["nameFrom"] = fm["labelField"]
 	}
 	if nested, ok := fm["filters"]; ok {
 		fm["filters"] = normalizeRawFilters(nested)
@@ -178,16 +200,32 @@ func normalizeRawField(name string, in any) map[string]any {
 	// `span: auto` is a valid contract span; keep it lossless (the UI maps
 	// auto/adaptive), matching spec/normalize-resource.ts.
 
-	readOnly := boolValue(field["readOnly"]) || boolValue(field["readonly"])
+	// `readOnly` is October's documented key; `readonly` is a legacy alias.
+	// The specific key wins when non-null and both keys mirror the result, so
+	// `readOnly: false` + `readonly: true` resolves to false (like TS/PHP).
+	var readOnly bool
+	if field["readOnly"] != nil {
+		readOnly = field["readOnly"] == true
+	} else {
+		readOnly = field["readonly"] == true
+	}
 	field["readOnly"] = readOnly
 	field["readonly"] = readOnly
+	// `disabled` is independent of readOnly (October omits disabled fields
+	// from the save data); the contract declares it boolean, so coerce strictly.
+	field["disabled"] = field["disabled"] == true
 
-	required := boolValue(field["required"])
-	field["required"] = required
-	field["rules"] = addRequiredRule(rulesString(field["rules"]), required)
-	if hidden, ok := field["cssClass"].(string); ok && containsWord(hidden, "hidden") {
-		field["hidden"] = true
+	// `required` is a boolean marker; a `required` validation rule implies it.
+	// Only a literal boolean true counts (the contract type is boolean).
+	rules := rulesString(field["rules"])
+	rawRequired := field["required"] == true
+	field["required"] = rawRequired || hasRule(rules, "required")
+	field["rules"] = addRequiredRule(rules, rawRequired)
+	hiddenByCss := false
+	if cssClass, ok := field["cssClass"].(string); ok && containsWord(cssClass, "hidden") {
+		hiddenByCss = true
 	}
+	field["hidden"] = field["hidden"] == true || hiddenByCss
 
 	if nested, ok := field["form"].(map[string]any); ok {
 		if inner, ok := nested["fields"].(map[string]any); ok {
@@ -207,6 +245,9 @@ func normalizeRawField(name string, in any) map[string]any {
 	}
 	if field["nameFrom"] != nil && field["labelField"] == nil {
 		field["labelField"] = field["nameFrom"]
+	}
+	if field["labelField"] != nil && field["nameFrom"] == nil {
+		field["nameFrom"] = field["labelField"]
 	}
 	field["options"] = normalizeRawOptions(field["options"])
 
@@ -282,14 +323,30 @@ func hasRule(rules, rule string) bool {
 	return false
 }
 
+// rulesString canonicalizes October `rules`: a pipe string stays as is, a YAML
+// list is joined with `|` (the Laravel separator) and `required` is recognized
+// the same way as in the TS and PHP normalizers. Non-scalar entries are ignored.
 func rulesString(in any) string {
 	switch v := in.(type) {
 	case string:
 		return v
 	case []any:
-		parts := []string{}
+		parts := make([]string, 0, len(v))
 		for _, r := range v {
-			parts = append(parts, stringValue(r))
+			switch r.(type) {
+			case string, int, int64, float64:
+				if s := toString(r); s != "" {
+					parts = append(parts, s)
+				}
+			}
+		}
+		return strings.Join(parts, "|")
+	case []string:
+		parts := make([]string, 0, len(v))
+		for _, r := range v {
+			if r != "" {
+				parts = append(parts, r)
+			}
 		}
 		return strings.Join(parts, "|")
 	default:
@@ -302,21 +359,6 @@ func scalarType(in any) string {
 		return s
 	}
 	return "text"
-}
-
-func boolValue(in any) bool {
-	switch v := in.(type) {
-	case bool:
-		return v
-	case string:
-		return strings.EqualFold(v, "true") || v == "1"
-	case int:
-		return v != 0
-	case int64:
-		return v != 0
-	default:
-		return false
-	}
 }
 
 func stringValue(in any) string {
