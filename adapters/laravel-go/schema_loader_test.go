@@ -96,6 +96,17 @@ func TestSchemaLoaderRejectsInvalid(t *testing.T) {
 	}
 }
 
+func TestSchemaLoaderAcceptsEmptyFilterGroup(t *testing.T) {
+	// October defaults an unspecified filter type to "group"; a typeless
+	// filter therefore normalizes to an empty group and must still load.
+	yaml := "resource: x\ntable: x\nlabel: X\nlist:\n  filters:\n    - { name: bare }\n"
+	dir := writeTemp(t, "x.yaml", yaml)
+	l := NewSchemaLoader(dir, false)
+	if err := l.Load(); err != nil {
+		t.Fatalf("empty filter group should load, got %v", err)
+	}
+}
+
 func TestSchemaLoaderNavigation(t *testing.T) {
 	dir := writeTemp(t, "todos.yaml", todosYAML)
 	l := NewSchemaLoader(dir, false)

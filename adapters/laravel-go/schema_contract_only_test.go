@@ -37,7 +37,6 @@ form:
 func TestContractOnlyKeysWarnOnceInDevOnly(t *testing.T) {
 	wantKeys := []string{
 		"design",
-		"customMessages.flashSave",
 		"create.title",
 		"create.flashSave",
 		"create.design",
@@ -75,6 +74,12 @@ func TestContractOnlyKeysWarnOnceInDevOnly(t *testing.T) {
 				if !strings.Contains(out, "key="+key) {
 					t.Fatalf("missing contract-only warning for %q in: %s", key, out)
 				}
+			}
+			// customMessages.flashSave is honored as a fallback for
+			// flashCreate/flashUpdate, so it must not be reported as inert.
+			// (Page-level create.flashSave is inert and still warns.)
+			if strings.Contains(out, "key=customMessages.flashSave") {
+				t.Fatalf("customMessages.flashSave warned although it is honored: %s", out)
 			}
 			// Contract-only keys must not also be reported as unknown.
 			if strings.Contains(out, "unknown resource schema key") {

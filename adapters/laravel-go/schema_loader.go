@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"gopkg.in/yaml.v3"
 )
@@ -21,16 +22,31 @@ func IsValidIdentifier(s string) bool { return identifierRe.MatchString(s) }
 
 // SchemaLoader reads + validates admin/resources/*.yaml.
 type SchemaLoader struct {
-	Dir       string       // e.g. "admin/resources"
-	Dev       bool         // hot-reload: re-scan on each access
-	Logger    *slog.Logger // optional; slog.Default() when nil
-	resources map[string]*Resource
+	Dir    string       // e.g. "admin/resources"
+	Dev    bool         // hot-reload: re-scan on each access
+	Logger *slog.Logger // optional; slog.Default() when nil
+	// resources is published atomically: Load builds a fresh map and swaps it
+	// in, so readers in Get/Resources/Navigation never see a map being
+	// rewritten by a concurrent dev hot-reload. The map itself is never
+	// mutated after it is stored.
+	resources atomic.Pointer[map[string]*Resource]
 	warned    map[string]bool // dev-mode warnings already emitted
-	mu        sync.Mutex
+	mu        sync.Mutex      // guards warned
 }
 
 func NewSchemaLoader(dir string, dev bool) *SchemaLoader {
-	return &SchemaLoader{Dir: dir, Dev: dev, Logger: nil, resources: map[string]*Resource{}, warned: map[string]bool{}}
+	l := &SchemaLoader{Dir: dir, Dev: dev, Logger: nil, warned: map[string]bool{}}
+	l.resources.Store(&map[string]*Resource{})
+	return l
+}
+
+// snapshot returns the current resource map. Published maps are immutable,
+// so callers may read the returned map without holding a lock.
+func (l *SchemaLoader) snapshot() map[string]*Resource {
+	if m := l.resources.Load(); m != nil {
+		return *m
+	}
+	return nil
 }
 
 func (l *SchemaLoader) logger() *slog.Logger {
@@ -92,7 +108,7 @@ func (l *SchemaLoader) Load() error {
 		for _, key := range contractOnlyResourceKeys(normalized) {
 			l.warnOnce(path+"#"+key, "resource schema key has no effect",
 				"file", path, "key", key,
-				"hint", "it is accepted by the contract but ignored by the Go adapter + bundled UI; see docs-site/resource-schema.md (Contract-only keys)")
+				"hint", "it is accepted by the contract but ignored by the Go adapter; the bundled UI may still use it; see docs-site/resource-schema.md (Contract-only keys)")
 		}
 		normalizedData, err := yaml.Marshal(normalized)
 		if err != nil {
@@ -107,7 +123,7 @@ func (l *SchemaLoader) Load() error {
 		}
 		loaded[res.Resource] = &res
 	}
-	l.resources = loaded
+	l.resources.Store(&loaded)
 	return nil
 }
 
@@ -115,7 +131,7 @@ func (l *SchemaLoader) Load() error {
 func (l *SchemaLoader) Reload() error { return l.Load() }
 
 func (l *SchemaLoader) ensure() {
-	if l.Dev || len(l.resources) == 0 {
+	if l.Dev || len(l.snapshot()) == 0 {
 		if err := l.Load(); err != nil {
 			// Best-effort reload: explicit Load surfaces errors to the caller,
 			// but a hot reload must not fail silently.
@@ -127,8 +143,9 @@ func (l *SchemaLoader) ensure() {
 // Resources returns all resources sorted by name.
 func (l *SchemaLoader) Resources() []*Resource {
 	l.ensure()
-	out := make([]*Resource, 0, len(l.resources))
-	for _, r := range l.resources {
+	resources := l.snapshot()
+	out := make([]*Resource, 0, len(resources))
+	for _, r := range resources {
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Resource < out[j].Resource })
@@ -138,7 +155,7 @@ func (l *SchemaLoader) Resources() []*Resource {
 // Get returns a resource by name.
 func (l *SchemaLoader) Get(name string) (*Resource, bool) {
 	l.ensure()
-	r, ok := l.resources[name]
+	r, ok := l.snapshot()[name]
 	return r, ok
 }
 
@@ -333,9 +350,9 @@ func validateFilter(f Filter) error {
 		return fmt.Errorf("filter %q: type required", f.Name)
 	}
 	if f.Type == "group" {
-		if len(f.Filters) == 0 {
-			return fmt.Errorf("filter %q: group requires nested filters", f.Name)
-		}
+		// An empty group is accepted: October's FilterScope defaults an
+		// unspecified type to "group", so a typeless filter normalizes to an
+		// empty group and must still load (the UI simply renders nothing).
 		for _, nested := range f.Filters {
 			if err := validateFilter(nested); err != nil {
 				return err
@@ -391,8 +408,10 @@ func unknownResourceKeys(raw map[string]any) []string {
 }
 
 // contractOnlyField marks a schema key the shared contract accepts but the Go
-// adapter + bundled UI ignore. Unsupported, when set, limits the warning to
-// values that are actually inert (e.g. bulkActions other than "delete").
+// adapter ignores. The bundled UI may still honor the key (e.g. sortableItems,
+// comment) - docs-site/resource-schema.md is the source of truth for which
+// side uses which key. Unsupported, when set, limits the warning to values
+// that are actually inert (e.g. bulkActions other than "delete").
 type contractOnlyField struct {
 	Unsupported func(value any) bool
 }
@@ -402,9 +421,10 @@ func (f contractOnlyField) inert(value any) bool {
 }
 
 // contractOnlyFields is the single list of contract-accepted keys that have no
-// effect in the Go+UI stack, grouped by the struct that decodes them. It mirrors
-// the "Contract-only keys" section of docs-site/resource-schema.md - re-verify
-// against the structs and packages/ui before adding or removing entries. Keys
+// effect in the Go adapter (the bundled UI may use some), grouped by the struct
+// that decodes them. It mirrors the "Contract-only keys" section of
+// docs-site/resource-schema.md - re-verify against the structs and packages/ui
+// before adding or removing entries. Keys
 // are matched through the typed structure, so map-valued sections (form fields,
 // tabs, pivot fields, nested repeater forms) are covered wherever they appear.
 var contractOnlyFields = map[reflect.Type]map[string]contractOnlyField{
@@ -413,11 +433,8 @@ var contractOnlyFields = map[reflect.Type]map[string]contractOnlyField{
 	},
 	reflect.TypeOf(FormPage{}): {
 		"title":     {},
-		"flashSave": {},
+		"flashSave": {}, // honored only for customMessages; page-level flashSave is inert
 		"design":    {},
-	},
-	reflect.TypeOf(CustomMessages{}): {
-		"flashSave": {},
 	},
 	reflect.TypeOf(ListSchema{}): {
 		"showSetup":       {},
