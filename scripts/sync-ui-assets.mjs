@@ -132,7 +132,7 @@ async function verify() {
     const b = await digest(join(target, name));
     if (a === b) continue;
     // Minified JS output differs across platforms; verify it another way.
-    if (name === "quaestor-ui.js" || name === "quaestor-ui.js.map") platformDependent.push(name);
+    if (/\.m?js(?:\.map)?$/.test(name)) platformDependent.push(name);
     else problems.push(`content differs: ${name}`);
   }
   if (platformDependent.length) {
