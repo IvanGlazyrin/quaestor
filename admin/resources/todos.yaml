@@ -9,6 +9,7 @@ permissions:
 
 list:
   defaultSort: { field: created_at, dir: desc }
+  recordUrl: todos/:id/edit
   searchable: [title, description]
   columns:
     - { name: id, label: ID, type: number, sortable: true }

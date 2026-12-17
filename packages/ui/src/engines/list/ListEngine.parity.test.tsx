@@ -92,7 +92,7 @@ describe("ListEngine October list options", () => {
     expect(onNavigate).toHaveBeenCalledWith("/admin/todos/todo/update/1");
   });
 
-  it("does not navigate on row click unless recordUrl or rowClickToEdit is set", () => {
+  it("does not navigate when a row selection checkbox is clicked", () => {
     const onNavigate = vi.fn();
     render(
       <ListEngine
@@ -101,6 +101,130 @@ describe("ListEngine October list options", () => {
         query={{ page: 1, perPage: 15, filters: {} }}
         baseUrl="/admin/todos"
         canUpdate
+        onNavigate={onNavigate}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole("checkbox", { name: "Выбрать строку" })[0]);
+    expect(onNavigate).not.toHaveBeenCalled();
+    // The click still did its real job: the row is selected.
+    expect(document.querySelector('tr[data-state="selected"]')).not.toBeNull();
+  });
+
+  it("prefers onRowClick over recordUrl and default edit navigation", () => {
+    const onNavigate = vi.fn();
+    const onRowClick = vi.fn();
+    render(
+      <ListEngine
+        resource={makeResource({ recordUrl: "todos/todo/update/:id" })}
+        records={records}
+        query={{ page: 1, perPage: 15, filters: {} }}
+        baseUrl="/admin/todos"
+        adminUrl="/admin"
+        canUpdate
+        onRowClick={onRowClick}
+        onNavigate={onNavigate}
+      />,
+    );
+    fireEvent.click(screen.getByText("A-1"));
+    expect(onRowClick).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it("opens the edit page on row click by default when the user can update", () => {
+    const onNavigate = vi.fn();
+    render(
+      <ListEngine
+        resource={makeResource()}
+        records={records}
+        query={{ page: 1, perPage: 15, filters: {} }}
+        baseUrl="/admin/todos"
+        canUpdate
+        onNavigate={onNavigate}
+      />,
+    );
+    fireEvent.click(screen.getByText("A-1"));
+    expect(onNavigate).toHaveBeenCalledWith("/admin/todos/1/edit");
+  });
+
+  it("opens the edit page from the keyboard by default", () => {
+    const onNavigate = vi.fn();
+    render(
+      <ListEngine
+        resource={makeResource()}
+        records={records}
+        query={{ page: 1, perPage: 15, filters: {} }}
+        baseUrl="/admin/todos"
+        canUpdate
+        onNavigate={onNavigate}
+      />,
+    );
+    fireEvent.keyDown(screen.getAllByRole("row")[1], { key: "Enter" });
+    expect(onNavigate).toHaveBeenCalledWith("/admin/todos/1/edit");
+  });
+
+  it("honors an explicit editUrl for row clicks", () => {
+    const onNavigate = vi.fn();
+    render(
+      <ListEngine
+        resource={makeResource()}
+        records={records}
+        query={{ page: 1, perPage: 15, filters: {} }}
+        baseUrl="/admin/todos"
+        canUpdate
+        editUrl={(record) => `/custom/${record.id}`}
+        onNavigate={onNavigate}
+      />,
+    );
+    fireEvent.click(screen.getByText("A-1"));
+    expect(onNavigate).toHaveBeenCalledWith("/custom/1");
+  });
+
+  it("does not open the edit page when the user cannot update", () => {
+    const onNavigate = vi.fn();
+    render(
+      <ListEngine
+        resource={makeResource()}
+        records={records}
+        query={{ page: 1, perPage: 15, filters: {} }}
+        baseUrl="/admin/todos"
+        canUpdate={false}
+        onNavigate={onNavigate}
+      />,
+    );
+    const row = screen.getAllByRole("row")[1];
+    fireEvent.click(screen.getByText("A-1"));
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(row).not.toHaveAttribute("tabindex");
+  });
+
+  it("does not open the edit page when rowClickToEdit is explicitly off", () => {
+    const onNavigate = vi.fn();
+    render(
+      <ListEngine
+        resource={makeResource()}
+        records={records}
+        query={{ page: 1, perPage: 15, filters: {} }}
+        baseUrl="/admin/todos"
+        canUpdate
+        rowClickToEdit={false}
+        onNavigate={onNavigate}
+      />,
+    );
+    fireEvent.click(screen.getByText("A-1"));
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it("does not open the edit page in mock preview mode", () => {
+    const onNavigate = vi.fn();
+    render(
+      <ListEngine
+        resource={makeResource()}
+        records={records}
+        query={{ page: 1, perPage: 15, filters: {} }}
+        baseUrl="/admin/todos"
+        canUpdate
+        mock
         onNavigate={onNavigate}
       />,
     );

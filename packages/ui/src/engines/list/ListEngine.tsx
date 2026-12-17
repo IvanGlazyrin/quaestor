@@ -2,7 +2,7 @@
  * ListEngine — schema-driven data table (SOLID-split).
  * useServerTable + ListTable + ListToolbar + BulkActions + ListPagination + list-navigation.
  */
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { ListProps, ResourceRecord, SelectOption } from "@quaestor/spec";
 import { normalizeResource } from "@quaestor/spec/normalize-resource";
 import { FilterEngine } from "./FilterEngine";
@@ -32,19 +32,21 @@ export function ListEngine(props: ListEngineProps) {
   const { resource, records, query, baseUrl, onBulkDelete, onNavigate, createUrl, mock, relationOptions, onRowClick, editUrl, onImportFile, onExport } = props;
   const normalized = useMemo(() => normalizeResource(resource), [resource]);
   const list = normalized.list ?? {};
-  const columns = (list.columns ?? []).filter((c) => !c.invisible);
+  const columns = useMemo(() => (list.columns ?? []).filter((c) => !c.invisible), [list.columns]);
   const filters = list.filters ?? [];
   const searchable = list.searchable ?? [];
   const showCheckboxes = list.showCheckboxes !== false;
   const showSorting = list.showSorting !== false;
 
   const [search, setSearch] = useState(query.search ?? "");
-  const navigate = makeNavigate(baseUrl, mock, onNavigate);
+  const navigate = useMemo(() => makeNavigate(baseUrl, mock, onNavigate), [baseUrl, mock, onNavigate]);
 
-  const onSort = (field: string) => {
+  // Depends on the current query: after a filter/search/page change the header
+  // must navigate from the new query, not the one captured when it was built.
+  const onSort = useCallback((field: string) => {
     const next = toggleSort({ sort: query.sort, dir: query.dir }, field);
     navigate({ ...query, sort: next.sort, dir: next.dir, page: 1 });
-  };
+  }, [query, navigate]);
 
   const { table, setRowSelection, selectedIds, columnCount } = useServerTable({
     columns, records, query, onSort, showCheckboxes, showSorting,
@@ -54,7 +56,10 @@ export function ListEngine(props: ListEngineProps) {
   const canCreate = props.canCreate ?? canManage;
   const canUpdate = props.canUpdate ?? canManage;
   const canDelete = props.canDelete ?? canManage;
-  const rowClickable = !props.mock && Boolean(onRowClick || list.recordUrl || list.recordOnClick || props.rowClickToEdit);
+  // Rows open the edit page by default when the user may update; recordUrl /
+  // recordOnClick / onRowClick still take precedence in the click handler.
+  const rowClickToEdit = props.rowClickToEdit ?? canUpdate;
+  const rowClickable = !props.mock && Boolean(onRowClick || list.recordUrl || list.recordOnClick || rowClickToEdit);
   const canBulkDelete = canDelete && (list.bulkActions ?? ["delete"]).includes("delete");
 
   const onRowClickEdit = (record: ResourceRecord, e: React.MouseEvent | React.KeyboardEvent) => {
@@ -75,7 +80,7 @@ export function ListEngine(props: ListEngineProps) {
       }
       return;
     }
-    if (props.rowClickToEdit && canUpdate) {
+    if (rowClickToEdit && canUpdate) {
       const id = (record.id as string | number) ?? "";
       navigateTo(editUrl ? editUrl(record) : `${baseUrl}/${encodeURIComponent(String(id))}/edit`, mock, onNavigate);
     }

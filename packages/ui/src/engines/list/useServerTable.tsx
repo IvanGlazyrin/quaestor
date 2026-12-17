@@ -50,15 +50,14 @@ export function useServerTable(args: {
       defs.push({
         id: col.name,
         accessorFn: (row) => getPath(row, col.name),
-        header: () => sortableHeader(col, query, onSort, showSorting),
+        header: () => sortableHeader(col, query.sort === col.name ? query.dir : undefined, onSort, showSorting),
         enableSorting: showSorting && Boolean(col.sortable),
         size: parseWidth(col.width),
         cell: ({ getValue, row }) => <span className={col.cssClass}>{renderCell(getValue(), col, row.original, locale)}</span>,
       });
     }
     return defs;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [columns, query.sort, query.dir, showCheckboxes, showSorting, t, locale]);
+  }, [columns, query.sort, query.dir, onSort, showCheckboxes, showSorting, t, locale]);
 
   const table = useReactTable({
     data: records.data ?? [],
@@ -85,10 +84,9 @@ function parseWidth(width?: string): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-function sortableHeader(col: ColumnSchema, query: ListQuery, onSort: (f: string) => void, showSorting = true): React.ReactNode {
+function sortableHeader(col: ColumnSchema, sorted: SortDir | undefined, onSort: (f: string) => void, showSorting = true): React.ReactNode {
   const label = col.label ?? humanize(col.name);
   if (!showSorting || !col.sortable) return label;
-  const sorted: SortDir | undefined = query.sort === col.name ? query.dir : undefined;
   return (
     <Button variant="ghost" size="sm" className="-ml-3 h-8" onClick={() => onSort(col.name)}>
       {label}
