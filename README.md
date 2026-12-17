@@ -16,7 +16,7 @@ from backend language.
    - Built with Vite into a static bundle (`dist/`), embedded by backends.
    - Pages: `ResourceIndex`, `ResourceForm`, `Builder`
    - Engines: `ListEngine`, `FilterEngine`, `FormEngine`, `RelationManager`
-   - `WidgetRegistry` (`text`, `textarea`, `number`, `switch`, `select`, `date`, `repeater`, `relation`, `fileupload`, `richtext`, `codeeditor`, + `registerWidget` / `WidgetRegistry.registerCustomWidget`)
+   - `WidgetRegistry` (44 registered types - core: `text`, `textarea`, `number`, `switch`, `select`, `date`, `repeater`, `relation`, `fileupload`, `richtext`, `codeeditor`, … - plus `registerWidget` / `WidgetRegistry.registerCustomWidget`)
    - Layout: sidebar nav groups, breadcrumbs, Sonner notifications, theme toggle
    - Laravel-style `rules` validation (`required|max:64|email|…`) + `dependsOn` / `trigger`
 3. **Backend adapters** — [`adapters/`](./adapters)
@@ -120,7 +120,8 @@ A new working CRUD appears after adding one YAML file — no controller, no Reac
 ```bash
 npm install
 npm test                # JS/TS tests (vitest)
-npm run build           # build @quaestor/ui -> packages/ui/dist
+npm run build           # build every workspace (spec + @quaestor/ui -> packages/ui/dist)
+npm run build:ui        # build @quaestor/ui (root prebuild:ui builds @quaestor/spec first)
 npm run build:go-assets # rebuild + sync the embedded Go UI bundle
 npm run check:go-assets # verify the embedded bundle is in sync (CI)
 
@@ -130,5 +131,13 @@ go test ./...
 go vet ./...
 ```
 
+On Windows PowerShell, `npm.ps1` / `npx.ps1` may be blocked by the execution
+policy - use `npm.cmd` / `npx.cmd` instead.
+
 UI bundle is embedded in the Go package via `go:embed`
 (`adapters/laravel-go/ui/dist`; `npm run build:go-assets` rebuilds and copies it).
+
+## Contributing
+
+Prerequisites, quality gates, the agent workflow rule and the release
+checklist live in [CONTRIBUTING.md](./CONTRIBUTING.md).

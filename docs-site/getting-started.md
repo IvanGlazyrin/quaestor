@@ -148,7 +148,8 @@ that does not exist, so typos are reported instead of silently ignored.
 ```bash
 npm install
 npm test            # UI/TS tests (vitest)
-npm run build       # build @quaestor/ui -> packages/ui/dist
+npm run build       # build every workspace (spec + @quaestor/ui -> packages/ui/dist)
+npm run build:ui    # build @quaestor/ui (root prebuild:ui builds @quaestor/spec first)
 npm run docs:dev    # documentation site (builds the widget demo first)
 
 cd adapters/laravel-go

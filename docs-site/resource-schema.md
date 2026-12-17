@@ -60,13 +60,40 @@ collapsible accordion block (see [Widgets](/widgets)).
 ## Contract-only keys
 
 The shared contract (`spec/inertia-contract.ts` + JSON Schema) is broader than
-what the Go adapter and the bundled UI implement today. These keys are parsed
-but currently have no effect in the Go+UI stack: `sortableItems` and `comment`
-on fields, per-page `title` / `flashSave` overrides (only `preview.form` and
-redirects are applied), `flashSave` in `customMessages` (the other messages are
-used), `design`, and the list options `showSetup`, `showPageNumbers`, `toolbar`,
-`filter` (only `showCheckboxes` and `showSorting` are rendered). `bulkActions`
-currently only supports `delete`. Other adapters may implement them.
+what the Go adapter and the bundled UI implement today. The keys below are
+accepted (and validated), but have no effect in the Go+UI stack; other adapters
+or custom UI code may use them.
+
+### Resource and pages
+
+- `design` on the resource and on `create` / `update` / `preview`.
+- `title` and `flashSave` on `create` / `update` / `preview` (only
+  `preview.form` and the redirects are applied).
+- `customMessages.flashSave` is an exception: when `flashCreate` /
+  `flashUpdate` are unset, the Go adapter uses it for them (October
+  compatibility; the specific keys win). The other messages are used directly.
+
+### List
+
+- `showSetup`, `showPageNumbers`, `toolbar` and `filter` (only
+  `showCheckboxes` and `showSorting` are rendered).
+- `bulkActions`: the bundled UI only runs `delete`.
+- Columns: `valueFrom`, `select`, `clickable`, `conditions`, `scope`,
+  `orderBy` and `order`.
+- Filters: `default`, `scope`, `conditions`, `orderBy`, `order` and
+  `modelClass`.
+
+### Form fields
+
+- `sortableItems` and `comment` are ignored by the Go adapter (it does not
+  decode them), but the UI uses them when they reach it: `sortableItems`
+  toggles repeater reordering, and `comment` is shown by the checkbox,
+  section, hint and collapsible-section widgets.
+- `commentAbove`, `optionsSource`, `conditions`, `orderBy`, `scope`, `size`
+  and `nested` are not rendered by the UI.
+- The JSON Schema also accepts October field attributes that the Go adapter
+  does not decode at all (`useTabs`, `style`, `placement`, `groups`,
+  `deferredBinding`, `pivot`, `relationSearchUrl`); they are ignored too.
 
 ## Annotated example
 

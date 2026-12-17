@@ -5,7 +5,7 @@ const BASE = (process.env.BASE_PATH ?? "/quaestor").replace(/\/$/, "") + "/";
 const SITE = `https://ivanglazyrin.github.io${BASE}`;
 
 const DESCRIPTION =
-  "Quaestor is a schema-driven admin panel for Go, PHP and Rust backends in the style of October CMS: one YAML resource file produces a full CRUD UI + API with a React + shadcn/ui frontend and Inertia.js contract.";
+  "Quaestor is a schema-driven admin panel for Go (reference), PHP (partial) and Rust (skeleton) backends in the style of October CMS: one YAML resource file produces a full CRUD UI + API with a React + shadcn/ui frontend and Inertia.js contract.";
 
 const KEYWORDS = [
   "Quaestor",

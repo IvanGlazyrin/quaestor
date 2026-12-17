@@ -22,12 +22,15 @@ adapter := &laravelgo.Adapter{
 }
 ```
 
-With `Perms == nil` everything is allowed (useful for local development).
-Every resource route is wrapped:
+With `Perms == nil` everything is allowed - valid only for local development:
+outside `Env: local` / `development` the adapter's `Validate()` returns an
+error and `RegisterRoutes` panics, because every permission check would
+silently pass. Every resource route is wrapped:
 
 - `RequireView` - read routes (list, preview, export).
 - `RequireManage` - create, edit, store, update, delete, bulk delete, import
-  and all relation mutations.
+  and every relation route (including the `GET` that lists attached and
+  available records).
 
 ## Resource permission keys
 
@@ -75,8 +78,9 @@ adapter.UploadPermission = "uploads.manage"
 
 Cookie-authenticated deployments must keep CSRF protection on the admin
 routes. The UI sends `X-Requested-With` and, when the `XSRF-TOKEN` cookie is
-present, an `X-XSRF-TOKEN` header on raw `fetch` mutations; the Go adapter ships
-an opt-in `RequireSameOrigin` guard. See
+present, an `X-XSRF-TOKEN` header on raw `fetch` mutations; the Go adapter
+enforces a same-origin guard on state-changing requests by default (opt out
+with `DisableSameOrigin`). See
 [Uploads & security](/uploads#csrf-and-cross-origin-writes).
 
 ## Builder

@@ -66,6 +66,7 @@ export type WidgetType =
   | "daterange"
   | "autocomplete"
   | "slider"
+  | "progress"
   | "otp"
   | "segmented"
   | "custom"

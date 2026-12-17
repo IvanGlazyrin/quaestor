@@ -136,6 +136,7 @@
             "text",
             "textarea",
             "number",
+            "progress",
             "switch",
             "checkbox",
             "radio",

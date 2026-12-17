@@ -2,8 +2,8 @@
 title: Widget reference
 keywords: Quaestor widgets, October CMS field types, shadcn form controls,
   repeater widget, relation widget
-description: All 44 built-in Quaestor widget types with live preview, YAML
-  examples, October CMS aliases and common field options.
+description: The 44 built-in Quaestor widget types - YAML examples, October
+  CMS aliases, common field options and a live preview of most of them.
 ---
 
 
@@ -17,6 +17,10 @@ component.
 ## Live preview
 
 <WidgetPreview />
+
+The preview renders the standalone demo set; `fileupload`, `url`, `media`,
+`attachOne` and `attachMany` are not part of it - see the tables below for
+their options.
 
 ## Available widgets
 
@@ -34,8 +38,8 @@ component.
 | `checkbox` | single boolean checkbox | `default` |
 | `hidden` | hidden input (value round-trips) | `default` |
 | `slider` | range slider with numeric readout | `min`, `max`, `step` |
-| `progress` | read-only progress bar for a 0-100 value (clamped) | `label` |
-| `otp` | one-time code input (one real input, styled slots) | `props.length` (default 6) |
+| `progress` | read-only progress bar for a 0-100 value (clamped) | `label` (used as the aria-label, not shown as text) |
+| `otp` | one-time code input (one real input, styled slots) | `props.length` (default 6, capped at 12) |
 
 ```yaml
 form:
@@ -246,7 +250,7 @@ These apply to every widget:
 | `placeholder`, `hint`, `comment` | helper text |
 | `dependsOn` | show only when the referenced field(s) are truthy |
 | `trigger` | October-style `{ field, action, condition }` visibility/enablement |
-| `attributes` | extra HTML attributes passed to the widget |
+| `attributes` | extra HTML attributes; currently only `button` reads them (`attributes.href`) |
 
 Conditional display is evaluated against the live form values, so a field can
 appear as soon as its dependency is filled in.

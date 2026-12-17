@@ -162,14 +162,22 @@ the `delete` action; other `bulkActions` strings are ignored.
 
 ```yaml
 list:
-  recordUrl: todos/update/:id
+  recordUrl: todos/:id/edit
 ```
 
-`recordUrl` turns a row into a link (`:id` is replaced). `recordOnClick`
-accepts the same URL template; any other expression dispatches a
-`quaestor:record-click` CustomEvent with `detail: { record, expression }`
-instead of navigating, so host scripts can handle it. Without either (or the
-UI-level `rowClickToEdit`), clicking a row does nothing.
+`recordUrl` turns a row into a link (`:id` is replaced); it resolves against
+the admin URL, and the bundled edit page is
+`GET /admin/{resource}/{id}/edit`. `recordOnClick` accepts the same URL
+template; any other expression dispatches a `quaestor:record-click`
+CustomEvent with `detail: { record, expression }` instead of navigating, so
+host scripts can handle it.
+
+A row also opens the edit page by default when the user may update the
+resource: `rowClickToEdit` defaults to `canUpdate`. Pass
+`rowClickToEdit={false}` to disable that. The click handler prefers, in order:
+the UI-level `onRowClick`, `recordUrl`, `recordOnClick`, and finally the edit
+navigation. Clicks on controls inside a row (buttons, links, checkboxes,
+inputs) never navigate, and row clicks do nothing in `mock` preview mode.
 
 ## Import & export
 

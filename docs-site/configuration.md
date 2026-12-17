@@ -8,8 +8,10 @@ description: Every Quaestor adapter option - BaseURL, AssetURL, uploads,
 
 # Configuration
 
-All adapter options are optional; the defaults are sensible for local
-development.
+All adapter options are optional except `Loader` and `Repo` - and, outside
+`Env: local` / `development`, `Perms`: without a permission checker every
+check would pass, so `Validate()` reports it and `RegisterRoutes` panics. The
+other defaults are sensible for local development.
 
 ## Adapter fields
 
@@ -18,7 +20,7 @@ development.
 | `Loader` | required | `*SchemaLoader` reading `admin/resources` |
 | `Repo` | required | `Repository` implementation (SQL or custom) |
 | `Hooks` | `NewHooks()` | extension hooks |
-| `Perms` | allow all | permission checker `func(*http.Request, string) bool` |
+| `Perms` | allow all in local/development | permission checker `func(*http.Request, string) bool`; required outside local/development (`Validate()` errors, `RegisterRoutes` panics) |
 | `Dialect` | `DialectPostgres` | SQL dialect used by Builder migration generation; repository queries use the dialect passed to `NewSQLRepository` |
 | `BaseURL` | `/admin` | admin route prefix |
 | `AssetURL` | `/_quaestor/assets` | embedded UI asset base |

@@ -189,8 +189,8 @@ form:
 
 Field-name suffixes: `@update` (update only), `@create` (create only), `@tab`,
 `@vendor`, and `@...` custom suffixes. Aliases: `dropdown` → `select`,
-`datepicker` → `date`/`datetime`/`time` by `mode`, `span: auto` →
-`adaptive`.
+`datepicker` → `date`/`datetime`/`time` by `mode`; `span: auto` is kept as-is
+(the UI renders `auto` and `adaptive` identically).
 
 ## Widget gallery
 

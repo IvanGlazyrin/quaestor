@@ -62,25 +62,27 @@ registered - the files are served elsewhere.
 
 Quaestor does not own CSRF tokens. When the host app authenticates with
 cookies, it must keep CSRF (or equivalent same-origin) protection on the admin
-routes - Laravel's `web` group does this by default for the PHP adapter; the Go
-adapter leaves the decision to the host app.
+routes - Laravel's `web` group does this by default for the PHP adapter.
+
+For the Go adapter, the same-origin guard is **on by default** for every
+state-changing request (CRUD writes, bulk delete, import, upload, relation
+mutations, mutating Builder API): a mutation whose `Origin`/`Referer` host
+differs from the request host is rejected with 403, and a mutation with neither
+header is rejected too. GET/HEAD/OPTIONS/TRACE are unaffected. Opt out only when
+another layer already enforces CSRF:
+
+```go
+a := &laravelgo.Adapter{ /* ... */ DisableSameOrigin: true }
+```
+
+It is not a replacement for a CSRF token or `SameSite` cookies - use it in
+addition to them.
 
 The UI helps: every raw `fetch` mutation (uploads, imports, relation actions)
 sends `X-Requested-With: XMLHttpRequest` and, when the `XSRF-TOKEN` cookie is
 present, echoes it as `X-XSRF-TOKEN` (URL-decoded) - the same convention
 Inertia's axios client uses. Cookie/session setups that validate that header
 therefore accept these requests without extra UI work.
-
-For the Go adapter, `RequireSameOrigin` is an opt-in, defense-in-depth guard:
-
-```go
-handler := laravelgo.RequireSameOrigin(mux)
-```
-
-It rejects state-changing requests whose `Origin`/`Referer` host differs from
-the request host; requests with neither header (curl, server-to-server) pass.
-It is not a replacement for a CSRF token or `SameSite` cookies - use it in
-addition to them.
 
 ## File fields
 

@@ -27,8 +27,9 @@ form:
 Options: `relation`, `model`, `labelField`, `valueField`, `multiple`.
 The adapter preloads `relationOptions` into the form props (up to 50 options
 per relation). `relationSearchUrl` is part of the contract and
-`RelationWidget` supports `onRelationSearch`, but the built-in pages do not
-wire it yet - hosts can pass it through `FormEngine`.
+`RelationWidget` supports `onRelationSearch` - a `FieldRenderer`/widget prop,
+not a `FormEngine` one - but the built-in pages do not wire it yet; hosts can
+pass it when rendering `FieldRenderer` directly or from a custom widget.
 
 ```yaml
 form:

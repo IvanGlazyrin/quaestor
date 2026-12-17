@@ -39,7 +39,7 @@ flags are added) instead of one silently overwriting the other.
 | --- | --- |
 | `dropdown` | `select` |
 | `datepicker` + `mode: time/datetime` | `time` / `datetime` |
-| `span: auto` | `span: adaptive` |
+| `span: auto` | kept as `auto` - the UI renders `auto` and `adaptive` identically |
 | `readOnly` / `readonly` | both set on the normalized field |
 | `required: true` | `required` rule added to `rules` |
 | `nameFrom` | `labelField` |
