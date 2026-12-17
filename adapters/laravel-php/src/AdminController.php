@@ -27,6 +27,13 @@ class AdminController
         return PermissionMiddleware::allows($res['permissions']['manage'] ?? null);
     }
 
+    /** manage + October model* key, like the Go adapter's canCreate/canUpdate/canDelete. */
+    private function canDo(array $res, string $action): bool
+    {
+        return $this->canManage($res)
+            && PermissionMiddleware::allows($res['permissions']['model' . ucfirst($action)] ?? null);
+    }
+
     public function index(Request $r, string $resource)
     {
         $res = $this->resource($resource);
@@ -62,6 +69,9 @@ class AdminController
             'baseUrl' => '/admin/' . $res['resource'],
             'navigation' => $this->navigation($r),
             'canManage' => $this->canManage($res),
+            'canCreate' => $this->canDo($res, 'create'),
+            'canUpdate' => $this->canDo($res, 'update'),
+            'canDelete' => $this->canDo($res, 'delete'),
         ]);
     }
 
@@ -161,6 +171,8 @@ class AdminController
             'baseUrl' => '/admin/' . $res['resource'],
             'navigation' => $this->navigation($r),
             'canManage' => $this->canManage($res),
+            'canCreate' => $mode === 'create' && $this->canDo($res, 'create'),
+            'canUpdate' => $mode === 'edit' && $this->canDo($res, 'update'),
         ];
     }
 

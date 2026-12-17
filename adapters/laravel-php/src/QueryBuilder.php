@@ -95,10 +95,24 @@ class QueryBuilder
     public static function safeColumns(array $res): array
     {
         $cols = [];
-        foreach (self::flattenFields($res['form'] ?? null) as $name => $_) {
-            if (self::isValidIdentifier($name) && !str_contains($name, '.')) $cols[$name] = true;
+        foreach (self::flattenFields($res['form'] ?? null) as $name => $field) {
+            if (!self::isDataField($field) || !self::isValidIdentifier($name) || str_contains($name, '.')) continue;
+            $cols[$name] = true;
         }
         return $cols;
+    }
+
+    /**
+     * Mirrors the Go adapter's isDataField: read-only/disabled fields and
+     * non-data widgets (section/partial) are never written from request data.
+     */
+    public static function isDataField(mixed $field): bool
+    {
+        if (!is_array($field)) return true; // scalar shorthand, e.g. `title: text`
+        if (($field['readonly'] ?? false) || ($field['readOnly'] ?? false) || ($field['disabled'] ?? false)) {
+            return false;
+        }
+        return !in_array($field['type'] ?? 'text', ['section', 'partial'], true);
     }
 
     /** @return array<string,array> */
