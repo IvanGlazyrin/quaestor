@@ -172,13 +172,16 @@ form:
 
 | Type          | Renders                                                                | Useful options            |
 | ------------- | ---------------------------------------------------------------------- | ------------------------- |
-| `richtext`    | rich text editor (TipTap) with a formatting toolbar; the value is HTML | -                         |
+| `richtext`    | rich text editor (TipTap) with a formatting toolbar; the value is HTML | `toolbar`                 |
 | `markdown`    | CodeMirror markdown editor                                             | `placeholder`             |
 | `codeeditor`  | CodeMirror editor with syntax highlighting                             | `language`, `placeholder` |
 | `colorpicker` | color input                                                            | -                         |
 
 Supported `language` values for highlighting: `json`, `html`, `sql`, `yaml`
 (`yml`), `markdown` (`md`); anything else renders as plain text.
+`richtext` accepts `toolbar` as an ordered list of button names: `bold`,
+`italic`, `strike`, `bulletList`, `orderedList`, `blockquote`, `codeBlock`,
+`undo`, `redo`; unknown names are ignored and an empty list renders no toolbar.
 `richtext` does not render `placeholder` yet.
 
 ```yaml

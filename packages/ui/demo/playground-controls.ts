@@ -154,7 +154,7 @@ export const PLAYGROUND_CONTROLS: Record<PlaygroundWidgetType, ControlDef[]> = {
       kind: "text",
       label: "Prompt",
       initial: "Add item",
-      hint: "Schema prompt; the current widget's add button uses the localized label.",
+      hint: "Schema prompt; shown on the add button (the localized label is used when empty).",
     },
     { path: "minItems", kind: "number", label: "Min items", initial: 0 },
     { path: "maxItems", kind: "number", label: "Max items", initial: 5 },
@@ -220,9 +220,10 @@ export const PLAYGROUND_CONTROLS: Record<PlaygroundWidgetType, ControlDef[]> = {
     { path: "readonly", kind: "boolean", label: "Read-only", initial: false },
     {
       path: SPECIAL_PATHS.toolbar,
-      kind: "note",
+      kind: "text",
       label: "Toolbar buttons",
-      hint: "Fixed by the widget: bold, italic, strike, bullet/ordered list, quote, code block, undo, redo. The widget exposes no schema option for the toolbar yet.",
+      hint: "Comma-separated: bold, italic, strike, bulletList, orderedList, blockquote, codeBlock, undo, redo. Unknown names are ignored; empty keeps the default (all).",
+      initial: "bold, italic, strike, bulletList, orderedList, blockquote, codeBlock, undo, redo",
     },
   ],
   codeeditor: [
@@ -294,6 +295,11 @@ export function buildSchema(type: string, values: ControlValues): FieldSchema {
       schema.default = Array.from({ length: rows }, (_, index) => rowDefaults(nested, index));
     }
   }
+
+  if (type === "richtext") {
+    const toolbar = parseToolbar(String(values[SPECIAL_PATHS.toolbar] ?? ""));
+    if (toolbar.length > 0) schema.props = { ...(schema.props ?? {}), toolbar };
+  }
   return schema;
 }
 
@@ -320,6 +326,14 @@ export function parseOptions(raw: string): Record<string, string> {
     out[key] = trimmed.slice(sep + 1).trim();
   }
   return out;
+}
+
+/** Comma/whitespace separated toolbar names -> list (blanks dropped). */
+export function parseToolbar(raw: string): string[] {
+  return raw
+    .split(/[,\s]+/)
+    .map((name) => name.trim())
+    .filter(Boolean);
 }
 
 /** `name: type` lines -> nested form fields. */

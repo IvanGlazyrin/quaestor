@@ -40,6 +40,9 @@ export function RepeaterWidget({
   const sortable = schema.sortableItems !== false && !readonly;
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const t = useT();
+  // schema.prompt (October's repeater prompt) labels the add button;
+  // the localized label is only the fallback.
+  const addLabel = schema.prompt?.trim() || t("repeater.add");
 
   function onDrop(toIndex: number) {
     if (dragIndex != null && dragIndex !== toIndex) move(dragIndex, toIndex);
@@ -120,7 +123,7 @@ export function RepeaterWidget({
       ))}
       {canAdd && (
         <Button type="button" variant="outline" size="sm" onClick={() => append(buildEmpty(nested))}>
-          <Plus className="mr-1 size-4" /> {t("repeater.add")}
+          <Plus className="mr-1 size-4" /> {addLabel}
         </Button>
       )}
     </div>

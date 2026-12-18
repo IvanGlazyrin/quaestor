@@ -1,5 +1,5 @@
 /** Additional October-CMS-style widgets (richtext, markdown, codeeditor, colorpicker, taglist). */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,8 +16,94 @@ import { markdown } from "@codemirror/lang-markdown";
 import type { Extension } from "@codemirror/state";
 import type { WidgetProps } from "./widget-registry";
 
+interface ToolbarItem {
+  /** Name accepted in `props.toolbar`. */
+  name: string;
+  /** Translation key for the button label. */
+  labelKey: string;
+  Icon: ComponentType<{ className?: string }>;
+  isActive?: (editor: Editor) => boolean;
+  run: (editor: Editor) => void;
+}
+
+/** Default richtext toolbar, in render order. */
+const RICHTEXT_TOOLBAR: ToolbarItem[] = [
+  {
+    name: "bold",
+    labelKey: "editor.bold",
+    Icon: Bold,
+    isActive: (e) => e.isActive("bold"),
+    run: (e) => e.chain().focus().toggleBold().run(),
+  },
+  {
+    name: "italic",
+    labelKey: "editor.italic",
+    Icon: Italic,
+    isActive: (e) => e.isActive("italic"),
+    run: (e) => e.chain().focus().toggleItalic().run(),
+  },
+  {
+    name: "strike",
+    labelKey: "editor.strike",
+    Icon: Strikethrough,
+    isActive: (e) => e.isActive("strike"),
+    run: (e) => e.chain().focus().toggleStrike().run(),
+  },
+  {
+    name: "bulletList",
+    labelKey: "editor.bulletList",
+    Icon: List,
+    isActive: (e) => e.isActive("bulletList"),
+    run: (e) => e.chain().focus().toggleBulletList().run(),
+  },
+  {
+    name: "orderedList",
+    labelKey: "editor.orderedList",
+    Icon: ListOrdered,
+    isActive: (e) => e.isActive("orderedList"),
+    run: (e) => e.chain().focus().toggleOrderedList().run(),
+  },
+  {
+    name: "blockquote",
+    labelKey: "editor.blockquote",
+    Icon: Quote,
+    isActive: (e) => e.isActive("blockquote"),
+    run: (e) => e.chain().focus().toggleBlockquote().run(),
+  },
+  {
+    name: "codeBlock",
+    labelKey: "editor.codeBlock",
+    Icon: Code,
+    isActive: (e) => e.isActive("codeBlock"),
+    run: (e) => e.chain().focus().toggleCodeBlock().run(),
+  },
+  { name: "undo", labelKey: "editor.undo", Icon: Undo2, run: (e) => e.chain().focus().undo().run() },
+  { name: "redo", labelKey: "editor.redo", Icon: Redo2, run: (e) => e.chain().focus().redo().run() },
+];
+
+/**
+ * Toolbar buttons requested through `props.toolbar` (array of names).
+ * Absent or non-array props keep the full default toolbar; unknown names are
+ * ignored and duplicates keep their first position.
+ */
+function toolbarItems(schema: WidgetProps["schema"]): ToolbarItem[] {
+  const requested = schema.props?.toolbar;
+  if (!Array.isArray(requested)) return RICHTEXT_TOOLBAR;
+  const byName = new Map(RICHTEXT_TOOLBAR.map((item) => [item.name, item]));
+  const seen = new Set<string>();
+  const items: ToolbarItem[] = [];
+  for (const name of requested) {
+    if (typeof name !== "string" || seen.has(name)) continue;
+    const item = byName.get(name);
+    if (!item) continue;
+    seen.add(name);
+    items.push(item);
+  }
+  return items;
+}
+
 /** Rich text editor (TipTap + StarterKit) storing HTML. */
-export function RichTextWidget({ value, onChange, onBlur, disabled, readonly, name }: WidgetProps<string>) {
+export function RichTextWidget({ value, onChange, onBlur, disabled, readonly, name, schema }: WidgetProps<string>) {
   const t = useT();
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -58,72 +144,27 @@ export function RichTextWidget({ value, onChange, onBlur, disabled, readonly, na
   }, [editor, disabled, readonly]);
 
   if (!editor) return null;
+  const toolbar = toolbarItems(schema);
   return (
     <div className="space-y-1" data-name={name}>
-      <div className="flex flex-wrap gap-0.5 rounded-md border p-1" role="toolbar">
-        <ToolButton
-          editor={editor}
-          label={t("editor.bold")}
-          active={editor.isActive("bold")}
-          run={(e) => e.chain().focus().toggleBold().run()}
-        >
-          <Bold className="size-4" />
-        </ToolButton>
-        <ToolButton
-          editor={editor}
-          label={t("editor.italic")}
-          active={editor.isActive("italic")}
-          run={(e) => e.chain().focus().toggleItalic().run()}
-        >
-          <Italic className="size-4" />
-        </ToolButton>
-        <ToolButton
-          editor={editor}
-          label={t("editor.strike")}
-          active={editor.isActive("strike")}
-          run={(e) => e.chain().focus().toggleStrike().run()}
-        >
-          <Strikethrough className="size-4" />
-        </ToolButton>
-        <ToolButton
-          editor={editor}
-          label={t("editor.bulletList")}
-          active={editor.isActive("bulletList")}
-          run={(e) => e.chain().focus().toggleBulletList().run()}
-        >
-          <List className="size-4" />
-        </ToolButton>
-        <ToolButton
-          editor={editor}
-          label={t("editor.orderedList")}
-          active={editor.isActive("orderedList")}
-          run={(e) => e.chain().focus().toggleOrderedList().run()}
-        >
-          <ListOrdered className="size-4" />
-        </ToolButton>
-        <ToolButton
-          editor={editor}
-          label={t("editor.blockquote")}
-          active={editor.isActive("blockquote")}
-          run={(e) => e.chain().focus().toggleBlockquote().run()}
-        >
-          <Quote className="size-4" />
-        </ToolButton>
-        <ToolButton
-          editor={editor}
-          label={t("editor.codeBlock")}
-          active={editor.isActive("codeBlock")}
-          run={(e) => e.chain().focus().toggleCodeBlock().run()}
-        >
-          <Code className="size-4" />
-        </ToolButton>
-        <ToolButton editor={editor} label={t("editor.undo")} run={(e) => e.chain().focus().undo().run()}>
-          <Undo2 className="size-4" />
-        </ToolButton>
-        <ToolButton editor={editor} label={t("editor.redo")} run={(e) => e.chain().focus().redo().run()}>
-          <Redo2 className="size-4" />
-        </ToolButton>
-      </div>
+      {toolbar.length > 0 && (
+        <div className="flex flex-wrap gap-0.5 rounded-md border p-1" role="toolbar">
+          {toolbar.map((item) => {
+            const Icon = item.Icon;
+            return (
+              <ToolButton
+                key={item.name}
+                editor={editor}
+                label={t(item.labelKey)}
+                active={item.isActive?.(editor)}
+                run={item.run}
+              >
+                <Icon className="size-4" />
+              </ToolButton>
+            );
+          })}
+        </div>
+      )}
       <EditorContent
         editor={editor}
         className="min-h-28 rounded-md border p-3 text-sm [&_.ProseMirror]:min-h-28 [&_.ProseMirror]:outline-none"

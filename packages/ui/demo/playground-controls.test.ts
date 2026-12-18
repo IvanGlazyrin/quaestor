@@ -13,6 +13,7 @@ import {
   isPlaygroundWidgetType,
   parseFields,
   parseOptions,
+  parseToolbar,
   startingValue,
 } from "./playground-controls";
 
@@ -61,6 +62,17 @@ describe("parseFields", () => {
 
   it("returns an empty map for empty input", () => {
     expect(parseFields("")).toEqual({});
+  });
+});
+
+describe("parseToolbar", () => {
+  it("splits on commas and whitespace and drops blanks", () => {
+    expect(parseToolbar("bold, italic  strike,bulletList")).toEqual(["bold", "italic", "strike", "bulletList"]);
+  });
+
+  it("returns an empty list for empty input", () => {
+    expect(parseToolbar("")).toEqual([]);
+    expect(parseToolbar(" ,  ")).toEqual([]);
   });
 });
 
@@ -115,6 +127,19 @@ describe("buildSchema", () => {
   it("lets the date variant control override the widget type", () => {
     expect(buildSchema("date", { type: "datetime" }).type).toBe("datetime");
   });
+
+  it("maps the richtext toolbar control into schema.props.toolbar", () => {
+    const schema = buildSchema("richtext", { [SPECIAL_PATHS.toolbar]: "bold, italic" });
+    expect(schema.props).toEqual({ toolbar: ["bold", "italic"] });
+  });
+
+  it("omits richtext props when the toolbar control is empty", () => {
+    expect(buildSchema("richtext", { [SPECIAL_PATHS.toolbar]: "" }).props).toBeUndefined();
+  });
+
+  it("writes the repeater prompt control into the schema", () => {
+    expect(buildSchema("repeater", { prompt: "Add row", form: "name: text" }).prompt).toBe("Add row");
+  });
 });
 
 describe("startingValue", () => {
@@ -155,5 +180,10 @@ describe("initialControlValues / controlsFor", () => {
     expect(controlsFor("unknown")).toBe(PLAYGROUND_CONTROLS.text);
     expect(isPlaygroundWidgetType("select")).toBe(true);
     expect(isPlaygroundWidgetType("unknown")).toBe(false);
+  });
+
+  it("exposes the richtext toolbar as an editable text control", () => {
+    const def = PLAYGROUND_CONTROLS.richtext.find((control) => control.path === SPECIAL_PATHS.toolbar);
+    expect(def?.kind).toBe("text");
   });
 });

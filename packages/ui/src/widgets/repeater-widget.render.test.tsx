@@ -7,7 +7,7 @@ import { registerBuiltinWidgets } from "./register-builtins";
 
 registerBuiltinWidgets();
 
-function Harness() {
+function Harness({ prompt }: { prompt?: string }) {
   const rhf = useForm({
     defaultValues: { items: [{ name: "First", qty: 1 }], address: { city: "Rome" } },
   });
@@ -24,7 +24,7 @@ function Harness() {
             onChange={field.onChange}
             schema={{
               type: "repeater",
-              prompt: "Add item",
+              ...(prompt === undefined ? {} : { prompt }),
               form: { name: { type: "text", label: "Name" }, qty: { type: "number", label: "Qty" } },
             }}
           />
@@ -56,5 +56,20 @@ describe("repeater and nestedform widgets", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Добавить/ }));
     expect(container.querySelectorAll('[name^="items."]')).toHaveLength(4);
+  });
+
+  it("uses schema.prompt as the add button label", () => {
+    render(<Harness prompt="Добавить строку" />);
+    expect(screen.getByRole("button", { name: /Добавить строку/ })).toBeInTheDocument();
+  });
+
+  it("falls back to the localized label when prompt is empty", () => {
+    render(<Harness prompt="" />);
+    expect(screen.getByRole("button", { name: /^Добавить$/ })).toBeInTheDocument();
+  });
+
+  it("falls back to the localized label when prompt is only whitespace", () => {
+    render(<Harness prompt="  " />);
+    expect(screen.getByRole("button", { name: /^Добавить$/ })).toBeInTheDocument();
   });
 });
