@@ -2,6 +2,9 @@
  * Builder (Phase 3) — visual constructor at /admin/builder (dev only).
  * Tabs: Database / Resource / Navigation & Permissions.
  * Talks to dev-only builder API; saves strictly to admin/resources/{name}.yaml.
+ *
+ * Dev-only tool: intentionally not translated (audit U18) - its strings stay
+ * as written instead of going through i18n.
  */
 import { useState, useMemo } from "react";
 import { toast } from "sonner";

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
+import { I18nProvider } from "@/lib/i18n";
 import { BulkActions } from "./BulkActions";
 
 async function openDialog() {
@@ -51,5 +52,21 @@ describe("BulkActions", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Отмена" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(onBulkDelete).not.toHaveBeenCalled();
+  });
+
+  it("reports a failure in English without Cyrillic under the en locale", async () => {
+    const errorSpy = vi.spyOn(toast, "error");
+    const onBulkDelete = vi.fn(() => Promise.reject(new Error("500")));
+    render(
+      <I18nProvider locale="en">
+        <BulkActions count={2} onBulkDelete={onBulkDelete} />
+      </I18nProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Delete selected/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(errorSpy).toHaveBeenCalledWith("Could not delete the selected records"));
+    expect(errorSpy.mock.calls[0]![0] as string).not.toMatch(/[А-Яа-яЁё]/);
   });
 });

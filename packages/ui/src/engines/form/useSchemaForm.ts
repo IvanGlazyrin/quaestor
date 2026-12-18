@@ -11,6 +11,7 @@ import { buildDefaults, fieldVisibleForMode, flattenFields, isContainerField, ma
 import { applyServerErrors, splitServerErrors, type ServerErrorEntry, type ServerErrors } from "./apply-server-errors";
 import { useDirtyGuard } from "./useDirtyGuard";
 import { getterFrom, isFieldVisible } from "@/lib/conditional";
+import { useT } from "@/lib/i18n";
 
 export type FormMethod = "post" | "put" | "patch";
 
@@ -36,12 +37,13 @@ export interface SchemaForm {
 
 export function useSchemaForm(args: UseSchemaFormArgs): SchemaForm {
   const { form, record, serverErrors, method, submitUrl, mode = "create", onSubmit } = args;
+  const t = useT();
 
   const defaults = useMemo(() => buildDefaults(form, record), [form, record]);
 
   const rhf = useForm<Record<string, unknown>>({
     defaultValues: defaults,
-    resolver: makeResolver(form, mode),
+    resolver: makeResolver(form, mode, t),
     mode: "onSubmit",
   });
 

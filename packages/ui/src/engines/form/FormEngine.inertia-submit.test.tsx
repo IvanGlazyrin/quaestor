@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FormEngine } from "./FormEngine";
-import { UNSAVED_CHANGES_MESSAGE } from "./useDirtyGuard";
+import { translate } from "@/lib/i18n";
 import type { ResourceSchema } from "@quaestor/spec";
 
 const { postSpy, putSpy, patchSpy, visitSpy } = vi.hoisted(() => ({
@@ -139,7 +139,7 @@ describe("FormEngine Inertia submit + dirty guard", () => {
     await user.click(screen.getByRole("button", { name: "Отмена" }));
 
     expect(visitSpy).toHaveBeenCalledWith("/admin/todos");
-    expect(confirmSpy).toHaveBeenCalledWith(UNSAVED_CHANGES_MESSAGE);
+    expect(confirmSpy).toHaveBeenCalledWith(translate("form.unsavedChanges"));
   });
 
   it("re-arms after every bypass: a repeated 422 still asks on the next exit", async () => {

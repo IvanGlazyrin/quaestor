@@ -7,6 +7,7 @@ import { isFieldVisible, isFieldEnabled, getterFrom } from "@/lib/conditional";
 import { humanize } from "@/lib/format";
 import { isRequired } from "@/lib/rules";
 import { schemaOptions } from "@/lib/options";
+import { useT } from "@/lib/i18n";
 import type { FieldSchema, SelectOption } from "@quaestor/spec";
 
 export interface FieldRendererProps {
@@ -30,6 +31,7 @@ export interface FieldRendererProps {
 
 export function FieldRenderer(props: FieldRendererProps) {
   const { name, schema, control, error, disabled, uploadUrl, resourceName, relationOptions, onRelationSearch, renderRelationManager, bare } = props;
+  const t = useT();
 
   // Watch whole form to evaluate conditional visibility.
   const values = (useWatch({ control }) ?? {}) as Record<string, unknown>;
@@ -93,7 +95,7 @@ export function FieldRenderer(props: FieldRendererProps) {
       )}
     />
   ) : (
-    <div className="text-sm text-destructive">Unknown widget: {schema.type}</div>
+    <div className="text-sm text-destructive">{t("form.unknownWidget", { type: schema.type })}</div>
   );
 
   if (bare) return renderedControl;

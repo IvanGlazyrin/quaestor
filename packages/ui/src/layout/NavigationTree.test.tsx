@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { NavigationItem } from "@quaestor/spec";
+import { I18nProvider } from "@/lib/i18n";
 import { NavigationTree } from "./NavigationTree";
 import { navigationItemId } from "./navigation";
 
@@ -75,7 +76,7 @@ describe("NavigationTree", () => {
     renderTree({ tree: false, collapsible: false, currentUrl: "/todos/archive/2025" });
     expect(screen.getByRole("link", { name: "Todos" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Archive" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /expand|collapse/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /развернуть|свернуть/i })).not.toBeInTheDocument();
   });
 
   it("renders controlled expanded state and emits toggles instead of mutating props", () => {
@@ -86,11 +87,11 @@ describe("NavigationTree", () => {
     const childId = navigationItemId(child, "0.0.0");
     const view = renderTree({ expanded: new Set([rootId]), onToggle, currentUrl: "" });
 
-    expect(screen.getByRole("button", { name: "Collapse Todos" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Свернуть Todos" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("link", { name: "Archive" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "2025" })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Collapse Todos" }));
+    fireEvent.click(screen.getByRole("button", { name: "Свернуть Todos" }));
     expect(onToggle).toHaveBeenCalledWith(rootId, false);
     expect(screen.getByRole("link", { name: "Archive" })).toBeInTheDocument(); // parent prop unchanged
 
@@ -119,13 +120,13 @@ describe("NavigationTree", () => {
       ],
       permissions: new Set(["other.view"]),
     });
-    expect(screen.queryByRole("button", { name: /expand|collapse/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /развернуть|свернуть/i })).not.toBeInTheDocument();
     expect(document.querySelector(".navigation-children")).toBeNull();
   });
 
   it("omits the chevron + forces expanded children when collapsible=false", () => {
     renderTree({ collapsible: false });
-    expect(screen.queryByRole("button", { name: /expand|collapse/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /развернуть|свернуть/i })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "2025" })).toBeInTheDocument();
   });
 
@@ -217,10 +218,29 @@ describe("NavigationTree", () => {
   it("wires aria-controls only while a branch is expanded", () => {
     const root = items[0]!;
     renderTree({ currentUrl: "", expanded: new Set([navigationItemId(root, "0.0")]) });
-    const expandedButton = screen.getByRole("button", { name: "Collapse Todos" });
+    const expandedButton = screen.getByRole("button", { name: "Свернуть Todos" });
     expect(expandedButton).toHaveAttribute("aria-controls");
-    const collapsedButton = screen.getByRole("button", { name: "Expand Archive" });
+    const collapsedButton = screen.getByRole("button", { name: "Развернуть Archive" });
     expect(collapsedButton).not.toHaveAttribute("aria-controls");
+  });
+
+  it("localizes the expand/collapse labels under the en locale", () => {
+    const rootId = navigationItemId(items[0]!, "0.0");
+    const { container, rerender } = render(
+      <I18nProvider locale="en">
+        <NavigationTree items={items} currentUrl="" expanded={new Set()} onToggle={() => {}} />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Expand Todos" })).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/[А-Яа-яЁё]/);
+
+    rerender(
+      <I18nProvider locale="en">
+        <NavigationTree items={items} currentUrl="" expanded={new Set([rootId])} onToggle={() => {}} />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Collapse Todos" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Expand Archive" })).toBeInTheDocument();
   });
 
   it("filters denied leaves + subtrees at every depth when rendered standalone", () => {

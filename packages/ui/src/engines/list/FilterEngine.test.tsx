@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { I18nProvider } from "@/lib/i18n";
 import { FilterEngine } from "./FilterEngine";
 import type { FilterSchema } from "@quaestor/spec";
 
@@ -197,5 +198,37 @@ describe("FilterEngine", () => {
     fireEvent.keyDown(owner!, { key: "ArrowDown" });
     fireEvent.click(await screen.findByRole("option", { name: "Все" }));
     expect(onChange).toHaveBeenLastCalledWith({});
+  });
+
+  it("gives every control an accessible name and localizes the pending hint (F06/R16)", () => {
+    vi.useFakeTimers();
+    try {
+      const namedFilters: FilterSchema[] = [
+        { name: "q", label: "Search", type: "text" },
+        { name: "active", label: "Active", type: "checkbox" },
+        { name: "visible", label: "Visible", type: "switch" },
+        { name: "state", label: "Status", type: "select", options: ["open"] },
+        { name: "owner", label: "Owner", type: "relation" },
+        { name: "period", label: "Period", type: "daterange" },
+      ];
+      const { container } = render(
+        <I18nProvider locale="en">
+          <FilterEngine filters={namedFilters} value={{}} onChange={() => {}} />
+        </I18nProvider>,
+      );
+      expect(screen.getByRole("textbox", { name: "Search" })).toBeInTheDocument();
+      expect(screen.getByRole("checkbox", { name: "Active" })).toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "Visible" })).toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: "Status" })).toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: "Owner" })).toBeInTheDocument();
+      expect(screen.getByLabelText("Period: from")).toHaveAttribute("type", "date");
+      expect(screen.getByLabelText("Period: to")).toHaveAttribute("type", "date");
+
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "a" } });
+      expect(screen.getByRole("status")).toHaveTextContent("Applying…");
+      expect(container.textContent).not.toMatch(/[А-Яа-яЁё]/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

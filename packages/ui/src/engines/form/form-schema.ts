@@ -3,6 +3,7 @@ import type { FieldErrors, Resolver } from "react-hook-form";
 import type { FieldSchema, FormFields, FormProps, FormSchema } from "@quaestor/spec";
 import { addRequiredRule } from "@quaestor/spec/normalize-resource";
 import { validateValue } from "@/lib/rules";
+import { translate, type TFunction } from "@/lib/i18n";
 import { getPath, humanize } from "@/lib/format";
 import { getterFrom, isFieldVisible } from "@/lib/conditional";
 import { normalizeNested } from "@/lib/nested-form";
@@ -99,32 +100,43 @@ export function filterFieldsForMode(fields: FormFields, mode: FormProps["mode"])
 }
 
 /** RHF resolver applying Laravel-style rules from schema (incl. nested fields).
- * Skips fields that are hidden by mode or by `dependsOn`/`trigger` conditions. */
-export function makeResolver(form: FormSchema | undefined, mode: FormProps["mode"] = "create"): Resolver {
+ * Skips fields that are hidden by mode or by `dependsOn`/`trigger` conditions.
+ * `t` is the locale-bound translator; without it messages fall back to Russian. */
+export function makeResolver(
+  form: FormSchema | undefined,
+  mode: FormProps["mode"] = "create",
+  t: TFunction = translate,
+): Resolver {
   const fields = flattenFields(form);
   return async (values) => {
     const errors: FieldErrors = {};
     const getValue = getterFrom(values as Record<string, unknown>);
     for (const [name, schema] of fields) {
       if (!isDataField(schema) || !fieldVisibleForMode(schema, mode) || !isFieldVisible(schema, getValue)) continue;
-      validateField(name, schema, values as Record<string, unknown>, errors as Record<string, unknown>);
+      validateField(name, schema, values as Record<string, unknown>, errors as Record<string, unknown>, t);
     }
     return { values, errors } as never;
   };
 }
 
-function validateField(name: string, schema: FieldSchema, values: Record<string, unknown>, errors: Record<string, unknown>): void {
+function validateField(
+  name: string,
+  schema: FieldSchema,
+  values: Record<string, unknown>,
+  errors: Record<string, unknown>,
+  t: TFunction,
+): void {
   const value = getPath(values, name);
   const label = schema.label ?? humanize(name);
 
   // top-level rules
   const rules = addRequiredRule(schema.rules ?? "", schema.required === true);
-  const msg = validateValue(value, rules, label);
+  const msg = validateValue(value, rules, label, t);
   if (msg) setNested(errors, name, { type: "validate", message: msg });
 
   if (schema.type === "nestedform") {
     // nested fields under name.*
-    for (const [n, s] of normalizeNested(schema.form)) validateField(`${name}.${n}`, s, values, errors);
+    for (const [n, s] of normalizeNested(schema.form)) validateField(`${name}.${n}`, s, values, errors, t);
     return;
   }
 
@@ -132,15 +144,21 @@ function validateField(name: string, schema: FieldSchema, values: Record<string,
     const arr = Array.isArray(value) ? value : [];
     // min/max items
     if (schema.minItems != null && arr.length < schema.minItems) {
-      setNested(errors, name, { type: "validate", message: `${label}: минимум ${schema.minItems} элементов.` });
+      setNested(errors, name, {
+        type: "validate",
+        message: t("validation.repeaterMin", { label, min: schema.minItems }),
+      });
     }
     if (schema.maxItems != null && arr.length > schema.maxItems) {
-      setNested(errors, name, { type: "validate", message: `${label}: максимум ${schema.maxItems} элементов.` });
+      setNested(errors, name, {
+        type: "validate",
+        message: t("validation.repeaterMax", { label, max: schema.maxItems }),
+      });
     }
     // validate nested field `rules` for each item (recursive -> nested repeater)
     const nested = normalizeNested(schema.form);
     arr.forEach((_item, i) => {
-      for (const [n, s] of nested) validateField(`${name}.${i}.${n}`, s, values, errors);
+      for (const [n, s] of nested) validateField(`${name}.${i}.${n}`, s, values, errors, t);
     });
   }
 }

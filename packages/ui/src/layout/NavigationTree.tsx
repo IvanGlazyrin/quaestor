@@ -3,6 +3,7 @@ import { Link } from "@inertiajs/react";
 import { ChevronRight, icons, type LucideProps } from "lucide-react";
 import type { NavigationItem } from "@quaestor/spec";
 import { cn } from "@/lib/utils";
+import { useT, type TFunction } from "@/lib/i18n";
 import {
   canSeeNavigation,
   filterNavigationGroups,
@@ -123,6 +124,7 @@ export function NavigationTree(props: NavigationTreeProps) {
     onNavigate,
     pathPrefix = "0",
   } = props;
+  const t = useT();
 
   // Permissions are applied once at the tree boundary (AppLayout has already
   // filtered the app navigation; standalone trees get the same guarantees).
@@ -140,6 +142,7 @@ export function NavigationTree(props: NavigationTreeProps) {
     onNavigate,
     depth,
     pathPrefix,
+    t,
   });
 
   return <ul className={cn("quaestor-navigation-tree", depth > 0 && "navigation-children")}>{renderedItems}</ul>;
@@ -155,6 +158,7 @@ interface RenderOptions {
   onNavigate?: () => void;
   depth: number;
   pathPrefix: string;
+  t: TFunction;
 }
 
 function permittedItems(items: NavigationItem[] | undefined, permissions: Set<string>): NavigationItem[] {
@@ -226,7 +230,7 @@ function renderItem(item: NavigationItem, index: number, options: RenderOptions,
             className={cn("navigation-toggle", open && "is-open")}
             aria-expanded={open}
             aria-controls={open ? childrenId : undefined}
-            aria-label={`${open ? "Collapse" : "Expand"} ${label}`.trim()}
+            aria-label={(open ? options.t("nav.collapse", { label }) : options.t("nav.expand", { label })).trim()}
             onClick={() => options.onToggle(id, !open)}
           >
             <ChevronRight className="size-4" aria-hidden="true" />

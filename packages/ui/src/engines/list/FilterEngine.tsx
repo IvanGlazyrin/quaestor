@@ -1,5 +1,5 @@
 /** FilterEngine — scope/filter panel rendered from schema; emits filter changes. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -33,6 +33,9 @@ export interface FilterEngineProps {
 
 export function FilterEngine({ filters, value, onChange, relationOptions }: FilterEngineProps) {
   const t = useT();
+  // Unique per engine instance: labels and controls stay paired without
+  // colliding across nested groups or several filter panels on one page (F06).
+  const baseId = useId();
   // Draft values for debounced inputs, keyed by filter name (also drives the pending hint).
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const draftsRef = useRef<Record<string, string>>({});
@@ -101,10 +104,17 @@ export function FilterEngine({ filters, value, onChange, relationOptions }: Filt
       {filters.map((f, i) => {
         const label = f.label ?? humanize(f.name);
         const cur = value[f.name];
+        const controlId = `${baseId}-${f.name}`;
         if (f.type === "group") {
+          const groupLabelId = `${controlId}-group-${i}`;
           return (
-            <div key={`${f.name ?? "group"}:${label}:${i}`} className="w-full rounded-md border bg-background/60 p-3">
-              <Label className="mb-2 block text-xs font-medium">{label}</Label>
+            <div
+              key={`${f.name ?? "group"}:${label}:${i}`}
+              role="group"
+              aria-labelledby={groupLabelId}
+              className="w-full rounded-md border bg-background/60 p-3"
+            >
+              <Label id={groupLabelId} className="mb-2 block text-xs font-medium">{label}</Label>
               <FilterEngine filters={f.filters ?? []} value={value} onChange={onChange} relationOptions={relationOptions} />
             </div>
           );
@@ -112,13 +122,13 @@ export function FilterEngine({ filters, value, onChange, relationOptions }: Filt
         const debounced = f.type === "text" || f.type === "number";
         return (
           <div key={f.name} className="flex flex-col gap-1">
-            <Label className="text-xs">{label}</Label>
+            <Label htmlFor={f.type === "daterange" ? `${controlId}-from` : controlId} className="text-xs">{label}</Label>
             {f.type === "checkbox" || f.type === "switch" ? (
               <div className="flex h-9 items-center">
                 {f.type === "switch" ? (
-                  <Switch checked={cur === true || cur === "1"} onCheckedChange={(c) => set(f.name, c)} />
+                  <Switch id={controlId} aria-label={label} checked={cur === true || cur === "1"} onCheckedChange={(c) => set(f.name, c)} />
                 ) : (
-                  <Checkbox checked={cur === true || cur === "1"} onCheckedChange={(c) => set(f.name, c === true)} />
+                  <Checkbox id={controlId} aria-label={label} checked={cur === true || cur === "1"} onCheckedChange={(c) => set(f.name, c === true)} />
                 )}
               </div>
             ) : f.type === "relation" ? (
@@ -126,7 +136,7 @@ export function FilterEngine({ filters, value, onChange, relationOptions }: Filt
                 value={cur == null ? "" : String(cur)}
                 onValueChange={(v) => set(f.name, v === ALL_SELECT_VALUE ? undefined : v)}
               >
-                <SelectTrigger className="w-44">
+                <SelectTrigger id={controlId} aria-label={label} className="w-44">
                   <SelectValue placeholder={f.emptyOption ?? t("filter.all")} />
                 </SelectTrigger>
                 <SelectContent>
@@ -143,7 +153,7 @@ export function FilterEngine({ filters, value, onChange, relationOptions }: Filt
                 value={cur == null ? "" : String(cur)}
                 onValueChange={(v) => set(f.name, v === ALL_SELECT_VALUE ? undefined : v)}
               >
-                <SelectTrigger className="w-44">
+                <SelectTrigger id={controlId} aria-label={label} className="w-44">
                   <SelectValue placeholder={f.emptyOption ?? t("filter.all")} />
                 </SelectTrigger>
                 <SelectContent>
@@ -158,6 +168,7 @@ export function FilterEngine({ filters, value, onChange, relationOptions }: Filt
             ) : f.type === "daterange" ? (
               <div className="flex items-center gap-1">
                 <Input
+                  id={`${controlId}-from`}
                   className="w-36"
                   type="date"
                   aria-label={`${label}: ${t("filter.from")}`}
@@ -166,6 +177,7 @@ export function FilterEngine({ filters, value, onChange, relationOptions }: Filt
                 />
                 <span className="text-muted-foreground">—</span>
                 <Input
+                  id={`${controlId}-to`}
                   className="w-36"
                   type="date"
                   aria-label={`${label}: ${t("filter.to")}`}
@@ -175,6 +187,7 @@ export function FilterEngine({ filters, value, onChange, relationOptions }: Filt
               </div>
             ) : (
               <Input
+                id={controlId}
                 className="w-44"
                 aria-label={label}
                 type={f.type === "date" ? "date" : f.type === "number" ? "number" : "text"}
@@ -189,7 +202,7 @@ export function FilterEngine({ filters, value, onChange, relationOptions }: Filt
       })}
       {Object.keys(drafts).length > 0 && (
         <span role="status" aria-live="polite" className="text-xs text-muted-foreground">
-          Применение…
+          {t("filter.applying")}
         </span>
       )}
     </div>

@@ -73,7 +73,7 @@ describe("AppLayout top navigation", () => {
       [{ label: "", items: [{ resource: "home", label: "Home", url: "/", icon: "check-square", children: [] }] }],
     );
     expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
-    expect(screen.queryByRole("button", { name: /expand|collapse/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /развернуть|свернуть/i })).not.toBeInTheDocument();
   });
 
   it("closes Popover after item + branch navigation", async () => {
@@ -89,7 +89,7 @@ describe("AppLayout top navigation", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Core" }));
     popover = await screen.findByRole("dialog");
-    fireEvent.click(within(popover).getByRole("button", { name: "Expand Todos" }));
+    fireEvent.click(within(popover).getByRole("button", { name: "Развернуть Todos" }));
     const archive = within(popover).getByRole("link", { name: "Archive" });
     archive.addEventListener("click", (event) => event.preventDefault(), { once: true });
     fireEvent.click(archive, { ctrlKey: true });
@@ -150,12 +150,23 @@ describe("AppLayout top navigation", () => {
 
   it("renders responsive drawer in top + mobile + closes on navigation", async () => {
     renderTop({ navigationConfig: { layout: "top", side: "left" } });
-    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Открыть навигацию" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveAttribute("data-side", "left"); // layout top + side omitted -> left
     const links = within(dialog).getAllByRole("link", { name: "Todos" });
     links[0]!.addEventListener("click", (event) => event.preventDefault(), { once: true });
     fireEvent.click(links[0]!, { ctrlKey: true });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("localizes navigation aria-labels under the en locale", async () => {
+    renderTop({ locale: "en" });
+    expect(screen.getByRole("navigation", { name: "Primary navigation" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open navigation" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Core" }));
+    const popover = await screen.findByRole("dialog");
+    expect(within(popover).getByRole("button", { name: "Expand Todos" })).toBeInTheDocument();
+    expect(popover.textContent).not.toMatch(/[А-Яа-яЁё]/);
   });
 });

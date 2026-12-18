@@ -96,7 +96,7 @@ function RelationManagerContent(props: RelationManagerProps) {
                     <ConfirmAction
                       label={t("relation.detach")}
                       title={t("relation.detach")}
-                      description="Запись будет отвязана, но не удалена."
+                      description={t("relation.detachDescription")}
                       confirmLabel={t("relation.detach")}
                       onConfirm={() => onDetach(idOf(rec))}
                     >
@@ -107,7 +107,7 @@ function RelationManagerContent(props: RelationManagerProps) {
                     <ConfirmAction
                       label={t("common.remove")}
                       title={t("common.remove")}
-                      description="Связанная запись будет удалена безвозвратно."
+                      description={t("relation.deleteDescription")}
                       confirmLabel={t("common.remove")}
                       destructive
                       onConfirm={() => onDelete(idOf(rec))}

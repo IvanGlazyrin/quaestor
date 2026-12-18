@@ -22,7 +22,7 @@ export function BulkActions({ count, onBulkDelete }: { count: number; onBulkDele
       setOpen(false);
     } catch {
       // Keep the dialog open so the selection can be retried.
-      toast.error("Не удалось удалить записи");
+      toast.error(t("bulk.deleteFailed"));
     } finally {
       setPending(false);
     }

@@ -30,7 +30,7 @@ export function SidebarContent({
     <div className="quaestor-sidebar-inner flex h-full min-h-0 flex-col">
       <div className="quaestor-branding border-b px-4 py-3">{branding}</div>
       <ScrollArea className="quaestor-sidebar-scroll min-h-0 flex-1">
-        <nav className="quaestor-navigation p-3" aria-label="Primary navigation">
+        <nav className="quaestor-navigation p-3" aria-label={t("nav.primary")}>
           <NavigationGroups groups={groups} namespace={namespace} navigationProps={navigationProps} onNavigate={onNavigate} />
           {groups.length === 0 && <p className="px-2 text-sm text-muted-foreground">{t("nav.noResources")}</p>}
         </nav>
@@ -106,20 +106,21 @@ export function MobileNavigation({
   onNavigate: () => void;
   sidebarFooter?: ReactNode;
 }) {
+  const t = useT();
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetTrigger asChild>
-        <Button type="button" variant="ghost" size="icon" aria-label="Open navigation" className="quaestor-mobile-trigger md:hidden">
+        <Button type="button" variant="ghost" size="icon" aria-label={t("nav.open")} className="quaestor-mobile-trigger md:hidden">
           <Menu className="size-4" aria-hidden="true" />
         </Button>
       </SheetTrigger>
       <SheetContent
         side={side}
         className="quaestor-mobile-navigation w-80 max-w-[85vw] gap-0 p-0 sm:max-w-sm"
-        aria-label="Primary navigation"
+        aria-label={t("nav.primary")}
       >
-        <SheetTitle className="sr-only">Primary navigation</SheetTitle>
-        <SheetDescription className="sr-only">Site navigation</SheetDescription>
+        <SheetTitle className="sr-only">{t("nav.primary")}</SheetTitle>
+        <SheetDescription className="sr-only">{t("nav.site")}</SheetDescription>
         <SidebarContent
           branding={<NavigationBrandingView branding={branding} title={title} onNavigate={onNavigate} />}
           groups={groups}

@@ -50,7 +50,7 @@ describe("AppLayout configurable navigation", () => {
     expect(screen.getAllByText("Quaestor").length).toBeGreaterThan(0);
     expect(screen.getByText("Нет ресурсов.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Todos" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Open navigation" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Открыть навигацию" })).not.toBeInTheDocument();
   });
 
   it("renders recursive tree + branding + group + item icons + modern + side", () => {
@@ -70,12 +70,12 @@ describe("AppLayout configurable navigation", () => {
     expect(screen.getByRole("link", { name: "Todos" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Archive" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "2025" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("button", { name: "Collapse Todos" })).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("button", { name: "Collapse Archive" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Свернуть Todos" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Свернуть Archive" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.queryByRole("link", { name: "Secret" })).not.toBeInTheDocument();
     expect(container.querySelectorAll(".navigation-item svg").length).toBeGreaterThan(0);
     expect(container.querySelector(".navigation-group-icon")).not.toBeNull();
-    const sidebarNavigation = screen.getByRole("navigation", { name: "Primary navigation" });
+    const sidebarNavigation = screen.getByRole("navigation", { name: "Основная навигация" });
     expect(sidebarNavigation).toBeInTheDocument();
     const sidebar = sidebarNavigation.closest("aside");
     expect(sidebar).toHaveClass("border-l", "md:sticky", "md:h-dvh", "md:overflow-hidden");
@@ -86,7 +86,7 @@ describe("AppLayout configurable navigation", () => {
     renderLayout({ currentUrl: "/admin/todosX", navigationConfig: { tree: false, collapsible: false } });
     expect(screen.getByRole("link", { name: "Todos" })).not.toHaveAttribute("aria-current");
     expect(screen.queryByRole("link", { name: "Archive" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /expand|collapse/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /развернуть|свернуть/i })).not.toBeInTheDocument();
   });
 
   it("filters recursively + retains permitted descendants + active ancestor for permitted current page", () => {
@@ -116,7 +116,7 @@ describe("AppLayout configurable navigation", () => {
       </AppLayout>
     );
     const view = render(app([]));
-    fireEvent.click(screen.getByRole("button", { name: "Collapse Todos" }));
+    fireEvent.click(screen.getByRole("button", { name: "Свернуть Todos" }));
     expect(screen.queryByRole("link", { name: "Archive" })).not.toBeInTheDocument();
     view.rerender(app(["unrelated"]));
     expect(screen.queryByRole("link", { name: "Archive" })).not.toBeInTheDocument();
@@ -126,8 +126,8 @@ describe("AppLayout configurable navigation", () => {
   it("restores saved expansion + auto-adds active ancestors without overriding explicit user collapse", () => {
     // Determine stable IDs through the rendered controls rather than reconstructing private output.
     const { unmount } = renderLayout({ currentUrl: "" });
-    fireEvent.click(screen.getByRole("button", { name: "Expand Todos" }));
-    fireEvent.click(screen.getByRole("button", { name: "Expand Archive" }));
+    fireEvent.click(screen.getByRole("button", { name: "Развернуть Todos" }));
+    fireEvent.click(screen.getByRole("button", { name: "Развернуть Archive" }));
     const savedKey = Object.keys(localStorage).find((key) => key.startsWith("quaestor-navigation-expanded:"));
     expect(savedKey).toBeDefined();
     const savedValue = JSON.parse(localStorage.getItem(savedKey!) ?? "[]") as string[];
@@ -136,7 +136,7 @@ describe("AppLayout configurable navigation", () => {
 
     const savedRender = renderLayout({ currentUrl: "/admin/todos/archive/2025" });
     expect(screen.getByRole("link", { name: "2025" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Collapse Todos" }));
+    fireEvent.click(screen.getByRole("button", { name: "Свернуть Todos" }));
     expect(screen.queryByRole("link", { name: "Archive" })).not.toBeInTheDocument();
     savedRender.unmount();
 
@@ -148,15 +148,15 @@ describe("AppLayout configurable navigation", () => {
 
   it("shares branch expansion between desktop and mobile surfaces", async () => {
     renderLayout({ currentUrl: "" });
-    fireEvent.click(screen.getByRole("button", { name: "Expand Todos" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Развернуть Todos" }));
+    fireEvent.click(screen.getByRole("button", { name: "Открыть навигацию" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("button", { name: "Collapse Todos" })).toHaveAttribute("aria-expanded", "true");
+    expect(within(dialog).getByRole("button", { name: "Свернуть Todos" })).toHaveAttribute("aria-expanded", "true");
   });
 
   it("closes mobile + returns navigation from the in-Sheet brand link", async () => {
     renderLayout({ branding: { title: "Acme", href: "/home" } });
-    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Открыть навигацию" }));
     const dialog = await screen.findByRole("dialog");
     const brandLink = within(dialog).getByRole("link", { name: "Acme" });
     brandLink.addEventListener("click", (event) => event.preventDefault(), { once: true });
@@ -166,10 +166,10 @@ describe("AppLayout configurable navigation", () => {
 
   it("renders responsive Sheet + closes on child navigation + uses configured side", async () => {
     renderLayout({ navigationConfig: { side: "right", collapsible: false } });
-    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Открыть навигацию" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveAttribute("data-side", "right");
-    expect(within(dialog).getByText("Primary navigation")).toBeInTheDocument();
+    expect(within(dialog).getByText("Основная навигация")).toBeInTheDocument();
     const archiveLinks = within(dialog).getAllByRole("link", { name: "Archive" });
     expect(archiveLinks.length).toBeGreaterThan(0);
     // Bypass Inertia's own router in this DOM test; verify OUR close-on-navigation handler.
@@ -222,5 +222,11 @@ describe("AppLayout configurable navigation", () => {
     fireEvent.click(trigger);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Todos")).toBeInTheDocument();
+  });
+
+  it("localizes navigation labels under the en locale", () => {
+    renderLayout({ locale: "en" });
+    expect(screen.getByRole("navigation", { name: "Primary navigation" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open navigation" })).toBeInTheDocument();
   });
 });

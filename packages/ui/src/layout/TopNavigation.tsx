@@ -31,7 +31,7 @@ export function TopNavigation({
   return (
     <header className="quaestor-top sticky top-0 z-40 flex h-16 items-center gap-4 border-b bg-background/95 px-4 backdrop-blur md:px-6">
       <NavigationBrandingView branding={branding} title={title} />
-      <nav className="quaestor-top-nav hidden min-w-0 flex-1 items-center justify-start gap-1 overflow-x-auto md:flex" aria-label="Primary navigation">
+      <nav className="quaestor-top-nav hidden min-w-0 flex-1 items-center justify-start gap-1 overflow-x-auto md:flex" aria-label={t("nav.primary")}>
         {groups.map((group, groupIndex) =>
           group.items?.length ? (
             <TopNavigationGroup
@@ -64,6 +64,7 @@ function TopNavigationGroup({
   navigationProps: NavigationRenderingProps;
   onNavigate?: () => void;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const items = group.items ?? [];
   const active = items.some((item) => itemContainsCurrent(item, navigationProps.currentUrl, navigationProps.permissions));
@@ -119,7 +120,7 @@ function TopNavigationGroup({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        aria-label={group.label || "Navigation group"}
+        aria-label={groupLabel || t("nav.group")}
         className="quaestor-top-popover max-h-[var(--radix-popover-content-available-height)] w-72 overflow-y-auto p-2"
       >
         <NavigationTree

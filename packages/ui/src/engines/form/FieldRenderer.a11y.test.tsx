@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { I18nProvider } from "@/lib/i18n";
+import { widgetRegistry } from "@/widgets/widget-registry";
 import { FormEngine } from "./FormEngine";
 import type { ResourceSchema } from "@quaestor/spec";
 
@@ -33,6 +35,17 @@ const sliderResource: ResourceSchema = {
   form: {
     fields: {
       volume: { label: "Громкость", type: "slider", min: 0, max: 10 },
+    },
+  },
+};
+
+const unknownWidgetResource: ResourceSchema = {
+  resource: "todos",
+  table: "todos",
+  label: "Todos",
+  form: {
+    fields: {
+      mystery: { label: "Загадка", type: "bogus" as never },
     },
   },
 };
@@ -78,5 +91,28 @@ describe("FieldRenderer a11y wiring", () => {
     const describedBy = thumb.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
     expect(document.getElementById(describedBy as string)).toHaveTextContent("Слишком громко");
+  });
+
+  it("localizes the unknown-widget fallback instead of always showing English", () => {
+    // The registry normally falls back to the `custom` widget; remove it so the
+    // FieldRenderer's own unknown-widget branch is the one under test.
+    const custom = widgetRegistry.get("custom");
+    widgetRegistry.unregister("custom");
+    try {
+      const ru = render(
+        <FormEngine resource={unknownWidgetResource} mode="create" submitUrl="/x" baseUrl="/x" onSubmit={() => {}} />,
+      );
+      expect(screen.getByText("Неизвестный виджет: bogus")).toBeInTheDocument();
+      ru.unmount();
+
+      render(
+        <I18nProvider locale="en">
+          <FormEngine resource={unknownWidgetResource} mode="create" submitUrl="/x" baseUrl="/x" onSubmit={() => {}} />
+        </I18nProvider>,
+      );
+      expect(screen.getByText("Unknown widget: bogus")).toBeInTheDocument();
+    } finally {
+      if (custom) widgetRegistry.register("custom", custom);
+    }
   });
 });

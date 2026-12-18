@@ -10,8 +10,7 @@
  */
 import { useEffect, useMemo, useRef } from "react";
 import { router } from "@inertiajs/react";
-
-export const UNSAVED_CHANGES_MESSAGE = "Есть несохранённые изменения. Уйти со страницы?";
+import { useT } from "@/lib/i18n";
 
 export interface DirtyGuard {
   /** Skip the prompt for the next navigation (the form's own submit). */
@@ -20,6 +19,7 @@ export interface DirtyGuard {
 
 export function useDirtyGuard(dirty: boolean): DirtyGuard {
   const bypass = useRef(false);
+  const t = useT();
 
   useEffect(() => {
     if (!dirty) {
@@ -44,7 +44,7 @@ export function useDirtyGuard(dirty: boolean): DirtyGuard {
         bypass.current = false;
         return;
       }
-      if (window.confirm(UNSAVED_CHANGES_MESSAGE)) return;
+      if (window.confirm(t("form.unsavedChanges"))) return;
       event.preventDefault();
       return false;
     });
@@ -54,7 +54,7 @@ export function useDirtyGuard(dirty: boolean): DirtyGuard {
       window.removeEventListener("beforeunload", handleBeforeUnload);
       offBefore();
     };
-  }, [dirty]);
+  }, [dirty, t]);
 
   return useMemo(() => ({ bypassNext: () => { bypass.current = true; } }), []);
 }
