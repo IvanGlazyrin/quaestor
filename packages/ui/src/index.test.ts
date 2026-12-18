@@ -20,6 +20,8 @@ describe("@quaestor/ui public API", () => {
     expect(FieldLabel).toBeTypeOf("function");
     expect(FieldError).toBeTypeOf("function");
     expect(buttonVariants).toBeTypeOf("function");
+    // The falsy middle argument is the point: cn() must drop it.
+    // eslint-disable-next-line no-constant-binary-expression -- intentional falsy input under test
     expect(cn("a", false && "b", "c")).toBe("a c");
   });
 

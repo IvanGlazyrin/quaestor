@@ -5,7 +5,6 @@
 import { useCallback, useMemo, useState } from "react";
 import type { ListProps, ResourceRecord, SelectOption } from "@quaestor/spec";
 import { normalizeResource } from "@quaestor/spec/normalize-resource";
-import { FilterEngine } from "./FilterEngine";
 import { ListTable } from "./ListTable";
 import { ListToolbar } from "./ListToolbar";
 import { ListPagination } from "./ListPagination";
@@ -29,7 +28,21 @@ export interface ListEngineProps extends ListProps {
 }
 
 export function ListEngine(props: ListEngineProps) {
-  const { resource, records, query, baseUrl, onBulkDelete, onNavigate, createUrl, mock, relationOptions, onRowClick, editUrl, onImportFile, onExport } = props;
+  const {
+    resource,
+    records,
+    query,
+    baseUrl,
+    onBulkDelete,
+    onNavigate,
+    createUrl,
+    mock,
+    relationOptions,
+    onRowClick,
+    editUrl,
+    onImportFile,
+    onExport,
+  } = props;
   const normalized = useMemo(() => normalizeResource(resource), [resource]);
   const list = normalized.list ?? {};
   const columns = useMemo(() => (list.columns ?? []).filter((c) => !c.invisible), [list.columns]);
@@ -43,13 +56,21 @@ export function ListEngine(props: ListEngineProps) {
 
   // Depends on the current query: after a filter/search/page change the header
   // must navigate from the new query, not the one captured when it was built.
-  const onSort = useCallback((field: string) => {
-    const next = toggleSort({ sort: query.sort, dir: query.dir }, field);
-    navigate({ ...query, sort: next.sort, dir: next.dir, page: 1 });
-  }, [query, navigate]);
+  const onSort = useCallback(
+    (field: string) => {
+      const next = toggleSort({ sort: query.sort, dir: query.dir }, field);
+      navigate({ ...query, sort: next.sort, dir: next.dir, page: 1 });
+    },
+    [query, navigate],
+  );
 
   const { table, setRowSelection, selectedIds, columnCount } = useServerTable({
-    columns, records, query, onSort, showCheckboxes, showSorting,
+    columns,
+    records,
+    query,
+    onSort,
+    showCheckboxes,
+    showSorting,
   });
 
   const canManage = props.canManage ?? true;
@@ -65,7 +86,10 @@ export function ListEngine(props: ListEngineProps) {
   const onRowClickEdit = (record: ResourceRecord, e: React.MouseEvent | React.KeyboardEvent) => {
     const target = e.target as HTMLElement;
     if (target.closest("button, a, input, label, [role='checkbox'], [data-no-row-click]")) return;
-    if (onRowClick) { onRowClick(record); return; }
+    if (onRowClick) {
+      onRowClick(record);
+      return;
+    }
     if (list.recordUrl) {
       navigateTo(resolveRecordUrl(list.recordUrl, record, props.adminUrl, baseUrl), mock, onNavigate);
       return;
@@ -74,9 +98,11 @@ export function ListEngine(props: ListEngineProps) {
       if (isUrlTemplate(list.recordOnClick)) {
         navigateTo(resolveRecordUrl(list.recordOnClick, record, props.adminUrl, baseUrl), mock, onNavigate);
       } else {
-        window.dispatchEvent(new CustomEvent("quaestor:record-click", {
-          detail: { record, expression: list.recordOnClick },
-        }));
+        window.dispatchEvent(
+          new CustomEvent("quaestor:record-click", {
+            detail: { record, expression: list.recordOnClick },
+          }),
+        );
       }
       return;
     }
@@ -104,24 +130,28 @@ export function ListEngine(props: ListEngineProps) {
   const exportable = list.exportable === true;
   const importable = list.importable === true;
 
-  const handleExport = onExport ?? (() => {
-    const params = new URLSearchParams(buildListParams({ ...query, search })).toString();
-    if (mock) return;
-    window.location.assign(`${baseUrl}/export${params ? `?${params}` : ""}`);
-  });
-
-  const handleImport = onImportFile ?? (async (file: File) => {
-    if (mock) return;
-    const body = new FormData();
-    body.append("file", file);
-    const res = await fetch(`${baseUrl}/import`, {
-      method: "POST",
-      body,
-      headers: xsrfHeaders(),
+  const handleExport =
+    onExport ??
+    (() => {
+      const params = new URLSearchParams(buildListParams({ ...query, search })).toString();
+      if (mock) return;
+      window.location.assign(`${baseUrl}/export${params ? `?${params}` : ""}`);
     });
-    if (!res.ok) throw new Error(String(res.status));
-    window.location.reload();
-  });
+
+  const handleImport =
+    onImportFile ??
+    (async (file: File) => {
+      if (mock) return;
+      const body = new FormData();
+      body.append("file", file);
+      const res = await fetch(`${baseUrl}/import`, {
+        method: "POST",
+        body,
+        headers: xsrfHeaders(),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      window.location.reload();
+    });
 
   return (
     <div className="space-y-4">
@@ -146,7 +176,13 @@ export function ListEngine(props: ListEngineProps) {
         onImport={handleImport}
       />
 
-      <ListTable table={table} columnCount={columnCount} rowClickable={rowClickable} onRowClick={onRowClickEdit} noRecordsMessage={list.noRecordsMessage} />
+      <ListTable
+        table={table}
+        columnCount={columnCount}
+        rowClickable={rowClickable}
+        onRowClick={onRowClickEdit}
+        noRecordsMessage={list.noRecordsMessage}
+      />
 
       <ListPagination
         records={records}

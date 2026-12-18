@@ -20,9 +20,12 @@ export interface UrlPolicy {
   base?: string;
 }
 
+// Control characters are exactly what these guards must match.
+// eslint-disable-next-line no-control-regex -- sanitizer intentionally matches ASCII control chars
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 // Browsers ignore ASCII controls/whitespace inside a scheme, so probe a
 // normalized copy: "java\tscript:" must be treated as javascript:.
+// eslint-disable-next-line no-control-regex -- sanitizer intentionally matches ASCII control chars
 const BROWSER_IGNORED = /[\u0000-\u0020\u007f-\u00a0]/g;
 const SCHEME = /^([a-z][a-z0-9+.-]*):/;
 

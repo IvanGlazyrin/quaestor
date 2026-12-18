@@ -5,14 +5,13 @@
  */
 import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { createInertiaApp } from "@inertiajs/react";
+import { createInertiaApp, type ResolvedComponent } from "@inertiajs/react";
 import { CONTRACT_VERSION, type SharedProps } from "@quaestor/spec";
 import { registerBuiltinWidgets } from "./widgets/register-builtins";
 import { installQuaestorRuntime } from "./runtime";
 import ResourceIndex from "./pages/ResourceIndex";
 import ResourceForm from "./pages/ResourceForm";
 import Builder from "./pages/Builder";
-import type { ComponentType } from "react";
 import "./styles/globals.css";
 
 registerBuiltinWidgets();
@@ -24,8 +23,7 @@ installQuaestorRuntime();
 
 /** Outcome of comparing the adapter's shared props with this UI build. */
 export type ContractCheck =
-  | { ok: true; version: number }
-  | { ok: false; reason: "missing" | "mismatch"; expected: number; actual: unknown };
+  { ok: true; version: number } | { ok: false; reason: "missing" | "mismatch"; expected: number; actual: unknown };
 
 /**
  * Compare the `contractVersion` Inertia shared prop sent by the backend
@@ -34,9 +32,7 @@ export type ContractCheck =
  * Missing, non-numeric and mismatched values all fail: an old adapter must
  * never be silently interpreted with a newer contract.
  */
-export function checkContractVersion(
-  sharedProps: { contractVersion?: unknown } | null | undefined,
-): ContractCheck {
+export function checkContractVersion(sharedProps: { contractVersion?: unknown } | null | undefined): ContractCheck {
   const actual = sharedProps?.contractVersion;
   if (typeof actual !== "number") {
     return { ok: false, reason: "missing", expected: CONTRACT_VERSION, actual };
@@ -71,16 +67,16 @@ export function ContractErrorScreen({ check }: { check: ContractCheck }) {
       <div className="w-full max-w-2xl space-y-4 rounded-lg border border-destructive/40 bg-card p-6 shadow-sm">
         <h1 className="text-xl font-semibold text-destructive">Quaestor UI contract mismatch</h1>
         <p className="text-sm text-muted-foreground">
-          The backend adapter and this UI bundle do not speak the same Inertia contract version.
-          The admin panel is not rendered to avoid silently misinterpreting props.
+          The backend adapter and this UI bundle do not speak the same Inertia contract version. The admin panel is not
+          rendered to avoid silently misinterpreting props.
         </p>
         <div className="space-y-1 font-mono text-sm">
           <p>Expected (UI) contract version: {check.expected}</p>
           <p>Received (adapter) contract version: {describeReceived(check)}</p>
         </div>
         <p className="text-sm text-muted-foreground">
-          Rebuild the embedded UI bundle and/or update the backend adapter so both ship
-          CONTRACT_VERSION {check.expected}.
+          Rebuild the embedded UI bundle and/or update the backend adapter so both ship CONTRACT_VERSION{" "}
+          {check.expected}.
         </p>
       </div>
     </div>
@@ -101,7 +97,8 @@ export function ContractGate({
 }
 
 // Inertia page components keyed by component name returned by the backend.
-const pages: Record<string, ComponentType<any>> = {
+// ResolvedComponent is Inertia's own contract for a page component.
+const pages: Record<string, ResolvedComponent> = {
   ResourceIndex,
   ResourceForm,
   Builder,
@@ -112,7 +109,6 @@ createInertiaApp({
   resolve: (name: string) => {
     const page = pages[name];
     if (!page) {
-      // eslint-disable-next-line no-console
       console.error(`[quaestor] unknown Inertia page: ${name}`);
       return pages.ResourceIndex;
     }

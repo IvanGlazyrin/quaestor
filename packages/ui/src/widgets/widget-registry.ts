@@ -32,9 +32,13 @@ export interface WidgetProps<V = unknown> {
   renderRelationManager?: () => React.ReactNode;
 }
 
+// `any` is deliberate: the registry is heterogeneous, and a narrower default
+// (unknown/never) breaks assignment of concrete widgets under props contravariance.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- heterogeneous widget registry, mirrors React's own ElementType<any>
 export type WidgetComponent<V = any> = ComponentType<WidgetProps<V>>;
 
 export class WidgetRegistry {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- stores widgets with different value types
   private widgets = new Map<string, WidgetComponent<any>>();
 
   register(type: string, component: WidgetComponent): this {

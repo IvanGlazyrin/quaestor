@@ -28,7 +28,7 @@ describe("Builder page", () => {
   });
 
   it("scaffolds resource from table and persists Navigation + Permissions with YAML", async () => {
-    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
       if (url === "/admin/builder/resource") {
         return {
           ok: true,
@@ -38,7 +38,12 @@ describe("Builder page", () => {
       if (url === "/admin/builder/permissions") {
         return {
           ok: true,
-          json: async () => ({ permissions: [{ key: "sensors.view", label: "View", action: "view" }, { key: "sensors.manage", label: "Manage", action: "manage" }] }),
+          json: async () => ({
+            permissions: [
+              { key: "sensors.view", label: "View", action: "view" },
+              { key: "sensors.manage", label: "Manage", action: "manage" },
+            ],
+          }),
         } as Response;
       }
       return { ok: true, json: async () => ({}) } as Response;
@@ -68,10 +73,7 @@ describe("Builder page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Сохранить YAML" }));
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        "/admin/builder/resource",
-        expect.objectContaining({ method: "POST" }),
-      );
+      expect(fetchMock).toHaveBeenCalledWith("/admin/builder/resource", expect.objectContaining({ method: "POST" }));
     });
 
     const saveCall = fetchMock.mock.calls.find(([u]) => u === "/admin/builder/resource")!;
@@ -95,7 +97,13 @@ describe("Builder page", () => {
         return { ok: true, json: async () => ({ tables: [{ name: "devices", columns: [] }] }) } as Response;
       }
       if (url === "/admin/builder/introspect") {
-        return { ok: true, json: async () => ({ name: "devices", columns: [{ name: "id", dbType: "bigint", type: "number", nullable: false, primary: true }] }) } as Response;
+        return {
+          ok: true,
+          json: async () => ({
+            name: "devices",
+            columns: [{ name: "id", dbType: "bigint", type: "number", nullable: false, primary: true }],
+          }),
+        } as Response;
       }
       return { ok: true, json: async () => ({}) } as Response;
     });
