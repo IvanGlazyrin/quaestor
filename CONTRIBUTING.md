@@ -62,6 +62,14 @@ npx.cmd prettier --write path/to/changed-file.ts
 Do not mass-reformat unrelated files in a feature change - it hides the real
 diff. A full-repository reformat is planned as a separate change.
 
+## i18n overrides
+
+Backends may send flat `translations` overrides in the Inertia shared props.
+Prefer overriding by translation key (e.g. `common.save`): an override keyed
+by the canonical Russian text (e.g. `Сохранить`) applies to **every** key whose
+Russian source text is identical - `Удалить`, for example, is shared by
+`common.remove` and `bulk.confirm`, so a text override changes both.
+
 ## Agent workflow
 
 This repository uses a multi-agent wave workflow (canon:

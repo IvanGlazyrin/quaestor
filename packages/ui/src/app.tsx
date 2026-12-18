@@ -23,19 +23,24 @@ installQuaestorRuntime();
 
 /** Outcome of comparing the adapter's shared props with this UI build. */
 export type ContractCheck =
-  { ok: true; version: number } | { ok: false; reason: "missing" | "mismatch"; expected: number; actual: unknown };
+  | { ok: true; version: number }
+  | { ok: false; reason: "missing" | "invalid" | "mismatch"; expected: number; actual: unknown };
 
 /**
  * Compare the `contractVersion` Inertia shared prop sent by the backend
  * adapter with the version this UI bundle was built against.
  *
  * Missing, non-numeric and mismatched values all fail: an old adapter must
- * never be silently interpreted with a newer contract.
+ * never be silently interpreted with a newer contract. The reason mirrors
+ * what the error screen prints (`missing` / `invalid (...)` / the version).
  */
 export function checkContractVersion(sharedProps: { contractVersion?: unknown } | null | undefined): ContractCheck {
   const actual = sharedProps?.contractVersion;
-  if (typeof actual !== "number") {
+  if (actual == null) {
     return { ok: false, reason: "missing", expected: CONTRACT_VERSION, actual };
+  }
+  if (typeof actual !== "number") {
+    return { ok: false, reason: "invalid", expected: CONTRACT_VERSION, actual };
   }
   if (actual !== CONTRACT_VERSION) {
     return { ok: false, reason: "mismatch", expected: CONTRACT_VERSION, actual };
@@ -44,7 +49,7 @@ export function checkContractVersion(sharedProps: { contractVersion?: unknown } 
 }
 
 function describeReceived(check: Extract<ContractCheck, { ok: false }>): string {
-  if (check.actual === undefined) return "missing";
+  if (check.reason === "missing") return "missing";
   if (typeof check.actual !== "number") {
     const rendered = JSON.stringify(check.actual);
     return `invalid (${rendered ?? String(check.actual)})`;

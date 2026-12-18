@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { I18nProvider } from "@/lib/i18n";
 import { FilterEngine } from "./FilterEngine";
 import type { FilterSchema } from "@quaestor/spec";
@@ -230,5 +231,68 @@ describe("FilterEngine", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("pairs visible labels with their controls via htmlFor/id (N3)", async () => {
+    const user = userEvent.setup();
+    render(
+      <FilterEngine
+        filters={[
+          { name: "q", label: "Поиск", type: "text" },
+          { name: "period", label: "Период", type: "daterange" },
+        ]}
+        value={{}}
+        onChange={() => {}}
+      />,
+    );
+    const textbox = screen.getByRole("textbox");
+    await user.click(screen.getByText("Поиск"));
+    expect(textbox).toHaveFocus();
+
+    // daterange labels the from/to inputs through the first one.
+    const from = screen.getByLabelText("Период: с");
+    await user.click(screen.getByText("Период"));
+    expect(from).toHaveFocus();
+  });
+
+  it("labels nested filter groups with their heading (N3)", () => {
+    render(
+      <FilterEngine
+        filters={[
+          {
+            name: "meta",
+            label: "Метаданные",
+            type: "group",
+            filters: [{ name: "code", label: "Код", type: "text" }],
+          },
+        ]}
+        value={{}}
+        onChange={() => {}}
+      />,
+    );
+    const group = screen.getByRole("group", { name: "Метаданные" });
+    expect(group).toHaveAttribute("aria-labelledby");
+    expect(group).toHaveAccessibleName("Метаданные");
+    expect(screen.getByText("Метаданные")).toHaveAttribute("id", group.getAttribute("aria-labelledby"));
+  });
+
+  it("keeps control ids unique across two FilterEngine instances (N3)", async () => {
+    const user = userEvent.setup();
+    const single: FilterSchema[] = [{ name: "q", label: "Поиск", type: "text" }];
+    render(
+      <>
+        <FilterEngine filters={single} value={{}} onChange={() => {}} />
+        <FilterEngine filters={single} value={{}} onChange={() => {}} />
+      </>,
+    );
+    const [first, second] = screen.getAllByRole("textbox");
+    expect(first!.id).toBeTruthy();
+    expect(first!.id).not.toBe(second!.id);
+
+    const [firstLabel, secondLabel] = screen.getAllByText("Поиск");
+    expect(firstLabel).toHaveAttribute("for", first!.id);
+    expect(secondLabel).toHaveAttribute("for", second!.id);
+    await user.click(secondLabel!);
+    expect(second).toHaveFocus();
   });
 });

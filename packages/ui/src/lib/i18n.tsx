@@ -42,6 +42,8 @@ export const ru = {
   "nav.open": "Открыть навигацию",
   "nav.expand": "Развернуть {label}",
   "nav.collapse": "Свернуть {label}",
+  "breadcrumb.label": "Навигационная цепочка",
+  "breadcrumb.more": "Ещё",
   "repeater.empty": "Нет элементов.",
   "repeater.add": "Добавить",
   "bulk.deleteSelected": "Удалить выбранные ({count})",
@@ -151,6 +153,8 @@ export const en: Record<TranslationKey, string> = {
   "nav.open": "Open navigation",
   "nav.expand": "Expand {label}",
   "nav.collapse": "Collapse {label}",
+  "breadcrumb.label": "Breadcrumb",
+  "breadcrumb.more": "More",
   "repeater.empty": "No items.",
   "repeater.add": "Add",
   "bulk.deleteSelected": "Delete selected ({count})",
@@ -234,6 +238,10 @@ export function localeDictionary(locale = "ru"): Record<string, string> {
 /**
  * Resolve a key against a dictionary, then apply overrides. Overrides may
  * target the key or the canonical Russian source text (stable across locales).
+ *
+ * Prefer overriding by key. A text override matches EVERY key whose canonical
+ * Russian text is identical: "Удалить" is shared by `common.remove` and
+ * `bulk.confirm`, so `{ "Удалить": "…" }` replaces both at once.
  */
 function resolveTemplate(key: string, dict: Record<string, string>, overrides?: TranslationOverrides): string {
   const canonical = ru[key as TranslationKey] ?? key;

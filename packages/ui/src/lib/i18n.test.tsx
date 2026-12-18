@@ -1,6 +1,12 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { I18nProvider, useT, translate } from "./i18n";
+import {
+  Breadcrumb,
+  BreadcrumbEllipsis,
+  BreadcrumbItem,
+  BreadcrumbList,
+} from "@/components/ui/breadcrumb";
 
 function Probe() {
   const t = useT();
@@ -42,5 +48,35 @@ describe("i18n", () => {
 
   it("keeps unknown keys visible instead of dropping them", () => {
     expect(translate("no.such.key")).toBe("no.such.key");
+  });
+
+  it("localizes the breadcrumb landmark and ellipsis in English (N1)", () => {
+    render(
+      <I18nProvider locale="en">
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbEllipsis />
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toBeInTheDocument();
+    expect(screen.getByText("More")).toBeInTheDocument();
+  });
+
+  it("defaults the breadcrumb landmark and ellipsis to Russian (N1)", () => {
+    render(
+      <Breadcrumb>
+        <BreadcrumbList>
+          <BreadcrumbItem>
+            <BreadcrumbEllipsis />
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>,
+    );
+    expect(screen.getByRole("navigation", { name: "Навигационная цепочка" })).toBeInTheDocument();
+    expect(screen.getByText("Ещё")).toBeInTheDocument();
   });
 });

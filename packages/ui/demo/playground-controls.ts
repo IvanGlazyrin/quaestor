@@ -167,8 +167,8 @@ export const PLAYGROUND_CONTROLS: Record<PlaygroundWidgetType, ControlDef[]> = {
   relation: [
     { path: "options", kind: "options", label: "Options", hint: "One `value: label` per line.", initial: "1: Alice\n2: Bob\n3: Carol" },
     { path: "multiple", kind: "boolean", label: "Multiple", initial: false },
-    { path: "labelField", kind: "text", label: "Label field", initial: "name" },
-    { path: "valueField", kind: "text", label: "Value field", initial: "id" },
+    { path: "labelField", kind: "text", label: "Label field", hint: "Used by the server to build options; the preview keeps its own options.", initial: "name" },
+    { path: "valueField", kind: "text", label: "Value field", hint: "Used by the server to build options; the preview keeps its own options.", initial: "id" },
     { path: "disabled", kind: "boolean", label: "Disabled", initial: false },
   ],
   fileupload: [
@@ -249,9 +249,12 @@ export function buildSchema(type: string, values: ControlValues): FieldSchema {
       case "boolean":
         schema[def.path] = Boolean(value);
         break;
-      case "number":
-        if (value !== "" && value != null) schema[def.path] = Number(value);
+      case "number": {
+        if (value === "" || value == null) break;
+        const numeric = Number(value);
+        if (Number.isFinite(numeric)) schema[def.path] = numeric;
         break;
+      }
       case "note":
         break;
       default: {
@@ -286,8 +289,13 @@ export function parseOptions(raw: string): Record<string, string> {
     const trimmed = line.trim();
     if (!trimmed) continue;
     const sep = trimmed.indexOf(":");
-    if (sep === -1) out[trimmed] = trimmed;
-    else out[trimmed.slice(0, sep).trim()] = trimmed.slice(sep + 1).trim();
+    if (sep === -1) {
+      out[trimmed] = trimmed;
+      continue;
+    }
+    const key = trimmed.slice(0, sep).trim();
+    if (!key) continue;
+    out[key] = trimmed.slice(sep + 1).trim();
   }
   return out;
 }
@@ -300,7 +308,7 @@ export function parseFields(raw: string): Record<string, FieldSchema> {
     if (!trimmed) continue;
     const [name, type = "text"] = trimmed.split(":").map((part) => part.trim());
     if (!name) continue;
-    out[name] = { type, label: capitalize(name) };
+    out[name] = { type: type || "text", label: capitalize(name) };
   }
   return out;
 }
