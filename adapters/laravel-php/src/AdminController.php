@@ -9,15 +9,12 @@ use Inertia\Inertia;
 /** Universal schema-driven CRUD controller. No per-resource controllers needed. */
 class AdminController
 {
-    /** Inertia contract version shared with the UI (spec/inertia-contract.ts). */
-    private const CONTRACT_VERSION = 1;
-
     public function __construct(private SchemaLoader $loader) {}
 
     /** Attach the contract version to every Inertia page payload. */
     private function shared(array $props): array
     {
-        return ['contractVersion' => self::CONTRACT_VERSION] + $props;
+        return Contract::props($props);
     }
 
     private function resource(string $resource): array

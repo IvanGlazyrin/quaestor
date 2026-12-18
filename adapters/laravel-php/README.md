@@ -107,6 +107,7 @@ php -d zend.assertions=1 tests/PermissionMiddlewareTest.php
 php -d zend.assertions=1 tests/QueryBuilderTest.php
 php -d zend.assertions=1 tests/RoutingTest.php
 php -d zend.assertions=1 tests/AssetServingTest.php
+php -d zend.assertions=1 tests/ContractTest.php
 ```
 
 `symfony/yaml` is optional: `SchemaLoaderTest` skips the YAML parsing section

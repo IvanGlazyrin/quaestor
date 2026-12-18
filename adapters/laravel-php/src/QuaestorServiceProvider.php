@@ -100,10 +100,10 @@ class QuaestorServiceProvider extends ServiceProvider
     private function handler(string $action)
     {
         if ($action === 'builder') {
-            return fn () => inertia('Builder', [
+            return fn () => inertia('Builder', Contract::props([
                 'environment' => $this->app->environment(),
                 'tables' => [],
-            ]);
+            ]));
         }
 
         return [AdminController::class, $action];
