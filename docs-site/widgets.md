@@ -18,9 +18,9 @@ component.
 
 <WidgetPreview />
 
-The preview renders the standalone demo set; `fileupload`, `url`, `media`,
-`attachOne` and `attachMany` are not part of it - see the tables below for
-their options.
+The preview above renders the standalone demo set; `fileupload`, `url`, `media`,
+`attachOne` and `attachMany` are not part of it (the per-widget playgrounds
+below cover `fileupload`) - see the tables for their options.
 
 ## Available widgets
 
