@@ -1,6 +1,7 @@
 /** Pure schema helpers for FormEngine (SOLID: separate from rendering + transport). */
 import type { Resolver } from "react-hook-form";
 import type { FieldSchema, FormFields, FormProps, FormSchema } from "@quaestor/spec";
+import { type TFunction } from "@/lib/i18n";
 /** Flatten every field across fields + tabs + secondaryTabs. */
 export declare function flattenFields(form?: FormSchema): Array<[string, FieldSchema]>;
 /**
@@ -31,7 +32,8 @@ export declare function fieldVisibleForMode(schema: FieldSchema, mode: FormProps
 /** Drop fields that don't render in this mode (used by both rendering and validation). */
 export declare function filterFieldsForMode(fields: FormFields, mode: FormProps["mode"]): FormFields;
 /** RHF resolver applying Laravel-style rules from schema (incl. nested fields).
- * Skips fields that are hidden by mode or by `dependsOn`/`trigger` conditions. */
-export declare function makeResolver(form: FormSchema | undefined, mode?: FormProps["mode"]): Resolver;
+ * Skips fields that are hidden by mode or by `dependsOn`/`trigger` conditions.
+ * `t` is the locale-bound translator; without it messages fall back to Russian. */
+export declare function makeResolver(form: FormSchema | undefined, mode?: FormProps["mode"], t?: TFunction): Resolver;
 export declare function setNested(obj: Record<string, unknown>, path: string, val: unknown): void;
 export declare function firstKey(obj: Record<string, unknown>): string;
