@@ -56,7 +56,39 @@ function normalize(text) {
 const SOURCE_EXTENSIONS = /\.(?:[cm]?[jt]sx?|json|css|md)$/;
 
 /**
- * Compare the embedded sourcemap's sourcesContent with the working tree.
+ * App sources that feed the embedded bundle. The embedded sourcemap only lists
+ * what the old build saw, so a source added since then is invisible in
+ * `map.sources` - these roots are walked separately.
+ */
+const APP_SOURCES = resolve(root, "packages/ui/src");
+
+/**
+ * Files under APP_SOURCES that are deliberately not part of the app bundle:
+ * tests and helpers, declarations, stylesheets (emitted as style.css), the
+ * library/demo entries, and modules only reachable from tests or the library
+ * build (src/app.tsx never imports them).
+ */
+const NOT_IN_APP_BUNDLE = [
+  /[\\/](?:test|__tests__)[\\/]/,
+  /\.(?:test|spec)\.[^\\/]+$/,
+  /\.d\.ts$/,
+  /\.css$/,
+  /[\\/]src[\\/](?:index|main)\.tsx?$/,
+  /[\\/]components[\\/]ui[\\/](?:collapsible|drawer|dropdown-menu|separator|skeleton)\.tsx$/,
+  /[\\/]layout[\\/]navigation-rendering\.ts$/,
+  /[\\/]lib[\\/]utils\.ts$/,
+];
+
+/**
+ * Case-insensitive posix key for a source file: the map stores paths relative
+ * to the build output, and Windows checkouts resolve them with their own case.
+ */
+function sourceKey(file) {
+  return resolve(file).replace(/\\/g, "/").toLowerCase();
+}
+
+/**
+ * Compare the embedded sourcemap with the working tree.
  * Paths in the map are relative to packages/ui/dist (where it was generated).
  * Returns human-readable problems; empty means the bundle matches sources.
  */
@@ -71,13 +103,15 @@ async function staleSources() {
   const problems = [];
   const sources = map.sources ?? [];
   const contents = map.sourcesContent ?? [];
+  const bundled = new Set();
   for (let i = 0; i < sources.length; i++) {
-    const embedded = contents[i];
-    if (embedded == null) continue;
     const file = resolve(source, sources[i]);
     const rel = relative(root, file);
     if (rel.startsWith("..") || rel.split(/[\\/]/).includes("node_modules")) continue;
     if (!SOURCE_EXTENSIONS.test(file)) continue;
+    bundled.add(sourceKey(file));
+    const embedded = contents[i];
+    if (embedded == null) continue;
     let current;
     try {
       current = await readFile(file, "utf8");
@@ -86,6 +120,14 @@ async function staleSources() {
       continue;
     }
     if (normalize(current) !== normalize(embedded)) problems.push(`source changed: ${rel}`);
+  }
+  // A new source never made it into the old bundle, so it has no map entry and
+  // the loop above cannot see it. Every app source must be listed instead.
+  for (const file of await walk(APP_SOURCES)) {
+    if (!SOURCE_EXTENSIONS.test(file) || NOT_IN_APP_BUNDLE.some((re) => re.test(file))) continue;
+    if (!bundled.has(sourceKey(file))) {
+      problems.push(`source not in embedded bundle: ${relative(root, file)}`);
+    }
   }
   return problems;
 }
