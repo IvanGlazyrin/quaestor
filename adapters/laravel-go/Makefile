@@ -10,8 +10,8 @@ build-ui:
 	cd $(UI_SRC) && npm run build
 
 embed: build-ui
-	mkdir -p ui/dist
-	cp -r $(UI_SRC)/dist/* ui/dist/
+	# Canonical sync: copies only the served subset (no lib/, no sourcemaps) and writes the source manifest.
+	node $(CURDIR)/../../scripts/sync-ui-assets.mjs
 
 test:
 	go test ./...
