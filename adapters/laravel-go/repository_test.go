@@ -1,9 +1,12 @@
 package laravelgo
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 )
 
@@ -95,5 +98,104 @@ func TestSQLRepositoryBulkDeleteSuccess(t *testing.T) {
 	}
 	if err := repo.BulkDelete(ctx, intResource(), nil); err != nil {
 		t.Fatalf("empty bulk delete: %v", err)
+	}
+}
+
+// execAll runs setup statements, failing the test on the first error.
+func execAll(t *testing.T, db *sql.DB, stmts ...string) {
+	t.Helper()
+	for _, stmt := range stmts {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+}
+
+// assertPreloaded checks that the first listed record carries rel as a nested
+// row and returns it.
+func assertPreloaded(t *testing.T, records []map[string]any, rel string) map[string]any {
+	t.Helper()
+	if len(records) != 1 {
+		t.Fatalf("records = %d, want 1", len(records))
+	}
+	got, ok := records[0][rel].(map[string]any)
+	if !ok {
+		t.Fatalf("%s relation not preloaded: %#v", rel, records[0])
+	}
+	return got
+}
+
+func TestPreloadRelationsIrregularPlural(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewSQLRepository(db, DialectMySQL)
+	ctx := context.Background()
+	execAll(t, db,
+		`CREATE TABLE categories (id INTEGER PRIMARY KEY, name TEXT)`,
+		`INSERT INTO categories (id, name) VALUES (1, 'News')`,
+		`ALTER TABLE todos ADD COLUMN category_id INTEGER`,
+		`INSERT INTO todos (serial, category_id) VALUES ('a', 1)`,
+	)
+
+	// Only a relation column: the schema carries no table, so the preload has
+	// to pluralize "category" as "categories" (not "categorys").
+	res := intResource()
+	res.List.Columns = append(res.List.Columns, Column{Name: "category.name", Relation: "category"})
+
+	records, _, err := repo.List(ctx, res, ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{}})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if got := assertPreloaded(t, records, "category"); got["name"] != "News" {
+		t.Fatalf("category.name = %v, want News", got["name"])
+	}
+}
+
+func TestPreloadRelationsDeclaredModelTable(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewSQLRepository(db, DialectMySQL)
+	ctx := context.Background()
+	execAll(t, db,
+		`CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT)`,
+		`INSERT INTO people (id, name) VALUES (7, 'Ada')`,
+		`ALTER TABLE todos ADD COLUMN person_id INTEGER`,
+		`INSERT INTO todos (serial, person_id) VALUES ('a', 7)`,
+	)
+
+	// "person" -> "people" cannot be derived by pluralization: the schema
+	// relation field's `model` names the related table explicitly.
+	res := intResource()
+	res.List.Columns = append(res.List.Columns, Column{Name: "person.name", Relation: "person"})
+	res.Form.Fields["person"] = FieldSchema{Type: "relation", Relation: "person", Model: "people"}
+
+	records, _, err := repo.List(ctx, res, ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{}})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if got := assertPreloaded(t, records, "person"); got["name"] != "Ada" {
+		t.Fatalf("person.name = %v, want Ada", got["name"])
+	}
+}
+
+func TestPreloadRelationsLogsMissingRelatedTable(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewSQLRepository(db, DialectMySQL)
+	var buf bytes.Buffer
+	repo.Logger = slog.New(slog.NewTextHandler(&buf, nil))
+	ctx := context.Background()
+	execAll(t, db,
+		`ALTER TABLE todos ADD COLUMN widget_id INTEGER`,
+		`INSERT INTO todos (serial, widget_id) VALUES ('a', 7)`,
+	)
+
+	// No `widget`/`widgets` table: the preload fails, and the failure must be
+	// logged instead of silently leaving the relation column empty.
+	res := intResource()
+	res.List.Columns = append(res.List.Columns, Column{Name: "widget.name", Relation: "widget"})
+
+	if _, _, err := repo.List(ctx, res, ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{}}); err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if got := buf.String(); !strings.Contains(got, "widget") {
+		t.Fatalf("failed preload was not logged, log = %q", got)
 	}
 }

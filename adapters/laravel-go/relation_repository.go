@@ -16,7 +16,26 @@ type RelationContext struct {
 	// Related is the related resource schema when Manager.Resource resolves;
 	// used to whitelist create/update payloads.
 	Related *Resource
+	// Limit/Offset page Related and Available (SQL LIMIT/OFFSET). Limit <= 0
+	// means defaultRelationLimit and is capped at maxRelationLimit; Offset < 0
+	// means 0.
+	Limit  int
+	Offset int
+	// Search filters Available by a case-insensitive substring of the label or
+	// value (parameterized LIKE).
+	Search string
+	// allRows disables paging for internal reads that must see every row
+	// (Sync diffing, ownership checks). Only this package sets it.
+	allRows bool
 }
+
+const (
+	// defaultRelationLimit bounds Related/Available responses: unbounded reads
+	// stop the relation form from opening on large tables.
+	defaultRelationLimit = 50
+	// maxRelationLimit caps perPage overrides coming from the HTTP query.
+	maxRelationLimit = 200
+)
 
 // RelationRepository manages related records for RelationManager.
 // ISP: an optional capability; Repository does not include it, so fakes stay small.
@@ -86,6 +105,72 @@ func (rc RelationContext) ownerMorphType() string {
 	return rc.Owner.Resource
 }
 
+// page resolves the effective LIMIT/OFFSET for Related/Available; limit 0
+// means the query stays unpaged (internal full reads only).
+func (rc RelationContext) page() (limit, offset int) {
+	if rc.allRows {
+		return 0, 0
+	}
+	limit = rc.Limit
+	if limit <= 0 {
+		limit = defaultRelationLimit
+	}
+	if limit > maxRelationLimit {
+		limit = maxRelationLimit
+	}
+	offset = rc.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	return limit, offset
+}
+
+// appendLimit adds a parameterized LIMIT/OFFSET clause; limit <= 0 leaves the
+// query untouched.
+func appendLimit(d Dialect, sqlStr string, args []any, limit, offset int) (string, []any) {
+	if limit <= 0 {
+		return sqlStr, args
+	}
+	n := len(args)
+	sqlStr += fmt.Sprintf(" LIMIT %s OFFSET %s", placeholder(d, n+1), placeholder(d, n+2))
+	return sqlStr, append(args, limit, offset)
+}
+
+// textCast renders an expression as text so LIKE also works on numeric keys
+// (Postgres rejects LIKE on an integer column).
+func textCast(d Dialect, expr string) string {
+	if d == DialectMySQL {
+		return "CAST(" + expr + " AS CHAR)"
+	}
+	return "CAST(" + expr + " AS TEXT)"
+}
+
+// likeEscaper escapes LIKE metacharacters in a literal search term; the
+// queries pair it with ESCAPE '!'. A backslash escape character is avoided
+// because it needs dialect-specific string quoting: MySQL treats it as an
+// escape inside string literals, SQLite and Postgres (with standard strings)
+// do not.
+var likeEscaper = strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
+
+// orderByRelated builds an ORDER BY over the given columns of the `r` alias,
+// always tie-breaking on id. Label/value columns come from the schema and are
+// not necessarily unique, and LIMIT/OFFSET paging over a partial order may
+// repeat or drop rows between pages. id is the row identity the adapter
+// assumes everywhere (belongsTo, CreateRelated, DeleteRelated address rows by
+// id), so a related table without an id column is not supported.
+func orderByRelated(d Dialect, cols ...string) string {
+	parts := make([]string, 0, len(cols)+1)
+	hasID := false
+	for _, c := range cols {
+		parts = append(parts, "r."+quoteIdent(d, c))
+		hasID = hasID || c == "id"
+	}
+	if !hasID {
+		parts = append(parts, "r."+quoteIdent(d, "id"))
+	}
+	return " ORDER BY " + strings.Join(parts, ", ")
+}
+
 // relatedSafeColumns whitelists create/update payload keys for the related
 // resource. Uses the related resource schema when resolvable; otherwise falls
 // back to the declarative relation columns (label, FK, morph type).
@@ -131,6 +216,9 @@ func (r *SQLRepository) Related(ctx context.Context, rc RelationContext) ([]map[
 			sqlStr += fmt.Sprintf(" AND p.%s = %s", quoteIdent(d, m.MorphName+"_type"), placeholder(d, 2))
 			args = append(args, rc.ownerMorphType())
 		}
+		sqlStr += orderByRelated(d, m.relatedKey())
+		limit, offset := rc.page()
+		sqlStr, args = appendLimit(d, sqlStr, args, limit, offset)
 		rows, err := r.db().QueryContext(ctx, sqlStr, args...)
 		if err != nil {
 			return nil, err
@@ -151,6 +239,14 @@ func (r *SQLRepository) Related(ctx context.Context, rc RelationContext) ([]map[
 			sqlStr += fmt.Sprintf(" AND %s = %s", quoteIdent(d, m.MorphName+"_type"), placeholder(d, 2))
 			args = append(args, rc.ownerMorphType())
 		}
+		// Stable LIMIT/OFFSET paging needs a unique sort key: ORDER BY id. This
+		// assumes the related table has an `id` primary key, like the rest of
+		// the adapter (belongsTo, CreateRelated and DeleteRelated address rows
+		// by id). The manager's relatedKey is not used because it need not be
+		// unique.
+		sqlStr += " ORDER BY " + quoteIdent(d, "id")
+		limit, offset := rc.page()
+		sqlStr, args = appendLimit(d, sqlStr, args, limit, offset)
 		rows, err := r.db().QueryContext(ctx, sqlStr, args...)
 		if err != nil {
 			return nil, err
@@ -214,7 +310,21 @@ func (r *SQLRepository) Available(ctx context.Context, rc RelationContext) ([]Op
 		sqlStr += fmt.Sprintf(" AND p.%s = %s", quoteIdent(d, m.MorphName+"_type"), placeholder(d, 2))
 		args = append(args, rc.ownerMorphType())
 	}
-	sqlStr += ") ORDER BY r." + quoteIdent(d, m.relatedLabel())
+	sqlStr += ")"
+	if s := strings.TrimSpace(rc.Search); s != "" {
+		like := "%" + likeEscaper.Replace(strings.ToLower(s)) + "%"
+		n := len(args)
+		// ESCAPE '!' makes % and _ from the term literal. Note SQLite's
+		// LOWER() folds ASCII only, so non-ASCII text (e.g. Cyrillic) is
+		// matched case-sensitively there; MySQL/Postgres fold per collation.
+		sqlStr += fmt.Sprintf(" AND (LOWER(%s) LIKE %s ESCAPE '!' OR LOWER(%s) LIKE %s ESCAPE '!')",
+			textCast(d, "r."+quoteIdent(d, m.relatedLabel())), placeholder(d, n+1),
+			textCast(d, "r."+quoteIdent(d, m.relatedKey())), placeholder(d, n+2))
+		args = append(args, like, like)
+	}
+	sqlStr += orderByRelated(d, m.relatedLabel(), m.relatedKey())
+	limit, offset := rc.page()
+	sqlStr, args = appendLimit(d, sqlStr, args, limit, offset)
 	rows, err := r.db().QueryContext(ctx, sqlStr, args...)
 	if err != nil {
 		return nil, err
@@ -308,6 +418,9 @@ func (r *SQLRepository) Detach(ctx context.Context, rc RelationContext, relatedI
 }
 
 func (r *SQLRepository) Sync(ctx context.Context, rc RelationContext, relatedIDs []string, pivot map[string]map[string]any) error {
+	// Diffing needs the full attached set: paging here would re-attach rows
+	// beyond the first page.
+	rc.allRows = true
 	current, err := r.Related(ctx, rc)
 	if err != nil {
 		return err
@@ -546,6 +659,8 @@ func (r *SQLRepository) resolveOwnedRelated(ctx context.Context, rc RelationCont
 		// type. Callers address the row either by its `id` (the relation UI)
 		// or by the related-key value stored in the pivot (Sync/attach
 		// clients); accept either and canonicalize both forms.
+		// Ownership must not be paged: the addressed row can be anywhere.
+		rc.allRows = true
 		rows, err := r.Related(ctx, rc)
 		if err != nil {
 			return "", "", false, err

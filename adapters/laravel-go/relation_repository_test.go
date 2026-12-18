@@ -2,6 +2,7 @@ package laravelgo
 
 import (
 	"context"
+	"fmt"
 	"testing"
 )
 
@@ -714,6 +715,317 @@ func TestRelationRepositoryPivotCustomValueUpdateDelete(t *testing.T) {
 	}
 	if err := db.QueryRow(`SELECT COUNT(*) FROM todo_project WHERE todo_id = 10 AND project_code = 'P1'`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("pivot row not detached on delete: count=%d err=%v", n, err)
+	}
+}
+
+// relationPageDB seeds `tags` with n rows and attaches the first `attached`
+// of them to owner 10 through todo_tag.
+func relationPageDB(t *testing.T, tags, attached int) (*SQLRepository, RelationContext) {
+	t.Helper()
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`CREATE TABLE todo_tag (todo_id INTEGER, tag_id INTEGER, UNIQUE(todo_id, tag_id))`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 1; i <= tags; i++ {
+		if _, err := db.Exec(`INSERT INTO tags (id, name) VALUES (?, ?)`, i, fmt.Sprintf("tag-%03d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 1; i <= attached; i++ {
+		if _, err := db.Exec(`INSERT INTO todo_tag (todo_id, tag_id) VALUES (10, ?)`, i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := RelationManager{Kind: "belongsToMany", RelatedTable: "tags", LabelField: "name", ValueField: "id",
+		PivotTable: "todo_tag", PivotForeignKey: "todo_id", PivotRelatedKey: "tag_id"}
+	rc := RelationContext{Manager: &m, Owner: &Resource{Resource: "todos", Table: "todos"}, OwnerID: "10"}
+	return NewSQLRepository(db, DialectMySQL), rc
+}
+
+func TestRelationRepositoryAvailableIsLimited(t *testing.T) {
+	// A13: Available used to load every unattached row of the table; the
+	// default must stay bounded so a large table cannot stall the form.
+	repo, rc := relationPageDB(t, 300, 0)
+	got, err := repo.Available(context.Background(), rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != defaultRelationLimit {
+		t.Fatalf("default Available = %d rows, want %d", len(got), defaultRelationLimit)
+	}
+}
+
+func TestRelationRepositoryAvailablePagingAndCap(t *testing.T) {
+	repo, rc := relationPageDB(t, 300, 1) // tag 1 attached -> available starts at 2
+	ctx := context.Background()
+
+	rc.Limit = 10
+	got, err := repo.Available(ctx, rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 10 || toString(got[0].Value) != "2" {
+		t.Fatalf("perPage=10: got %d rows, first=%v", len(got), got[0].Value)
+	}
+
+	rc.Offset = 10
+	got, _ = repo.Available(ctx, rc)
+	if len(got) != 10 || toString(got[0].Value) != "12" {
+		t.Fatalf("offset=10: got %d rows, first=%v", len(got), got[0].Value)
+	}
+
+	// A caller-provided perPage is capped.
+	rc.Limit, rc.Offset = 10000, 0
+	got, _ = repo.Available(ctx, rc)
+	if len(got) != maxRelationLimit {
+		t.Fatalf("perPage above the cap = %d rows, want %d", len(got), maxRelationLimit)
+	}
+
+	// Non-positive values fall back to the defaults.
+	rc.Limit, rc.Offset = -5, -5
+	got, _ = repo.Available(ctx, rc)
+	if len(got) != defaultRelationLimit || toString(got[0].Value) != "2" {
+		t.Fatalf("negative limit/offset: got %d rows, first=%v", len(got), got[0].Value)
+	}
+
+	// Internal reads can still see every row.
+	rc.allRows = true
+	got, _ = repo.Available(ctx, rc)
+	if len(got) != 299 {
+		t.Fatalf("allRows Available = %d rows, want 299", len(got))
+	}
+}
+
+func TestRelationRepositoryAvailableSearch(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`CREATE TABLE todo_tag (todo_id INTEGER, tag_id INTEGER)`,
+		`INSERT INTO tags (id, name) VALUES (1, 'Alpha'), (2, 'Beta'), (3, 'Gamma'), (4, 'delta')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	m := RelationManager{Kind: "belongsToMany", RelatedTable: "tags", LabelField: "name", ValueField: "id",
+		PivotTable: "todo_tag", PivotForeignKey: "todo_id", PivotRelatedKey: "tag_id"}
+	rc := RelationContext{Manager: &m, Owner: &Resource{Resource: "todos", Table: "todos"}, OwnerID: "10"}
+	ctx := context.Background()
+
+	cases := []struct {
+		search string
+		want   []string
+	}{
+		{"et", []string{"2"}},   // label substring
+		{"BETA", []string{"2"}}, // case-insensitive
+		{"4", []string{"4"}},    // value (numeric key) match
+		{"zzz", nil},            // no match
+		{"' OR '1'='1", nil},    // parameterized: injection text is just a search term
+	}
+	for _, tc := range cases {
+		rc.Search = tc.search
+		got, err := repo.Available(ctx, rc)
+		if err != nil {
+			t.Fatalf("search %q: %v", tc.search, err)
+		}
+		var ids []string
+		for _, o := range got {
+			ids = append(ids, toString(o.Value))
+		}
+		if fmt.Sprint(ids) != fmt.Sprint(tc.want) {
+			t.Fatalf("search %q -> %v, want %v", tc.search, ids, tc.want)
+		}
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM tags`).Scan(&n); err != nil || n != 4 {
+		t.Fatalf("tags table damaged after injection attempt: count=%d err=%v", n, err)
+	}
+}
+
+func TestRelationRepositoryRelatedPaging(t *testing.T) {
+	repo, rc := relationPageDB(t, 120, 120)
+	ctx := context.Background()
+
+	got, err := repo.Related(ctx, rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != defaultRelationLimit {
+		t.Fatalf("default Related = %d rows, want %d", len(got), defaultRelationLimit)
+	}
+
+	rc.Limit, rc.Offset = 10, 5
+	got, _ = repo.Related(ctx, rc)
+	if len(got) != 10 || toString(got[0]["id"]) != "6" || toString(got[9]["id"]) != "15" {
+		t.Fatalf("page=2: got %d rows, ids %v..%v", len(got), got[0]["id"], got[len(got)-1]["id"])
+	}
+
+	rc.allRows = true
+	got, _ = repo.Related(ctx, rc)
+	if len(got) != 120 {
+		t.Fatalf("allRows Related = %d rows, want 120", len(got))
+	}
+}
+
+func TestRelationRepositoryHasManyRelatedPaging(t *testing.T) {
+	db := openTestDB(t)
+	if _, err := db.Exec(`CREATE TABLE children (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id INTEGER, name TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 60; i++ {
+		if _, err := db.Exec(`INSERT INTO children (owner_id, name) VALUES (1, ?)`, fmt.Sprintf("child-%02d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	m := RelationManager{Kind: "hasMany", RelatedTable: "children", ForeignKey: "owner_id", LabelField: "name"}
+	rc := RelationContext{Manager: &m, Owner: &Resource{Resource: "owners", Table: "owners"}, OwnerID: "1"}
+	ctx := context.Background()
+
+	got, err := repo.Related(ctx, rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != defaultRelationLimit {
+		t.Fatalf("default hasMany Related = %d rows, want %d", len(got), defaultRelationLimit)
+	}
+	rc.Limit = 1000 // capped at maxRelationLimit, still above 60
+	got, _ = repo.Related(ctx, rc)
+	if len(got) != 60 {
+		t.Fatalf("hasMany Related with high limit = %d rows, want 60", len(got))
+	}
+}
+
+func TestRelationRepositorySyncSeesAllRowsDespitePaging(t *testing.T) {
+	// Sync diffs against the full attached set: a paged Related would re-attach
+	// rows beyond the first page (duplicates or UNIQUE violations).
+	repo, rc := relationPageDB(t, 60, 60)
+	ids := make([]string, 0, 60)
+	for i := 1; i <= 60; i++ {
+		ids = append(ids, fmt.Sprintf("%d", i))
+	}
+	if err := repo.Sync(context.Background(), rc, ids, nil); err != nil {
+		t.Fatalf("sync an unchanged 60-row relation: %v", err)
+	}
+	var n int
+	if err := repo.DB.QueryRow(`SELECT COUNT(*) FROM todo_tag WHERE todo_id = 10`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 60 {
+		t.Fatalf("pivot rows after sync = %d, want 60", n)
+	}
+}
+
+func TestRelationRepositoryOwnershipSeesRowsBeyondPage(t *testing.T) {
+	// Update/Delete authorize through Related; a paged read would reject rows
+	// that exist beyond the first page.
+	repo, rc := relationPageDB(t, 60, 60)
+	rc.Related = &Resource{Resource: "tags", Table: "tags", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"name": {Type: "text"},
+	}}}
+	if err := repo.UpdateRelated(context.Background(), rc, "60", map[string]any{"name": "renamed"}); err != nil {
+		t.Fatalf("update row beyond the first page: %v", err)
+	}
+	var name string
+	if err := repo.DB.QueryRow(`SELECT name FROM tags WHERE id = 60`).Scan(&name); err != nil || name != "renamed" {
+		t.Fatalf("row 60 not updated: name=%q err=%v", name, err)
+	}
+}
+
+func TestRelationRepositoryAvailablePagingStableWithDuplicateLabels(t *testing.T) {
+	// N3: label is not unique, so a label-only ORDER BY leaves the tie order
+	// (and thus the LIMIT/OFFSET page split) to the storage engine. Codes sort
+	// differently from ids so a defined total order is observable.
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, label TEXT)`,
+		`CREATE TABLE todo_project (todo_id INTEGER, project_code TEXT)`,
+		`INSERT INTO projects (id, code, label) VALUES (1, 'B', 'Same'), (2, 'C', 'Same'), (3, 'A', 'Same')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	m := RelationManager{Kind: "belongsToMany", RelatedTable: "projects", LabelField: "label", ValueField: "code",
+		PivotTable: "todo_project", PivotForeignKey: "todo_id", PivotRelatedKey: "project_code"}
+	rc := RelationContext{Manager: &m, Owner: &Resource{Resource: "todos", Table: "todos"}, OwnerID: "10"}
+	ctx := context.Background()
+	page := func(offset int) []string {
+		t.Helper()
+		rc.Limit, rc.Offset = 2, offset
+		got, err := repo.Available(ctx, rc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]string, 0, len(got))
+		for _, o := range got {
+			ids = append(ids, toString(o.Value))
+		}
+		return ids
+	}
+	page1, page2 := page(0), page(2)
+	if fmt.Sprint(page1) != fmt.Sprint([]string{"A", "B"}) || fmt.Sprint(page2) != fmt.Sprint([]string{"C"}) {
+		t.Fatalf("page order not stable: page1=%v page2=%v, want [A B] then [C]", page1, page2)
+	}
+	seen := map[string]bool{}
+	for _, id := range append(append([]string{}, page1...), page2...) {
+		if seen[id] {
+			t.Fatalf("row %s appears on both pages", id)
+		}
+		seen[id] = true
+	}
+	if len(seen) != 3 {
+		t.Fatalf("pages lost rows: saw %v", seen)
+	}
+}
+
+func TestRelationRepositoryAvailableSearchTreatsWildcardsLiterally(t *testing.T) {
+	// N4: % and _ from the search term must match literally, not as LIKE
+	// wildcards.
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`CREATE TABLE todo_tag (todo_id INTEGER, tag_id INTEGER)`,
+		`INSERT INTO tags (id, name) VALUES (1, '100%'), (2, '100abc'), (3, '100_'), (4, '100X'), (5, '100!%')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	m := RelationManager{Kind: "belongsToMany", RelatedTable: "tags", LabelField: "name", ValueField: "id",
+		PivotTable: "todo_tag", PivotForeignKey: "todo_id", PivotRelatedKey: "tag_id"}
+	rc := RelationContext{Manager: &m, Owner: &Resource{Resource: "todos", Table: "todos"}, OwnerID: "10"}
+	ctx := context.Background()
+	cases := []struct {
+		search string
+		want   []string
+	}{
+		{"100%", []string{"1"}},  // % is literal, not "any suffix"
+		{"100_", []string{"3"}},  // _ is literal, not "any single char"
+		{"100!%", []string{"5"}}, // the escape character itself is escaped
+		{`100\`, nil},            // no row contains a backslash
+	}
+	for _, tc := range cases {
+		rc.Search = tc.search
+		got, err := repo.Available(ctx, rc)
+		if err != nil {
+			t.Fatalf("search %q: %v", tc.search, err)
+		}
+		var ids []string
+		for _, o := range got {
+			ids = append(ids, toString(o.Value))
+		}
+		if fmt.Sprint(ids) != fmt.Sprint(tc.want) {
+			t.Fatalf("search %q -> %v, want %v", tc.search, ids, tc.want)
+		}
 	}
 }
 

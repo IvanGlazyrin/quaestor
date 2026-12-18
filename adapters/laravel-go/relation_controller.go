@@ -1,8 +1,10 @@
 package laravelgo
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 // relation resolves the resource + RelationManager named by the URL.
@@ -23,10 +25,35 @@ func (a *Adapter) relation(w http.ResponseWriter, r *http.Request) (*Resource, *
 
 func (a *Adapter) relationContext(r *http.Request, res *Resource, m *RelationManager) RelationContext {
 	rc := RelationContext{Manager: m, Owner: res, OwnerID: r.PathValue("id")}
+	rc.Limit, rc.Offset, rc.Search = relationPage(r)
 	if m.Resource != "" && a.Loader != nil {
 		rc.Related, _ = a.Loader.Get(m.Resource)
 	}
 	return rc
+}
+
+// relationPage reads paging/search controls from the query string. The
+// bundled UI sends none, so every relation response stays bounded by default
+// (audit A13); perPage is capped again by the repository.
+func relationPage(r *http.Request) (limit, offset int, search string) {
+	q := r.URL.Query()
+	limit = atoi(q.Get("perPage"))
+	if limit <= 0 {
+		limit = defaultRelationLimit
+	}
+	page := atoi(q.Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	if page > 1_000_000 {
+		page = 1_000_000 // keep the offset far away from integer overflow
+	}
+	offset = (page - 1) * limit
+	search = strings.TrimSpace(q.Get("q"))
+	if search == "" {
+		search = strings.TrimSpace(q.Get("search"))
+	}
+	return limit, offset, search
 }
 
 func (a *Adapter) relationRepo(w http.ResponseWriter, r *http.Request) (RelationRepository, bool) {
@@ -112,11 +139,9 @@ func (a *Adapter) RelationStore(w http.ResponseWriter, r *http.Request) {
 	}
 	if ids, ok := relationIDs(body["attach"]); ok {
 		pivot := asMap(body["pivot"])
-		for _, id := range ids {
-			if err := rr.Attach(r.Context(), rc, id, pivot); err != nil {
-				a.fail(w, r, http.StatusBadRequest, "attach error", err)
-				return
-			}
+		if err := attachAll(r.Context(), rr, rc, ids, pivot); err != nil {
+			a.fail(w, r, http.StatusBadRequest, "attach error", err)
+			return
 		}
 	}
 	if data, ok := body["data"].(map[string]any); ok {
@@ -233,4 +258,29 @@ func relationIDs(v any) ([]string, bool) {
 		return []string{ids}, true
 	}
 	return nil, false
+}
+
+// attachAll attaches every id or none: when a later id fails, the earlier
+// ones are rolled back if the repository supports transactions (audit A15).
+// Repositories without transaction support keep the old sequential behavior.
+func attachAll(ctx context.Context, rr RelationRepository, rc RelationContext, ids []string, pivot map[string]any) error {
+	attach := func(repo RelationRepository) error {
+		for _, id := range ids {
+			if err := repo.Attach(ctx, rc, id, pivot); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	tr, ok := rr.(TransactionalRepository)
+	if !ok {
+		return attach(rr)
+	}
+	return tr.InTransaction(ctx, func(tx Repository) error {
+		txRepo, ok := tx.(RelationRepository)
+		if !ok {
+			return fmt.Errorf("relation repository %T does not support relations inside a transaction", tx)
+		}
+		return attach(txRepo)
+	})
 }

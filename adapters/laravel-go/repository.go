@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 )
 
 // ErrRecordNotFound reports that an UPDATE matched no row. It wraps
@@ -38,6 +40,9 @@ type SQLRepository struct {
 	DB      *sql.DB
 	Tx      *sql.Tx
 	Dialect Dialect
+	// Logger receives best-effort failures (e.g. relation preloads);
+	// slog.Default() when nil.
+	Logger *slog.Logger
 }
 
 func NewSQLRepository(db *sql.DB, dialect Dialect) *SQLRepository {
@@ -49,6 +54,14 @@ func (r *SQLRepository) dialect() Dialect {
 		return DialectPostgres
 	}
 	return r.Dialect
+}
+
+// logger returns the repository's logger or the process default.
+func (r *SQLRepository) logger() *slog.Logger {
+	if r.Logger != nil {
+		return r.Logger
+	}
+	return slog.Default()
 }
 
 type sqlQueryer interface {
@@ -77,7 +90,7 @@ func (r *SQLRepository) InTransaction(ctx context.Context, fn func(Repository) e
 	if err != nil {
 		return err
 	}
-	txRepo := &SQLRepository{DB: r.DB, Tx: tx, Dialect: r.Dialect}
+	txRepo := &SQLRepository{DB: r.DB, Tx: tx, Dialect: r.Dialect, Logger: r.Logger}
 	if err := fn(txRepo); err != nil {
 		_ = tx.Rollback()
 		return err
@@ -104,8 +117,8 @@ func (r *SQLRepository) List(ctx context.Context, res *Resource, q ListQuery) ([
 		return nil, 0, err
 	}
 	if err := r.preloadRelations(ctx, res, records); err != nil {
-		// preloading is best-effort; don't fail listing
-		_ = err
+		// preloading is best-effort: keep the listing, but never drop the error
+		r.logger().Warn("preload relations failed", "resource", res.Resource, "error", err)
 	}
 	return records, total, nil
 }
@@ -240,10 +253,15 @@ func (r *SQLRepository) RelationOptions(ctx context.Context, model, labelField, 
 }
 
 // preloadRelations fills belongsTo relations under nested keys (best-effort).
+// The related table is taken from the resource schema when declared (relation
+// field `model` or `relationManager.relatedTable`, relation filter `model`);
+// otherwise the relation name and its English plural are tried.
 func (r *SQLRepository) preloadRelations(ctx context.Context, res *Resource, records []map[string]any) error {
 	if len(records) == 0 {
 		return nil
 	}
+	tables := relationPreloadTables(res)
+	var errs []error
 	for _, rel := range RelationPreloads(res) {
 		// best-effort belongsTo by `<rel>_id` -> `<rel>.id`
 		if !IsValidIdentifier(rel) {
@@ -260,13 +278,14 @@ func (r *SQLRepository) preloadRelations(ctx context.Context, res *Resource, rec
 		if len(ids) == 0 {
 			continue
 		}
-		// query related; try singular table name then naive plural (project -> projects)
 		var idList []string
 		for id := range ids {
 			idList = append(idList, id)
 		}
+		candidates := preloadTableCandidates(rel, tables[rel])
 		var rows *sql.Rows
-		for _, tableName := range []string{rel, rel + "s"} {
+		var lastErr error
+		for _, tableName := range candidates {
 			table := quoteIdent(r.dialect(), tableName)
 			sqlStr, args := inQuery(table, idList, r.dialect())
 			r2, err := r.db().QueryContext(ctx, sqlStr, args...)
@@ -274,12 +293,21 @@ func (r *SQLRepository) preloadRelations(ctx context.Context, res *Resource, rec
 				rows = r2
 				break
 			}
+			lastErr = err
 		}
 		if rows == nil {
+			if lastErr == nil {
+				lastErr = fmt.Errorf("no valid table name")
+			}
+			errs = append(errs, fmt.Errorf("preload %s: %w", rel, lastErr))
 			continue
 		}
-		related, _ := scanRows(rows)
+		related, err := scanRows(rows)
 		rows.Close()
+		if err != nil {
+			errs = append(errs, fmt.Errorf("preload %s: scan: %w", rel, err))
+			continue
+		}
 		byID := map[string]map[string]any{}
 		for _, rr := range related {
 			byID[toString(rr["id"])] = rr
@@ -292,7 +320,78 @@ func (r *SQLRepository) preloadRelations(ctx context.Context, res *Resource, rec
 			}
 		}
 	}
-	return nil
+	return errors.Join(errs...)
+}
+
+// relationPreloadTables maps preloaded relation names to the related tables
+// the resource schema declares. It mirrors RelationPreloads: relation form
+// fields and relation filters. A relation field's `model` is the related table
+// (the same value RelationOptions queries); `relationManager.relatedTable` is
+// the explicit table for manager-backed fields.
+func relationPreloadTables(res *Resource) map[string]string {
+	out := map[string]string{}
+	for _, f := range FlattenFields(res.Form) {
+		if f.Type != "relation" || f.Relation == "" {
+			continue
+		}
+		if IsValidIdentifier(f.Model) {
+			out[f.Relation] = f.Model
+			continue
+		}
+		if f.RelationManager != nil && IsValidIdentifier(f.RelationManager.RelatedTable) {
+			out[f.Relation] = f.RelationManager.RelatedTable
+		}
+	}
+	if res.List != nil {
+		walkFilters(res.List.Filters, func(f Filter) {
+			if f.Type == "relation" && IsValidIdentifier(f.Model) {
+				out[f.Model] = f.Model
+			}
+		})
+	}
+	return out
+}
+
+// preloadTableCandidates orders the table names tried for one belongsTo
+// relation: the schema-declared table first, then the relation name, then its
+// English plural.
+func preloadTableCandidates(rel, declared string) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(t string) {
+		if t == "" || seen[t] || !IsValidIdentifier(t) {
+			return
+		}
+		seen[t] = true
+		out = append(out, t)
+	}
+	add(declared)
+	add(rel)
+	add(pluralTable(rel))
+	return out
+}
+
+// pluralTable returns the common English plural of a table name: category ->
+// categories, status -> statuses, project -> projects. Irregular plurals
+// (person -> people) need an explicit schema `model`/`relatedTable`.
+func pluralTable(s string) string {
+	switch {
+	case strings.HasSuffix(s, "y") && len(s) > 1 && !isVowel(s[len(s)-2]):
+		return s[:len(s)-1] + "ies"
+	case strings.HasSuffix(s, "s"), strings.HasSuffix(s, "x"), strings.HasSuffix(s, "z"),
+		strings.HasSuffix(s, "ch"), strings.HasSuffix(s, "sh"):
+		return s + "es"
+	default:
+		return s + "s"
+	}
+}
+
+func isVowel(b byte) bool {
+	switch b {
+	case 'a', 'e', 'i', 'o', 'u':
+		return true
+	}
+	return false
 }
 
 func inQuery(table string, ids []string, dialect Dialect) (string, []any) {
