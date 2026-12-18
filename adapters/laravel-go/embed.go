@@ -6,8 +6,9 @@ import (
 	"net/http"
 )
 
-// UIAssets embeds the prebuilt React UI bundle (packages/ui/dist), copied into
-// ui/dist at package build time. Served under /admin/_assets.
+// UIAssets embeds the prebuilt React UI bundle, copied from packages/ui/dist
+// into ui/dist by scripts/sync-ui-assets.mjs (bundle JS, stylesheet and static
+// assets only). Served under /_quaestor/assets (Adapter.AssetURL).
 //
 //go:embed all:ui/dist
 var uiDist embed.FS
