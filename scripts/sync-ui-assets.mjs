@@ -53,6 +53,9 @@ function normalize(text) {
   return text.replace(/\r\n/g, "\n");
 }
 
+// Text sources whose content is comparable through the sourcemap fallback.
+// Inlined binary assets (.svg/.png/.woff) are not covered - if the UI ever
+// embeds one, the platform-mismatch fallback could pass on a stale bundle.
 const SOURCE_EXTENSIONS = /\.(?:[cm]?[jt]sx?|json|css|md)$/;
 
 /**
@@ -65,8 +68,9 @@ const APP_SOURCES = resolve(root, "packages/ui/src");
 /**
  * Files under APP_SOURCES that are deliberately not part of the app bundle:
  * tests and helpers, declarations, stylesheets (emitted as style.css), the
- * library/demo entries, and modules only reachable from tests or the library
- * build (src/app.tsx never imports them).
+ * library/demo entries, and modules that do not end up in the bundle - verified
+ * against the bundle source map, so some may be imported yet dropped (pure
+ * re-exports) or imported as types only.
  */
 const NOT_IN_APP_BUNDLE = [
   /[\\/](?:test|__tests__)[\\/]/,
