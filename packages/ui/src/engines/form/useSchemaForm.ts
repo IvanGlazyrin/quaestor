@@ -8,7 +8,7 @@ import { useForm, useWatch, type Control, type UseFormReturn } from "react-hook-
 import { useForm as useInertiaForm } from "@inertiajs/react";
 import type { FormProps, FormSchema } from "@quaestor/spec";
 import { buildDefaults, fieldVisibleForMode, flattenFields, isContainerField, makeResolver } from "./form-schema";
-import { applyServerErrors, splitServerErrors, type ServerErrorEntry, type ServerErrors } from "./apply-server-errors";
+import { splitServerErrors, syncServerErrors, type ServerErrorEntry, type ServerErrors } from "./apply-server-errors";
 import { useDirtyGuard } from "./useDirtyGuard";
 import { getterFrom, isFieldVisible } from "@/lib/conditional";
 import { useT } from "@/lib/i18n";
@@ -86,8 +86,12 @@ export function useSchemaForm(args: UseSchemaFormArgs): SchemaForm {
     () => splitServerErrors(mergedServerErrors, renderedFields),
     [mergedServerErrors, renderedFields],
   );
+  // R19: keep RHF in sync with routing - keys that disappeared (fixed on the
+  // server, or moved to the summary because their field got hidden) must not
+  // keep showing a stale message next to a field. Client errors are preserved.
+  const appliedServerFields = useRef<string[]>([]);
   useEffect(() => {
-    applyServerErrors(rhf, fieldErrors);
+    appliedServerFields.current = syncServerErrors(rhf, fieldErrors, appliedServerFields.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fieldErrors]);
 

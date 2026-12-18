@@ -5,7 +5,9 @@
  * message would be written into RHF under a key no renderer reads.
  */
 import { describe, expect, it } from "vitest";
-import { errorBelongsToField, splitServerErrors } from "./apply-server-errors";
+import { act, renderHook } from "@testing-library/react";
+import { useForm } from "react-hook-form";
+import { applyServerErrors, errorBelongsToField, splitServerErrors, syncServerErrors } from "./apply-server-errors";
 
 describe("errorBelongsToField", () => {
   it("matches exact keys for any field", () => {
@@ -53,5 +55,102 @@ describe("splitServerErrors", () => {
     const { fieldErrors, summary } = splitServerErrors({ message: "Общая ошибка" }, [{ name: "title" }]);
     expect(fieldErrors).toEqual({});
     expect(summary).toEqual([{ field: "message", message: "Общая ошибка" }]);
+  });
+});
+
+describe("applyServerErrors", () => {
+  function setup() {
+    const { result } = renderHook(() => useForm<Record<string, unknown>>());
+    return result.current;
+  }
+
+  it("does not overwrite a fresh client error at the same path", () => {
+    const rhf = setup();
+    act(() => rhf.setError("title", { type: "validate", message: "Клиентская" }));
+
+    act(() => applyServerErrors(rhf, { title: "Серверная" }));
+
+    expect(rhf.getFieldState("title").error).toMatchObject({ type: "validate", message: "Клиентская" });
+  });
+
+  it("updates an existing server error with a new server message", () => {
+    const rhf = setup();
+    act(() => rhf.setError("title", { type: "server", message: "Старая" }));
+
+    act(() => applyServerErrors(rhf, { title: "Новая" }));
+
+    expect(rhf.getFieldState("title").error).toMatchObject({ type: "server", message: "Новая" });
+  });
+});
+
+describe("syncServerErrors", () => {
+  function setup() {
+    const { result } = renderHook(() => useForm<Record<string, unknown>>());
+    return result.current;
+  }
+
+  it("clears stale server errors but keeps client validation errors", () => {
+    const rhf = setup();
+    act(() => {
+      rhf.setError("server", { type: "server", message: "Серверная" });
+      rhf.setError("client", { type: "validate", message: "Клиентская" });
+    });
+
+    let applied: string[] = [];
+    act(() => {
+      applied = syncServerErrors(rhf, {}, ["server", "client"]);
+    });
+
+    expect(rhf.getFieldState("server").error).toBeUndefined();
+    expect(rhf.getFieldState("client").error?.message).toBe("Клиентская");
+    expect(applied).toEqual([]);
+  });
+
+  it("keeps a client error that replaced the server error at the same path", () => {
+    const rhf = setup();
+    act(() => rhf.setError("title", { type: "server", message: "Серверная" }));
+    act(() => rhf.setError("title", { type: "validate", message: "Клиентская" }));
+
+    act(() => {
+      syncServerErrors(rhf, {}, ["title"]);
+    });
+
+    expect(rhf.getFieldState("title").error).toMatchObject({ type: "validate", message: "Клиентская" });
+  });
+
+  it("clears an overlapping parent before applying a child path", () => {
+    const rhf = setup();
+    act(() => rhf.setError("items", { type: "server", message: "Старая" }));
+
+    act(() => {
+      syncServerErrors(rhf, { "items.0.title": "Новая" }, ["items"]);
+    });
+
+    // Clearing `items` after setting the child would have wiped it.
+    expect(rhf.getFieldState("items.0.title").error?.message).toBe("Новая");
+  });
+
+  it("returns the applied keys for the next sync", () => {
+    const rhf = setup();
+    let applied: string[] = [];
+    act(() => {
+      applied = syncServerErrors(rhf, { a: "1", b: "2" });
+    });
+    expect(applied).toEqual(["a", "b"]);
+    expect(rhf.getFieldState("a").error?.message).toBe("1");
+    expect(rhf.getFieldState("b").error?.message).toBe("2");
+  });
+
+  it("is idempotent when the same errors are synced again", () => {
+    const rhf = setup();
+    let applied: string[] = [];
+    act(() => {
+      applied = syncServerErrors(rhf, { a: "1" }, applied);
+    });
+    act(() => {
+      applied = syncServerErrors(rhf, { a: "1" }, applied);
+    });
+    expect(applied).toEqual(["a"]);
+    expect(rhf.getFieldState("a").error).toMatchObject({ type: "server", message: "1" });
   });
 });

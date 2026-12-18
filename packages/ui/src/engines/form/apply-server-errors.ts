@@ -64,6 +64,36 @@ export function applyServerErrors(rhf: UseFormReturn<Record<string, unknown>>, e
   for (const [field, message] of Object.entries(errors ?? {})) {
     const msg = serverErrorMessage(message);
     if (!msg) continue;
+    // A client validation error written after the last response is fresher:
+    // re-applying the stale server message on every keystroke would erase it.
+    const current = rhf.getFieldState(field).error;
+    if (current && current.type !== "server") continue;
     rhf.setError(field, { type: "server", message: msg });
   }
+}
+
+/**
+ * Reconcile RHF with a new routing result and return the keys written now.
+ *
+ * Server errors are transient: a key can disappear because the backend fixed
+ * it, or because its field got hidden and the message moved to the summary.
+ * The RHF error written last time must then go too, or the field keeps
+ * rendering a stale message. Only errors of type "server" are cleared - a
+ * client validation error that landed at the same path since must survive.
+ *
+ * Stale keys are cleared *before* applying the new ones: paths can overlap
+ * (`a` and `a.b`), and clearing a parent after setting a child would wipe it.
+ */
+export function syncServerErrors(
+  rhf: UseFormReturn<Record<string, unknown>>,
+  errors: ServerErrors,
+  previous: Iterable<string> = [],
+): string[] {
+  const next = Object.keys(errors ?? {});
+  for (const field of previous) {
+    if (next.includes(field)) continue;
+    if (rhf.getFieldState(field).error?.type === "server") rhf.clearErrors(field);
+  }
+  applyServerErrors(rhf, errors);
+  return next;
 }
