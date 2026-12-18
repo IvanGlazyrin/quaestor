@@ -55,6 +55,16 @@ form:
     code: { label: Code, type: otp, props: { length: 4 } }
 ```
 
+#### Playgrounds
+
+Each playground is driven by `?type=<widget>` and renders through the real
+`FieldRenderer` + `WidgetRegistry`; every control edits the field schema live.
+
+<WidgetPreview page="/widget-demo/demo/playground.html?type=text" height="560px" title="text widget playground" />
+<WidgetPreview page="/widget-demo/demo/playground.html?type=textarea" height="560px" title="textarea widget playground" />
+<WidgetPreview page="/widget-demo/demo/playground.html?type=number" height="560px" title="number widget playground" />
+<WidgetPreview page="/widget-demo/demo/playground.html?type=switch" height="480px" title="switch widget playground" />
+
 ### Choice
 
 | Type | Renders | Useful options |
@@ -82,6 +92,8 @@ form:
 `options` accepts either an array of `{value, label}` (or plain scalars) or a
 map `{ value: label }`; map keys are emitted as option values.
 
+<WidgetPreview page="/widget-demo/demo/playground.html?type=select" height="520px" title="select widget playground" />
+
 ### Date & time
 
 | Type | Renders | Useful options |
@@ -103,6 +115,8 @@ form:
     at_time: { label: At, type: time, format: H:i }
 ```
 
+<WidgetPreview page="/widget-demo/demo/playground.html?type=date" height="480px" title="date widget playground" />
+
 ### Relations & files
 
 | Type | Renders | Useful options |
@@ -120,6 +134,9 @@ form:
 
 A `relation` field can also declare a `relationManager` (see
 [Examples](/examples#relations)).
+
+<WidgetPreview page="/widget-demo/demo/playground.html?type=relation" height="560px" title="relation widget playground" />
+<WidgetPreview page="/widget-demo/demo/playground.html?type=fileupload" height="560px" title="fileupload widget playground" />
 
 ### Structured
 
@@ -149,6 +166,8 @@ form:
         zip: { type: text }
 ```
 
+<WidgetPreview page="/widget-demo/demo/playground.html?type=repeater" height="680px" title="repeater widget playground" />
+
 ### Content
 
 | Type | Renders | Useful options |
@@ -170,6 +189,9 @@ form:
     code: { label: Code, type: codeeditor, language: yaml }
     color: { label: Color, type: colorpicker }
 ```
+
+<WidgetPreview page="/widget-demo/demo/playground.html?type=richtext" height="560px" title="richtext widget playground" />
+<WidgetPreview page="/widget-demo/demo/playground.html?type=codeeditor" height="600px" title="codeeditor widget playground" />
 
 ### Layout & meta
 
