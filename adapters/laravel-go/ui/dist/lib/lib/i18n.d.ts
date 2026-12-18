@@ -41,6 +41,8 @@ export declare const ru: {
     readonly "nav.open": "Открыть навигацию";
     readonly "nav.expand": "Развернуть {label}";
     readonly "nav.collapse": "Свернуть {label}";
+    readonly "breadcrumb.label": "Навигационная цепочка";
+    readonly "breadcrumb.more": "Ещё";
     readonly "repeater.empty": "Нет элементов.";
     readonly "repeater.add": "Добавить";
     readonly "bulk.deleteSelected": "Удалить выбранные ({count})";
