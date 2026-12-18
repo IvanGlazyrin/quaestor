@@ -173,6 +173,11 @@ export interface FieldSchema {
   relation?: string;
   /** Backing table / model for the related records. */
   model?: string;
+  /**
+   * Relation model class emitted by adapters (the Go adapter's `modelClass`
+   * key; the TS normalizer folds it into `model`).
+   */
+  modelClass?: string;
   /** Attribute shown as the label of a related record. Default "name". */
   labelField?: string;
   /** Attribute used as the stored value. Default "id". */
@@ -277,6 +282,8 @@ export interface FieldSchema {
   updateOnly?: boolean;
   /** October `@tab`. */
   tabSuffix?: boolean;
+  /** Resolved tab name (October `@tab` suffix or an explicit `tab` option). */
+  tab?: string;
   /** October `@vendor`. */
   vendor?: boolean;
   /** October `@...` custom suffix. */

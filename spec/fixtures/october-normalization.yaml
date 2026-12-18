@@ -7,7 +7,7 @@
 #   adapters/laravel-php/tests/SchemaLoaderTest.php
 #
 # Keep this file inside the YAML subset the PHP test parser understands:
-# block mappings, inline maps/sequences and plain scalars.
+# block mappings, inline maps/sequences and plain scalars (no block sequences).
 #
 # The cases pin the canonical alias semantics (see the report / docs):
 #   readOnly/readonly  - readOnly wins when non-null, both keys mirror the result
@@ -22,6 +22,31 @@
 resource: articles
 table: articles
 label: Articles
+icon: file-text
+name: Articles resource
+modelClass: Acme\Blog\Models\Article
+defaultRedirect: /admin/articles
+requiredPermissions: [acme.blog.manage_articles]
+permissions:
+  view: acme.blog.view_articles
+  manage: acme.blog.manage_articles
+  modelView: acme.blog.view_articles
+  modelCreate: acme.blog.manage_articles
+  modelUpdate: acme.blog.manage_articles
+  modelDelete: acme.blog.manage_articles
+navigation:
+  group: Content
+  order: 3
+  hidden: true
+  url: /admin/articles
+design:
+  displayMode: sidebar
+  horizontalMode: true
+  surveyMode: false
+  size: 280
+  sidebarSize: 320
+  secondaryLabel: Details
+  changeMonitor: true
 customMessages:
   notFound: Missing record
   flashSave: Saved
@@ -126,7 +151,110 @@ form:
     body_required:
       type: text
       required: 1
+  tabs:
+    Content:
+      heading:
+        type: text
+        label: Heading
+    Meta:
+      status:
+        type: dropdown
+        options:
+          draft: Draft
+          live: Live
+  secondaryTabs:
+    Sidebar:
+      notes:
+        type: textarea
+        span: right
+create:
+  title: Create article
+  redirect: /admin/articles
+  redirectClose: /admin/articles
+  form:
+    fields:
+      title:
+        type: text
+        label: Title
+    # Page forms go through the same alias normalization as the top-level
+    # form: @update suffix, dropdown -> select, options map, datepicker mode.
+    tabs:
+      Content:
+        summary@update:
+          type: dropdown
+          readOnly: false
+          readonly: true
+          options: { draft: Draft, live: Live }
+        published_at:
+          type: datepicker
+          mode: datetime
+  customMessages:
+    notFound: Missing record
+    flashSave: Saved
+    flashCreate: Created
+    flashUpdate: Updated
+    flashDelete: Deleted
+  design:
+    displayMode: popup
+    size: auto
+update:
+  title: Edit article
+  redirect: /admin/articles/:id
+  form:
+    fields:
+      title:
+        type: text
+      subtitle@create:
+        type: text
+    tabs:
+      Meta:
+        note:
+          type: text
+        meta@tab:
+          type: text
+  # Partial page messages: flashCreate/flashUpdate fall back to flashSave.
+  customMessages:
+    flashSave: Page saved
+preview:
+  title: Preview article
+  redirect: /admin/articles
+  form:
+    fields:
+      body:
+        type: textarea
+    # secondaryTabs and @vendor are normalized in page forms too.
+    secondaryTabs:
+      Sidebar:
+        meta@vendor:
+          type: partial
+          path: $/acme/blog/_meta.htm
+  # No flashSave: only the explicit flashCreate survives.
+  customMessages:
+    flashCreate: Preview created
 list:
+  defaultSort: { column: created_at, direction: desc }
+  recordsPerPage: 25
+  perPageOptions: [10, 25, 50]
+  searchable: [title, summary]
+  # One flow line on purpose: the PHP fixture parser has no block sequences.
+  # prettier-ignore
+  columns: [{ name: title, label: Title, type: text, sortable: true, searchable: true, renderer: link, relation: author, invisible: false, cssClass: col-title, width: 200px, format: uppercase, valueFrom: value, select: id, clickable: true, conditions: isActive, scope: activeScope, orderBy: title, order: asc, nameFrom: display_name, path: $/acme/blog/_title.htm, currency: USD, options: [{ value: a, label: A }] }]
+  bulkActions: [delete]
+  noRecordsMessage: No articles
+  recordUrl: articles/article/update/:id
+  recordOnClick: onClickRecord
+  showCheckboxes: true
+  showSorting: true
+  showSetup: true
+  showPageNumbers: true
+  importable: true
+  exportable: false
+  toolbar: { export: true }
+  filter: { is_active: 1 }
+  modelClass: Acme\Blog\Models\Article
+  name: articles
+  title: Articles
+  context: index
   filters:
     grouped:
       label: Grouped
@@ -141,6 +269,7 @@ list:
       label: Status
       default: open
       labelField: display_name
+      options: { closed: Closed, open: Open }
   scopes:
     ignored:
       type: text

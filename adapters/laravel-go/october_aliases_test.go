@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -118,10 +120,58 @@ list:
 	}
 }
 
+// TestNormalizeRawResourcePages pins that create/update/preview forms go
+// through the same alias normalization as the top-level form and that page
+// customMessages inherit flashSave.
+func TestNormalizeRawResourcePages(t *testing.T) {
+	raw := map[string]any{
+		"create": map[string]any{
+			"form": map[string]any{
+				"tabs": map[string]any{
+					"Content": map[string]any{
+						"summary@update": map[string]any{
+							"type":    "dropdown",
+							"options": map[string]any{"live": "Live", "draft": "Draft"},
+						},
+					},
+				},
+			},
+		},
+		"update": map[string]any{
+			"customMessages": map[string]any{"flashSave": "Saved"},
+		},
+	}
+
+	normalized := NormalizeRawResource(raw)
+
+	create := asMap(normalized["create"])
+	content := asMap(asMap(create["form"])["tabs"])
+	tab := asMap(content["Content"])
+	rawField, ok := tab["summary"]
+	if !ok || tab["summary@update"] != nil {
+		t.Fatalf("page tab field not normalized: %+v", tab)
+	}
+	field := asMap(rawField)
+	if field["type"] != "select" || field["updateOnly"] != true || field["hiddenOnCreate"] != true {
+		t.Fatalf("page field aliases: %+v", field)
+	}
+	options, _ := field["options"].([]any)
+	if len(options) != 2 || asMap(options[0])["value"] != "draft" {
+		t.Fatalf("page options map: %+v", field["options"])
+	}
+
+	messages := asMap(asMap(normalized["update"])["customMessages"])
+	if messages["flashCreate"] != "Saved" || messages["flashUpdate"] != "Saved" {
+		t.Fatalf("page customMessages fallback: %+v", messages)
+	}
+}
+
 // TestOctoberNormalizationFixture compares the complete canonical projection
-// (every field, every projected key, every fixture section) against the shared
-// expected document - not a subset. The projection is the adapter surface; a
-// field or key that one language cannot produce fails the test.
+// (the whole normalized document restricted to the keys the Go adapter can
+// emit: top level, list, form fields/tabs/secondaryTabs, columns, filters and
+// form pages) against the shared expected document - not a subset. The
+// projection is the adapter surface; a key that one language cannot produce
+// fails the test.
 func TestOctoberNormalizationFixture(t *testing.T) {
 	fixtureDir := filepath.Join("..", "..", "spec", "fixtures")
 	yamlData, err := os.ReadFile(filepath.Join(fixtureDir, "october-normalization.yaml"))
@@ -150,11 +200,7 @@ func TestOctoberNormalizationFixture(t *testing.T) {
 		t.Fatal("articles not loaded")
 	}
 
-	actual := map[string]any{
-		"form":           map[string]any{"fields": projectGoFields(res.Form.Fields)},
-		"list":           map[string]any{"filters": projectGoFilters(res.List.Filters)},
-		"customMessages": projectGoMessages(res.CustomMessages),
-	}
+	actual := projectGoResource(res)
 	// Round-trip through JSON so ints/typed slices compare like the decoded
 	// expected document (int 5 -> float64 5, []any stays []any).
 	actualDoc := jsonRoundTrip(t, actual)
@@ -162,6 +208,198 @@ func TestOctoberNormalizationFixture(t *testing.T) {
 		got, _ := json.MarshalIndent(actualDoc, "", "  ")
 		want, _ := json.MarshalIndent(expected, "", "  ")
 		t.Fatalf("fixture mismatch\n got: %s\nwant: %s", got, want)
+	}
+}
+
+// projectGoResource is the canonical document projection shared with the TS
+// and PHP fixture tests: every Resource key the Go reference adapter can emit.
+func projectGoResource(res *Resource) map[string]any {
+	return map[string]any{
+		"resource":            nullString(res.Resource),
+		"table":               nullString(res.Table),
+		"label":               nullString(res.Label),
+		"icon":                nullString(res.Icon),
+		"name":                nullString(res.Name),
+		"modelClass":          nullString(res.ModelClass),
+		"defaultRedirect":     nullString(res.DefaultRedirect),
+		"requiredPermissions": nilIfEmptyStrings(res.RequiredPermissions),
+		"permissions":         projectGoPermissions(res.Permissions),
+		"navigation":          projectGoNavigation(res.Navigation),
+		"design":              projectGoDesign(res.Design),
+		"create":              projectGoFormPage(res.Create),
+		"update":              projectGoFormPage(res.Update),
+		"preview":             projectGoFormPage(res.Preview),
+		"customMessages":      projectGoMessages(res.CustomMessages),
+		"list":                projectGoList(res.List),
+		"form":                projectGoForm(res.Form),
+	}
+}
+
+func projectGoPermissions(p Permissions) map[string]any {
+	return map[string]any{
+		"view":        nullString(p.View),
+		"manage":      nullString(p.Manage),
+		"modelView":   nullString(p.ModelView),
+		"modelCreate": nullString(p.ModelCreate),
+		"modelUpdate": nullString(p.ModelUpdate),
+		"modelDelete": nullString(p.ModelDelete),
+	}
+}
+
+func projectGoNavigation(n *Navigation) map[string]any {
+	out := map[string]any{"group": nil, "order": nil, "hidden": false, "url": nil}
+	if n == nil {
+		return out
+	}
+	out["group"] = nullString(n.Group)
+	out["order"] = nullZeroInt(n.Order)
+	out["hidden"] = n.Hidden
+	out["url"] = nullString(n.URL)
+	return out
+}
+
+func projectGoDesign(d *FormDesign) map[string]any {
+	out := map[string]any{
+		"displayMode":    nil,
+		"horizontalMode": false,
+		"surveyMode":     false,
+		"size":           nil,
+		"sidebarSize":    nil,
+		"secondaryLabel": nil,
+		"changeMonitor":  false,
+	}
+	if d == nil {
+		return out
+	}
+	out["displayMode"] = nullString(d.DisplayMode)
+	out["horizontalMode"] = d.HorizontalMode
+	out["surveyMode"] = d.SurveyMode
+	out["size"] = d.Size
+	out["sidebarSize"] = nullZeroInt(d.SidebarSize)
+	out["secondaryLabel"] = nullString(d.SecondaryLabel)
+	out["changeMonitor"] = d.ChangeMonitor
+	return out
+}
+
+// projectGoFormPage mirrors the TS/PHP page projection: every FormPage key the
+// Go struct represents. Page-level flashSave/flashDelete/notFound/close/
+// refresh/context are contract-only (no Go field) and stay excluded.
+func projectGoFormPage(page *FormPage) any {
+	if page == nil {
+		return nil
+	}
+	return map[string]any{
+		"title":          nullString(page.Title),
+		"redirect":       nullString(page.Redirect),
+		"redirectClose":  nullString(page.RedirectClose),
+		"form":           projectGoForm(page.Form),
+		"customMessages": projectGoMessages(page.CustomMessages),
+		"design":         projectGoDesign(page.Design),
+	}
+}
+
+func projectGoForm(form *FormSchema) any {
+	if form == nil {
+		return nil
+	}
+	return map[string]any{
+		"fields":        projectGoFields(form.Fields),
+		"tabs":          projectGoTabMap(form.Tabs),
+		"secondaryTabs": projectGoTabMap(form.SecondaryTabs),
+	}
+}
+
+func projectGoTabMap(tabs map[string]map[string]FieldSchema) any {
+	if len(tabs) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(tabs))
+	for tab, fields := range tabs {
+		out[tab] = projectGoFields(fields)
+	}
+	return out
+}
+
+func projectGoList(list *ListSchema) any {
+	if list == nil {
+		return nil
+	}
+	return map[string]any{
+		"defaultSort":      projectGoSort(list.DefaultSort),
+		"perPage":          nullZeroInt(list.PerPage),
+		"recordsPerPage":   nullZeroInt(list.RecordsPerPage),
+		"perPageOptions":   nilIfEmptyInts(list.PerPageOptions),
+		"searchable":       nilIfEmptyStrings(list.Searchable),
+		"columns":          projectGoColumns(list.Columns),
+		"filters":          projectGoFilters(list.Filters),
+		"bulkActions":      nilIfEmptyStrings(list.BulkActions),
+		"noRecordsMessage": nullString(list.NoRecordsMessage),
+		"recordUrl":        nullString(list.RecordURL),
+		"recordOnClick":    nullString(list.RecordOnClick),
+		"showCheckboxes":   optionalBool(list.ShowCheckboxes),
+		"showSorting":      optionalBool(list.ShowSorting),
+		"showSetup":        optionalBool(list.ShowSetup),
+		"showPageNumbers":  optionalBool(list.ShowPageNumbers),
+		"importable":       list.Importable,
+		"exportable":       list.Exportable,
+		"toolbar":          list.Toolbar,
+		"filter":           list.Filter,
+		"modelClass":       nullString(list.ModelClass),
+		"name":             nullString(list.Name),
+		"title":            nullString(list.Title),
+		"context":          nullString(list.Context),
+	}
+}
+
+func projectGoSort(sort *Sort) any {
+	if sort == nil {
+		return nil
+	}
+	return map[string]any{
+		"field":     nullString(sort.Field),
+		"dir":       nullString(sort.Dir),
+		"column":    nullString(sort.Column),
+		"direction": nullString(sort.Direction),
+	}
+}
+
+func projectGoColumns(columns []Column) any {
+	if len(columns) == 0 {
+		return nil
+	}
+	out := make([]any, 0, len(columns))
+	for _, column := range columns {
+		out = append(out, projectGoColumn(column))
+	}
+	return out
+}
+
+// projectGoColumn mirrors the TS/PHP column projection: the full Go Column
+// struct surface.
+func projectGoColumn(column Column) map[string]any {
+	return map[string]any{
+		"name":       nullString(column.Name),
+		"label":      nullString(column.Label),
+		"type":       nullString(column.Type),
+		"sortable":   column.Sortable,
+		"searchable": column.Searchable,
+		"renderer":   nullString(column.Renderer),
+		"relation":   nullString(column.Relation),
+		"invisible":  column.Invisible,
+		"cssClass":   nullString(column.CssClass),
+		"width":      nullString(column.Width),
+		"format":     nullString(column.Format),
+		"valueFrom":  nullString(column.ValueFrom),
+		"select":     nullString(column.Select),
+		"clickable":  column.Clickable,
+		"conditions": column.Conditions,
+		"scope":      nullString(column.Scope),
+		"orderBy":    nullString(column.OrderBy),
+		"order":      nullString(column.Order),
+		"nameFrom":   nullString(column.NameFrom),
+		"path":       nullString(column.Path),
+		"currency":   nullString(column.Currency),
+		"options":    projectGoOptions(column.Options),
 	}
 }
 
@@ -192,9 +430,30 @@ func nullZeroInt(n int) any {
 	return n
 }
 
+func optionalBool(b *bool) any {
+	if b == nil {
+		return nil
+	}
+	return *b
+}
+
+func nilIfEmptyStrings(values []string) any {
+	if len(values) == 0 {
+		return nil
+	}
+	return values
+}
+
+func nilIfEmptyInts(values []int) any {
+	if len(values) == 0 {
+		return nil
+	}
+	return values
+}
+
 // projectGoField mirrors the TS/PHP projections: the full FieldSchema surface
-// both adapters can emit. Keys the Go struct cannot represent (contract-only,
-// e.g. comment) project as null.
+// the Go struct can represent. Contract-only keys (listed in
+// contractOnlyFieldKeys) have no Go field and stay out of the projection.
 func projectGoField(field FieldSchema) map[string]any {
 	return map[string]any{
 		"type":            field.Type,
@@ -224,7 +483,6 @@ func projectGoField(field FieldSchema) map[string]any {
 		"default":         field.Default,
 		"hidden":          field.Hidden,
 		"cssClass":        nullString(field.CssClass),
-		"comment":         nil,
 		"commentAbove":    nullString(field.CommentAbove),
 		"collapsible":     field.Collapsible,
 		"collapsed":       field.Collapsed,
@@ -282,17 +540,26 @@ func projectGoOptions(options []Option) any {
 	return out
 }
 
+// projectGoFilter mirrors the TS/PHP filter projection: the full Go Filter
+// struct surface.
 func projectGoFilter(filter Filter) map[string]any {
 	return map[string]any{
-		"name":       nullString(filter.Name),
-		"type":       nullString(filter.Type),
-		"label":      nullString(filter.Label),
-		"default":    filter.Default,
-		"options":    projectGoOptions(filter.Options),
-		"scope":      nullString(filter.Scope),
-		"labelField": nullString(filter.LabelField),
-		"nameFrom":   nullString(filter.NameFrom),
-		"filters":    projectGoFilters(filter.Filters),
+		"name":        nullString(filter.Name),
+		"label":       nullString(filter.Label),
+		"type":        nullString(filter.Type),
+		"model":       nullString(filter.Model),
+		"modelClass":  nullString(filter.ModelClass),
+		"labelField":  nullString(filter.LabelField),
+		"valueField":  nullString(filter.ValueField),
+		"nameFrom":    nullString(filter.NameFrom),
+		"options":     projectGoOptions(filter.Options),
+		"emptyOption": nullString(filter.EmptyOption),
+		"scope":       nullString(filter.Scope),
+		"default":     filter.Default,
+		"conditions":  filter.Conditions,
+		"orderBy":     nullString(filter.OrderBy),
+		"order":       nullString(filter.Order),
+		"filters":     projectGoFilters(filter.Filters),
 	}
 }
 
@@ -312,11 +579,178 @@ func projectGoMessages(messages *CustomMessages) map[string]any {
 		messages = &CustomMessages{}
 	}
 	return map[string]any{
-		"notFound":    messages.NotFound,
-		"flashSave":   messages.FlashSave,
-		"flashCreate": messages.FlashCreate,
-		"flashUpdate": messages.FlashUpdate,
-		"flashDelete": messages.FlashDelete,
+		"notFound":    nullString(messages.NotFound),
+		"flashSave":   nullString(messages.FlashSave),
+		"flashCreate": nullString(messages.FlashCreate),
+		"flashUpdate": nullString(messages.FlashUpdate),
+		"flashDelete": nullString(messages.FlashDelete),
+	}
+}
+
+// contractOnlyFieldKeys are FieldSchema keys that exist in the contract but
+// have no Go struct field (adapters/laravel-go/schema.go), so the Go reference
+// adapter cannot emit them and the shared fixture cannot compare them. The
+// contract-sync test fails if the list drifts from spec/inertia-contract.ts.
+var contractOnlyFieldKeys = []string{
+	"comment", // Go only represents commentAbove
+	"relationSearchUrl",
+	"sortableItems",
+	"conditions",
+	"valueFrom",
+	"select",
+	"clickable",
+	"nested",
+	"useTabs",
+	"style",
+	"placement",
+	"groups",
+	"deferredBinding",
+	"pivot",
+}
+
+// contractOnlyFormPageKeys are FormPageConfig keys without a Go FormPage field.
+var contractOnlyFormPageKeys = []string{
+	"flashSave", // page-level flash fields live only in customMessages
+	"flashDelete",
+	"notFound",
+	"close",
+	"refresh",
+	"context",
+}
+
+func TestContractOnlyExclusionsMatchContract(t *testing.T) {
+	assertProjectionCoversContract(t, "FieldSchema", reflect.TypeOf(FieldSchema{}), mapKeys(projectGoField(FieldSchema{})), contractOnlyFieldKeys)
+	assertProjectionCoversContract(t, "FormPageConfig", reflect.TypeOf(FormPage{}), mapKeys(projectGoFormPage(&FormPage{}).(map[string]any)), contractOnlyFormPageKeys)
+}
+
+// contractMembers returns the explicit members of an interface in the shared
+// contract (index signatures are skipped).
+func contractMembers(t *testing.T, name string) []string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "spec", "inertia-contract.ts"))
+	if err != nil {
+		t.Fatalf("read contract: %v", err)
+	}
+	src := string(data)
+	start := strings.Index(src, "export interface "+name+" {")
+	if start < 0 {
+		t.Fatalf("contract interface %s not found", name)
+	}
+	end := strings.Index(src[start:], "\n}")
+	if end < 0 {
+		t.Fatalf("contract interface %s is not closed", name)
+	}
+	memberRe := regexp.MustCompile(`(?m)^ {2}([A-Za-z_$][A-Za-z0-9_$]*)\??:`)
+	var out []string
+	for _, match := range memberRe.FindAllStringSubmatch(src[start:start+end], -1) {
+		out = append(out, match[1])
+	}
+	return out
+}
+
+func mapKeys(m map[string]any) []string {
+	out := make([]string, 0, len(m))
+	for key := range m {
+		out = append(out, key)
+	}
+	return out
+}
+
+// assertProjectionCoversContract keeps the exclusion lists honest: every
+// contract member is either projected or explicitly excluded, no excluded key
+// is stale (gone from the contract) or also projected, and every projected key
+// is an explicit contract member (the index signature is not an escape hatch).
+// An excluded key must also be absent from the Go struct's json/yaml tags: if
+// the adapter grows a field for it, the exclusion would silently keep it out
+// of the comparison forever.
+func assertProjectionCoversContract(t *testing.T, name string, structType reflect.Type, projected, excluded []string) {
+	t.Helper()
+	members := contractMembers(t, name)
+	memberSet := map[string]bool{}
+	for _, member := range members {
+		memberSet[member] = true
+	}
+	projectedSet := map[string]bool{}
+	for _, key := range projected {
+		projectedSet[key] = true
+		if !memberSet[key] {
+			t.Errorf("%s: projected key %q is not a contract member", name, key)
+		}
+	}
+	tagNames := structTagNames(structType)
+	handled := map[string]bool{}
+	for _, key := range projected {
+		handled[key] = true
+	}
+	for _, key := range excluded {
+		if !memberSet[key] {
+			t.Errorf("%s: excluded key %q is not a contract member (stale exclusion)", name, key)
+		}
+		if projectedSet[key] {
+			t.Errorf("%s: key %q is both projected and excluded", name, key)
+		}
+		if tagNames[key] {
+			t.Errorf("%s: excluded key %q is a Go struct field now - project it and drop the exclusion", name, key)
+		}
+		handled[key] = true
+	}
+	for _, member := range members {
+		if !handled[member] {
+			t.Errorf("%s: contract member %q is neither projected nor excluded", name, member)
+		}
+	}
+}
+
+// structTagNames collects the json/yaml tag names declared on a struct's
+// fields (embedded structs included), the same names a Go decoder accepts.
+// Embedded fields contribute both their own tag and the tags of their fields;
+// embedded pointers are dereferenced instead of panicking.
+func structTagNames(typ reflect.Type) map[string]bool {
+	names := map[string]bool{}
+	if typ.Kind() == reflect.Pointer {
+		typ = typ.Elem()
+	}
+	if typ.Kind() != reflect.Struct {
+		return names
+	}
+	for i := 0; i < typ.NumField(); i++ {
+		field := typ.Field(i)
+		for _, tagKey := range []string{"json", "yaml"} {
+			tag := field.Tag.Get(tagKey)
+			if tag == "" || tag == "-" {
+				continue
+			}
+			if name := strings.Split(tag, ",")[0]; name != "" {
+				names[name] = true
+			}
+		}
+		if field.Anonymous {
+			for name := range structTagNames(field.Type) {
+				names[name] = true
+			}
+		}
+	}
+	return names
+}
+
+func TestStructTagNamesEmbedded(t *testing.T) {
+	type inner struct {
+		Pivot int `json:"pivot"`
+	}
+	type tagged struct {
+		inner `json:"flat"`
+	}
+	type pointer struct {
+		*inner
+	}
+	names := structTagNames(reflect.TypeOf(tagged{}))
+	for _, want := range []string{"pivot", "flat"} {
+		if !names[want] {
+			t.Fatalf("missing tag %q in %v", want, names)
+		}
+	}
+	if got := structTagNames(reflect.TypeOf(pointer{})); !got["pivot"] {
+		t.Fatalf("embedded pointer lost its fields: %v", got)
 	}
 }
 

@@ -94,16 +94,45 @@ class SchemaLoader
         $res['list'] = $list;
 
         $form = is_array($res['form'] ?? null) ? $res['form'] : [];
-        $form['fields'] = $this->normalizeFields($form['fields'] ?? []);
-        $form['tabs'] = $this->normalizeTabMap($form['tabs'] ?? []);
-        $form['secondaryTabs'] = $this->normalizeTabMap($form['secondaryTabs'] ?? []);
-        $res['form'] = $form;
+        $res['form'] = $this->normalizeForm($form);
+
+        // Per-page overrides (create/update/preview) go through the same
+        // normalization as the top-level form and customMessages: October
+        // applies the page form on top of the base form, so its fields/tabs
+        // need the same canonical keys, and page flash messages fall back to
+        // flashSave too.
+        foreach (['create', 'update', 'preview'] as $page) {
+            if (isset($res[$page]) && is_array($res[$page])) {
+                $res[$page] = $this->normalizeFormPage($res[$page]);
+            }
+        }
 
         $res['customMessages'] = $this->normalizeCustomMessages(
             is_array($res['customMessages'] ?? null) ? $res['customMessages'] : []
         );
 
         return $res;
+    }
+
+    /** @param array<string,mixed> $form */
+    private function normalizeForm(array $form): array
+    {
+        $form['fields'] = $this->normalizeFields($form['fields'] ?? []);
+        $form['tabs'] = $this->normalizeTabMap($form['tabs'] ?? []);
+        $form['secondaryTabs'] = $this->normalizeTabMap($form['secondaryTabs'] ?? []);
+        return $form;
+    }
+
+    /** @param array<string,mixed> $page */
+    private function normalizeFormPage(array $page): array
+    {
+        if (isset($page['form']) && is_array($page['form'])) {
+            $page['form'] = $this->normalizeForm($page['form']);
+        }
+        if (isset($page['customMessages']) && is_array($page['customMessages'])) {
+            $page['customMessages'] = $this->normalizeCustomMessages($page['customMessages']);
+        }
+        return $page;
     }
 
     private function normalizeTabMap(array $tabs): array

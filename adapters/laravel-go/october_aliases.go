@@ -11,10 +11,7 @@ func NormalizeRawResource(in map[string]any) map[string]any {
 		return in
 	}
 	if form, ok := in["form"].(map[string]any); ok {
-		form["fields"] = normalizeRawFields(asMap(form["fields"]))
-		form["tabs"] = normalizeRawTabMap(form["tabs"])
-		form["secondaryTabs"] = normalizeRawTabMap(form["secondaryTabs"])
-		in["form"] = form
+		in["form"] = normalizeRawForm(form)
 	}
 	if list, ok := in["list"].(map[string]any); ok {
 		if list["recordsPerPage"] != nil && list["perPage"] == nil {
@@ -41,15 +38,46 @@ func NormalizeRawResource(in map[string]any) map[string]any {
 	// October's FormController falls back from flashCreate/flashUpdate to the
 	// deprecated flashSave only when the specific key is missing (nullish).
 	if messages, ok := in["customMessages"].(map[string]any); ok {
-		save := messages["flashSave"]
-		for _, key := range []string{"flashCreate", "flashUpdate"} {
-			if value, exists := messages[key]; (!exists || value == nil) && save != nil {
-				messages[key] = save
-			}
+		in["customMessages"] = normalizeRawCustomMessages(messages)
+	}
+	// Per-page overrides (create/update/preview) go through the same alias
+	// normalization as the top-level form and customMessages: October applies
+	// the page form on top of the base form, so its fields/tabs need the same
+	// canonical keys, and page flash messages fall back to flashSave too.
+	for _, key := range []string{"create", "update", "preview"} {
+		page, ok := in[key].(map[string]any)
+		if !ok {
+			continue
 		}
-		in["customMessages"] = messages
+		if form, ok := page["form"].(map[string]any); ok {
+			page["form"] = normalizeRawForm(form)
+		}
+		if messages, ok := page["customMessages"].(map[string]any); ok {
+			page["customMessages"] = normalizeRawCustomMessages(messages)
+		}
+		in[key] = page
 	}
 	return in
+}
+
+// normalizeRawForm canonicalizes fields and both tab maps of a form.
+func normalizeRawForm(form map[string]any) map[string]any {
+	form["fields"] = normalizeRawFields(asMap(form["fields"]))
+	form["tabs"] = normalizeRawTabMap(form["tabs"])
+	form["secondaryTabs"] = normalizeRawTabMap(form["secondaryTabs"])
+	return form
+}
+
+// normalizeRawCustomMessages mirrors October: flashCreate/flashUpdate inherit
+// flashSave only when the specific key is missing or null.
+func normalizeRawCustomMessages(messages map[string]any) map[string]any {
+	save := messages["flashSave"]
+	for _, key := range []string{"flashCreate", "flashUpdate"} {
+		if value, exists := messages[key]; (!exists || value == nil) && save != nil {
+			messages[key] = save
+		}
+	}
+	return messages
 }
 
 // normalizeRawFilters accepts a YAML sequence or an October-style map keyed by
