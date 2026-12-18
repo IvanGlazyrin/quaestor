@@ -43,8 +43,11 @@ describe("RelationManager wiring", () => {
 
   it("creates inline through the relation endpoint and renders the response", async () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === "/admin/todos/7/tags" && init?.method === "POST") {
+      if (url.startsWith("/admin/todos/7/tags") && init?.method === "POST") {
         return jsonResponse({ attached: [{ id: 2, name: "New tag" }], available: [] });
+      }
+      if (url.startsWith("/admin/todos/7/tags") && (!init?.method || init.method === "GET")) {
+        return jsonResponse({ attached: [], available: [] });
       }
       throw new Error("unexpected " + url);
     });
@@ -68,7 +71,7 @@ describe("RelationManager wiring", () => {
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/admin/todos/7/tags",
+        "/admin/todos/7/tags?page=1&perPage=50",
         expect.objectContaining({
           method: "POST",
           headers: expect.objectContaining({ "Content-Type": "application/json" }),
@@ -254,6 +257,42 @@ describe("RelationManager wiring", () => {
     // Same prop content, fresh object identity: the local action result must survive.
     rerender(<FormEngine {...formProps()} />);
     expect(screen.getByText("New tag")).toBeInTheDocument();
+  });
+
+  it("keeps the page label and rows in sync after close and reopen", async () => {
+    const firstPage = Array.from({ length: 50 }, (_, i) => ({ id: i + 1, name: `Row ${i + 1}` }));
+    const fetchMock = vi.fn(async (url: string) =>
+      url.includes("page=2")
+        ? jsonResponse({ attached: [{ id: 101, name: "Second page row" }], available: [] })
+        : jsonResponse({ attached: firstPage, available: [] }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <FormEngine
+        resource={resource}
+        record={{ id: 7, name: "Todo" }}
+        mode="edit"
+        submitUrl="/admin/todos/7"
+        baseUrl="/admin/todos"
+        relationManagers={{ tags: { attached: firstPage, available: [] } }}
+        onSubmit={() => {}}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Следующая страница: Привязанные" }));
+    expect(await screen.findByText("Second page row")).toBeInTheDocument();
+    expect(screen.getAllByText("Страница 2").length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
+
+    // The rows kept by FormEngine belong to page 2: the label and pager must say so.
+    expect(screen.getByText("Second page row")).toBeInTheDocument();
+    expect(screen.getAllByText("Страница 2").length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Предыдущая страница: Привязанные" })).toBeEnabled();
   });
 
   it("does not render the relation manager in create mode when no relation actions exist", () => {

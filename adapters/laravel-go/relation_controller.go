@@ -33,8 +33,9 @@ func (a *Adapter) relationContext(r *http.Request, res *Resource, m *RelationMan
 }
 
 // relationPage reads paging/search controls from the query string. The
-// bundled UI sends none, so every relation response stays bounded by default
-// (audit A13); perPage is capped again by the repository.
+// bundled UI sends page/perPage/q when the relation manager pages or searches;
+// without them every response stays bounded by the default limit (audit A13).
+// perPage is capped again by the repository.
 func relationPage(r *http.Request) (limit, offset int, search string) {
 	q := r.URL.Query()
 	limit = atoi(q.Get("perPage"))

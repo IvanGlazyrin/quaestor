@@ -146,6 +146,8 @@ are always taken from the owner, never from the request.
 - `allowCreate` / `allowDetach` (`*bool`, default `true`) control the buttons
   in the relation manager and are enforced by the server.
 - Attached records and attachable options come from the `relationManagers`
-  prop preloaded on the form page.
+  prop preloaded on the form page, or from the relation endpoint when the
+  manager pages or searches: `GET <resource>/<id>/<relation>?page=&perPage=&q=`
+  pages both lists with one offset and applies `q` to available rows.
 - Pivot fields can be edited on attach and for already attached records; the
   updated values come back in the `_pivot` object of each record.

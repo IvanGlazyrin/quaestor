@@ -2,8 +2,8 @@
  * RelationManager — modal/drawer to manage hasMany / belongsToMany relations
  * inside a form. Framework-agnostic; emits intents via callbacks.
  */
-import { useState } from "react";
-import { Plus, Link2Off, Trash2, Settings2 } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Plus, Link2Off, Trash2, Settings2, ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -28,6 +28,7 @@ import type {
   ColumnSchema,
   FieldSchema,
   RelationKind,
+  RelationManagerData,
   RelationManagerSchema,
   ResourceRecord,
   SelectOption,
@@ -35,6 +36,15 @@ import type {
 import { formatCellValue, getPath, humanize } from "@/lib/format";
 import { normalizeRawOptions, type RawOptions } from "@/lib/options";
 import { useT, useLocale } from "@/lib/i18n";
+import {
+  DEFAULT_RELATION_PER_PAGE,
+  clampRelationPerPage,
+  hasNextRelationPage,
+  type RelationQuery,
+} from "./relation-query";
+
+/** Debounce before a search term is sent to the relation endpoint. */
+const SEARCH_DEBOUNCE_MS = 300;
 
 export interface RelationManagerProps {
   schema: RelationManagerSchema;
@@ -45,22 +55,139 @@ export interface RelationManagerProps {
   /** All attachable options (for belongsToMany). */
   available?: SelectOption[];
   /** Attach an existing record by id; pivot values are sent for pivot relations. */
-  onAttach?: (id: string | number, pivot?: Record<string, unknown>) => void | Promise<void>;
+  onAttach?: (
+    id: string | number,
+    pivot?: Record<string, unknown>,
+    query?: RelationQuery,
+  ) => void | Promise<RelationManagerData | void>;
   /** Detach a record. */
-  onDetach?: (id: string | number) => void | Promise<void>;
+  onDetach?: (id: string | number, query?: RelationQuery) => void | Promise<RelationManagerData | void>;
   /** Update pivot fields for an already attached record. */
-  onUpdatePivot?: (id: string | number, pivot: Record<string, unknown>) => void | Promise<void>;
+  onUpdatePivot?: (
+    id: string | number,
+    pivot: Record<string, unknown>,
+    query?: RelationQuery,
+  ) => void | Promise<RelationManagerData | void>;
   /** Create a new related record (hasMany / belongsToMany). */
-  onCreate?: (values: ResourceRecord) => void | Promise<void>;
+  onCreate?: (values: ResourceRecord, query?: RelationQuery) => void | Promise<RelationManagerData | void>;
   /** Delete a related record. */
-  onDelete?: (id: string | number) => void | Promise<void>;
+  onDelete?: (id: string | number, query?: RelationQuery) => void | Promise<RelationManagerData | void>;
+  /**
+   * Load one relation page (page/perPage/q). Providing it turns on the search
+   * and pagination controls; the adapter pages attached and available rows
+   * with the same offset and applies `q` to available rows only.
+   */
+  onLoad?: (query: RelationQuery) => void | Promise<RelationManagerData | void>;
+  /** Rows requested per page. Defaults to the adapter's 50; capped at 200 server-side. */
+  perPage?: number;
   /** Open state control. */
   triggerLabel?: string;
 }
 
+/** Page/search state plus the requests that go with it, owned by the modal shell. */
+interface RelationView {
+  page: number;
+  search: string;
+  setSearch: (value: string) => void;
+  /** A pager request is in flight; the pager must not advance twice for one click. */
+  busy: boolean;
+  /** The query mutations carry, so their response keeps the shown page. */
+  queryFor: (page: number) => RelationQuery;
+  /** Load a page without the pager guard (search, mutation follow-ups). */
+  request: (page: number) => Promise<void>;
+  /** Pager navigation: one request at a time. */
+  goToPage: (page: number) => Promise<void>;
+}
+
+/**
+ * Page/search state lives in the shell, not in the modal body: the body
+ * unmounts when the dialog closes while the rows stay in the form page. A
+ * fresh page counter would then label page-2 rows as page 1 and, on a short
+ * last page, hide the pager that leads back.
+ */
+function useRelationView(onLoad: RelationManagerProps["onLoad"], perPage: number): RelationView {
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [busy, setBusy] = useState(false);
+  // Keep the latest onLoad without re-running the search effect on every parent render.
+  const onLoadRef = useRef(onLoad);
+  onLoadRef.current = onLoad;
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const queryFor = useCallback(
+    (nextPage: number): RelationQuery => ({
+      page: nextPage,
+      perPage,
+      q: debouncedSearch || undefined,
+    }),
+    [perPage, debouncedSearch],
+  );
+
+  const request = useCallback(
+    async (nextPage: number) => {
+      setPage(nextPage);
+      try {
+        await onLoadRef.current?.({
+          page: nextPage,
+          perPage,
+          q: debouncedSearch || undefined,
+        });
+      } catch {
+        // Transports surface their own failures; the page state must settle regardless.
+      }
+    },
+    [perPage, debouncedSearch],
+  );
+
+  // perPage is part of the applied key: a new page size invalidates the shown page.
+  const applied = useRef(`${perPage}:${debouncedSearch}`);
+  useEffect(() => {
+    const key = `${perPage}:${debouncedSearch}`;
+    if (applied.current === key) return; // initial value comes from the page props
+    applied.current = key;
+    void request(1);
+  }, [debouncedSearch, perPage, request]);
+
+  const paging = useRef(false);
+  const goToPage = useCallback(
+    async (next: number) => {
+      if (next < 1 || paging.current) return;
+      paging.current = true;
+      setBusy(true);
+      try {
+        await request(next);
+      } finally {
+        paging.current = false;
+        setBusy(false);
+      }
+    },
+    [request],
+  );
+
+  return { page, search, setSearch, busy, queryFor, request, goToPage };
+}
+
 /** Shared body: attached-record table, pivot editing, attach/create controls. */
-function RelationManagerContent(props: RelationManagerProps) {
-  const { schema, attached = [], available = [], onAttach, onDetach, onUpdatePivot, onCreate, onDelete } = props;
+function RelationManagerContent(props: RelationManagerProps & { view: RelationView }) {
+  const {
+    schema,
+    attached = [],
+    available = [],
+    onAttach,
+    onDetach,
+    onUpdatePivot,
+    onCreate,
+    onDelete,
+    onLoad,
+    perPage = DEFAULT_RELATION_PER_PAGE,
+    view,
+  } = props;
+  const { page, search, setSearch, busy, queryFor, request, goToPage } = view;
   const t = useT();
   const locale = useLocale();
   const kind: RelationKind = schema.kind;
@@ -71,6 +198,53 @@ function RelationManagerContent(props: RelationManagerProps) {
 
   const attachedIds = new Set(attached.map((r) => String(r.id ?? "")));
   const attachable = available.filter((o) => !attachedIds.has(String(o.value)));
+
+  // One page drives both lists: the endpoint pages attached and available rows
+  // with a single offset, and q narrows available rows only (server-side).
+  // The page/search state itself lives in the shell (useRelationView), so it
+  // survives the modal body unmounting.
+
+  // A mutation request carries the shown query, so its response already
+  // refreshes the lists. Only an emptied page needs another request: page 1.
+  const afterMutation = async (data: RelationManagerData | void, list: "attached" | "available") => {
+    if (!onLoad) return;
+    if (data == null) {
+      // Legacy callback without a response: reload the shown page explicitly.
+      await request(page);
+      return;
+    }
+    const rows = list === "attached" ? data.attached : data.available;
+    if ((rows?.length ?? 0) === 0 && page > 1) await request(1);
+  };
+
+  // Only paging-enabled managers send the query: legacy callbacks keep their
+  // original one-argument calls, and mutation URLs stay unchanged.
+  const mutationQuery = (): [] | [RelationQuery] => (onLoad ? [queryFor(page)] : []);
+
+  const attach = async (id: string | number, pivot?: Record<string, unknown>) => {
+    if (!onAttach) return;
+    await afterMutation(await onAttach(id, pivot, ...mutationQuery()), "available");
+  };
+
+  const detach = async (id: string | number) => {
+    if (!onDetach) return;
+    await afterMutation(await onDetach(id, ...mutationQuery()), "attached");
+  };
+
+  const updatePivot = async (id: string | number, pivot: Record<string, unknown>) => {
+    if (!onUpdatePivot) return;
+    await afterMutation(await onUpdatePivot(id, pivot, ...mutationQuery()), "attached");
+  };
+
+  const remove = async (id: string | number) => {
+    if (!onDelete) return;
+    await afterMutation(await onDelete(id, ...mutationQuery()), "attached");
+  };
+
+  const create = async (values: ResourceRecord) => {
+    if (!onCreate) return;
+    await afterMutation(await onCreate(values, ...mutationQuery()), "attached");
+  };
 
   return (
     <>
@@ -104,7 +278,7 @@ function RelationManagerContent(props: RelationManagerProps) {
                     <PivotDialog
                       fields={pivotFields}
                       record={rec}
-                      onSave={(pivot) => onUpdatePivot(idOf(rec), pivot)}
+                      onSave={(pivot) => updatePivot(idOf(rec), pivot)}
                       trigger={
                         <Button type="button" variant="ghost" size="sm" aria-label={t("relation.editPivot")}>
                           <Settings2 className="size-4" />
@@ -118,7 +292,7 @@ function RelationManagerContent(props: RelationManagerProps) {
                       title={t("relation.detach")}
                       description={t("relation.detachDescription")}
                       confirmLabel={t("relation.detach")}
-                      onConfirm={() => onDetach(idOf(rec))}
+                      onConfirm={() => detach(idOf(rec))}
                     >
                       <Link2Off className="size-4" />
                     </ConfirmAction>
@@ -130,7 +304,7 @@ function RelationManagerContent(props: RelationManagerProps) {
                       description={t("relation.deleteDescription")}
                       confirmLabel={t("common.remove")}
                       destructive
-                      onConfirm={() => onDelete(idOf(rec))}
+                      onConfirm={() => remove(idOf(rec))}
                     >
                       <Trash2 className="size-4" />
                     </ConfirmAction>
@@ -142,13 +316,93 @@ function RelationManagerContent(props: RelationManagerProps) {
         </Table>
       </div>
 
+      {onLoad && (page > 1 || attached.length >= perPage) && (
+        <RelationPager
+          label={t("relation.attached")}
+          page={page}
+          busy={busy}
+          canPrev={page > 1}
+          canNext={hasNextRelationPage(attached, perPage)}
+          onPrev={() => goToPage(page - 1)}
+          onNext={() => goToPage(page + 1)}
+        />
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
-        {onAttach && (kind === "belongsToMany" || kind === "morphToMany") && attachable.length > 0 && (
-          <AttachPicker attachable={attachable} pivotFields={pivotFields} onAttach={onAttach} />
+        {onAttach && (kind === "belongsToMany" || kind === "morphToMany") && (attachable.length > 0 || onLoad) && (
+          <>
+            <AttachPicker
+              attachable={attachable}
+              pivotFields={pivotFields}
+              onAttach={attach}
+              search={onLoad ? search : undefined}
+              onSearchChange={onLoad ? setSearch : undefined}
+            />
+            {onLoad && (page > 1 || available.length >= perPage) && (
+              <RelationPager
+                label={t("relation.available")}
+                page={page}
+                busy={busy}
+                canPrev={page > 1}
+                canNext={hasNextRelationPage(available, perPage)}
+                onPrev={() => goToPage(page - 1)}
+                onNext={() => goToPage(page + 1)}
+              />
+            )}
+          </>
         )}
-        {allowCreate && onCreate && kind !== "belongsTo" && <CreateInline onCreate={onCreate} />}
+        {allowCreate && onCreate && kind !== "belongsTo" && <CreateInline onCreate={create} />}
       </div>
     </>
+  );
+}
+
+/** Prev/next controls for one relation list; next pages while the last page was full. */
+function RelationPager({
+  label,
+  page,
+  busy = false,
+  canPrev,
+  canNext,
+  onPrev,
+  onNext,
+}: {
+  label: string;
+  page: number;
+  /** A request is in flight: further clicks would skip a page. */
+  busy?: boolean;
+  canPrev: boolean;
+  canNext: boolean;
+  onPrev: () => void;
+  onNext: () => void;
+}) {
+  const t = useT();
+  return (
+    <div className="flex items-center gap-1">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="size-8"
+        aria-label={`${t("relation.prevPage")}: ${label}`}
+        disabled={busy || !canPrev}
+        onClick={onPrev}
+      >
+        <ChevronLeft className="size-4" />
+      </Button>
+      <span className="text-xs text-muted-foreground">{t("relation.page", { page })}</span>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="size-8"
+        aria-label={`${t("relation.nextPage")}: ${label}`}
+        disabled={busy || !canNext}
+        onClick={onNext}
+      >
+        <ChevronRight className="size-4" />
+      </Button>
+    </div>
   );
 }
 
@@ -157,6 +411,8 @@ export function RelationManager({ triggerLabel, ...props }: RelationManagerProps
   const { relation } = props;
   const t = useT();
   const [open, setOpen] = useState(false);
+  const perPage = clampRelationPerPage(props.perPage);
+  const view = useRelationView(props.onLoad, perPage);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -168,7 +424,7 @@ export function RelationManager({ triggerLabel, ...props }: RelationManagerProps
         <DialogHeader>
           <DialogTitle>{humanize(relation)}</DialogTitle>
         </DialogHeader>
-        <RelationManagerContent {...props} />
+        <RelationManagerContent {...props} perPage={perPage} view={view} />
       </DialogContent>
     </Dialog>
   );
@@ -187,6 +443,8 @@ export function RelationDrawer({ side = "right", ...props }: RelationDrawerProps
   const { relation, triggerLabel } = props;
   const t = useT();
   const [open, setOpen] = useState(false);
+  const perPage = clampRelationPerPage(props.perPage);
+  const view = useRelationView(props.onLoad, perPage);
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
@@ -198,7 +456,7 @@ export function RelationDrawer({ side = "right", ...props }: RelationDrawerProps
         <SheetHeader className="p-0">
           <SheetTitle>{humanize(relation)}</SheetTitle>
         </SheetHeader>
-        <RelationManagerContent {...props} />
+        <RelationManagerContent {...props} perPage={perPage} view={view} />
       </SheetContent>
     </Sheet>
   );
@@ -279,16 +537,38 @@ function AttachPicker({
   attachable,
   pivotFields,
   onAttach,
+  search,
+  onSearchChange,
 }: {
   attachable: SelectOption[];
   pivotFields: FieldSchema[];
   onAttach: (id: string | number, pivot?: Record<string, unknown>) => void | Promise<void>;
+  /** Controlled search term; rendered only when `onSearchChange` is provided. */
+  search?: string;
+  onSearchChange?: (value: string) => void;
 }) {
   const [value, setValue] = useState("");
   const [pivot, setPivot] = useState<Record<string, unknown>>({});
+  const [pending, setPending] = useState(false);
+  const searchId = useId();
   const t = useT();
   return (
     <div className="flex flex-wrap items-end gap-2">
+      {onSearchChange && (
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={searchId} className="text-xs">
+            {t("relation.searchAvailable")}
+          </Label>
+          <Input
+            id={searchId}
+            type="search"
+            className="h-8 w-48"
+            placeholder={t("common.searchPlaceholder")}
+            value={search ?? ""}
+            onChange={(e) => onSearchChange(e.target.value)}
+          />
+        </div>
+      )}
       <div className="flex flex-col gap-1">
         <Label className="text-xs">{t("relation.record")}</Label>
         <Select
@@ -325,15 +605,19 @@ function AttachPicker({
         type="button"
         size="sm"
         variant="outline"
-        disabled={!value}
+        disabled={!value || pending}
+        aria-busy={pending || undefined}
         onClick={async () => {
-          if (!value) return;
+          if (!value || pending) return;
+          setPending(true);
           try {
             await onAttach(value, pivot);
             setValue("");
             setPivot({});
           } catch {
             toast.error(t("relation.failed"));
+          } finally {
+            setPending(false);
           }
         }}
       >

@@ -236,6 +236,7 @@ function RelationManagerField({
       onUpdatePivot={onUpdatePivot}
       onCreate={onCreate}
       onDelete={onDelete}
+      onLoad={actions.onLoad}
       triggerLabel={t("relation.manageLabel")}
     />
   );
