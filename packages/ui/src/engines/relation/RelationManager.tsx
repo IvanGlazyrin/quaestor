@@ -97,6 +97,11 @@ interface RelationView {
   request: (page: number) => Promise<void>;
   /** Pager navigation: one request at a time. */
   goToPage: (page: number) => Promise<void>;
+  /**
+   * Record a payload produced by one of our own requests. A data change that
+   * was not recorded this way is an external re-seed (R29).
+   */
+  accept: (data: RelationManagerData | void) => void;
 }
 
 /**
@@ -105,7 +110,12 @@ interface RelationView {
  * fresh page counter would then label page-2 rows as page 1 and, on a short
  * last page, hide the pager that leads back.
  */
-function useRelationView(onLoad: RelationManagerProps["onLoad"], perPage: number): RelationView {
+function useRelationView(
+  onLoad: RelationManagerProps["onLoad"],
+  perPage: number,
+  attached?: ResourceRecord[],
+  available?: SelectOption[],
+): RelationView {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -118,6 +128,31 @@ function useRelationView(onLoad: RelationManagerProps["onLoad"], perPage: number
     const timer = setTimeout(() => setDebouncedSearch(search.trim()), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [search]);
+
+  // R29: the view only describes the rows it was applied to. A parent can
+  // re-seed attached/available from outside (Inertia partial reload with
+  // preserveState) while the shell still says page 2; those rows are page 1,
+  // so the label, search and pager must follow them back. Payloads returned by
+  // our own requests are recorded here and never count as an external re-seed.
+  const ownData = useRef(new WeakSet<object>());
+  const accept = useCallback((data: RelationManagerData | void) => {
+    if (!data) return;
+    if (data.attached) ownData.current.add(data.attached);
+    if (data.available) ownData.current.add(data.available);
+  }, []);
+
+  const seenData = useRef({ attached, available });
+  useEffect(() => {
+    const prev = seenData.current;
+    seenData.current = { attached, available };
+    const attachedChanged = !sameRows(prev.attached, attached);
+    const availableChanged = !sameRows(prev.available, available);
+    if (!attachedChanged && !availableChanged) return;
+    const own = (rows: unknown[] | undefined) => rows != null && ownData.current.has(rows);
+    if ((!attachedChanged || own(attached)) && (!availableChanged || own(available))) return;
+    setPage(1);
+    setSearch("");
+  }, [attached, available]);
 
   const queryFor = useCallback(
     (nextPage: number): RelationQuery => ({
@@ -132,16 +167,18 @@ function useRelationView(onLoad: RelationManagerProps["onLoad"], perPage: number
     async (nextPage: number) => {
       setPage(nextPage);
       try {
-        await onLoadRef.current?.({
-          page: nextPage,
-          perPage,
-          q: debouncedSearch || undefined,
-        });
+        accept(
+          await onLoadRef.current?.({
+            page: nextPage,
+            perPage,
+            q: debouncedSearch || undefined,
+          }),
+        );
       } catch {
         // Transports surface their own failures; the page state must settle regardless.
       }
     },
-    [perPage, debouncedSearch],
+    [perPage, debouncedSearch, accept],
   );
 
   // perPage is part of the applied key: a new page size invalidates the shown page.
@@ -169,7 +206,15 @@ function useRelationView(onLoad: RelationManagerProps["onLoad"], perPage: number
     [request],
   );
 
-  return { page, search, setSearch, busy, queryFor, request, goToPage };
+  return { page, search, setSearch, busy, queryFor, request, goToPage, accept };
+}
+
+/**
+ * Identity compare that treats fresh empty arrays as unchanged: parents
+ * inline `[]` defaults, and that churn must not reset the view.
+ */
+function sameRows(a: unknown[] | undefined, b: unknown[] | undefined): boolean {
+  return a === b || ((a?.length ?? 0) === 0 && (b?.length ?? 0) === 0);
 }
 
 /** Shared body: attached-record table, pivot editing, attach/create controls. */
@@ -187,7 +232,7 @@ function RelationManagerContent(props: RelationManagerProps & { view: RelationVi
     perPage = DEFAULT_RELATION_PER_PAGE,
     view,
   } = props;
-  const { page, search, setSearch, busy, queryFor, request, goToPage } = view;
+  const { page, search, setSearch, busy, queryFor, request, goToPage, accept } = view;
   const t = useT();
   const locale = useLocale();
   const kind: RelationKind = schema.kind;
@@ -207,6 +252,8 @@ function RelationManagerContent(props: RelationManagerProps & { view: RelationVi
   // A mutation request carries the shown query, so its response already
   // refreshes the lists. Only an emptied page needs another request: page 1.
   const afterMutation = async (data: RelationManagerData | void, list: "attached" | "available") => {
+    // The response is ours: applying it must not reset the shown page (R29).
+    accept(data);
     if (!onLoad) return;
     if (data == null) {
       // Legacy callback without a response: reload the shown page explicitly.
@@ -412,7 +459,7 @@ export function RelationManager({ triggerLabel, ...props }: RelationManagerProps
   const t = useT();
   const [open, setOpen] = useState(false);
   const perPage = clampRelationPerPage(props.perPage);
-  const view = useRelationView(props.onLoad, perPage);
+  const view = useRelationView(props.onLoad, perPage, props.attached, props.available);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -444,7 +491,7 @@ export function RelationDrawer({ side = "right", ...props }: RelationDrawerProps
   const t = useT();
   const [open, setOpen] = useState(false);
   const perPage = clampRelationPerPage(props.perPage);
-  const view = useRelationView(props.onLoad, perPage);
+  const view = useRelationView(props.onLoad, perPage, props.attached, props.available);
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
@@ -629,6 +676,8 @@ function AttachPicker({
 
 function CreateInline({ onCreate }: { onCreate: (values: ResourceRecord) => void | Promise<void> }) {
   const [name, setName] = useState("");
+  // A second click must not send a second POST and create a duplicate (R30).
+  const [pending, setPending] = useState(false);
   const t = useT();
   return (
     <div className="flex items-center gap-2">
@@ -641,13 +690,18 @@ function CreateInline({ onCreate }: { onCreate: (values: ResourceRecord) => void
       <Button
         type="button"
         size="sm"
-        disabled={!name}
+        disabled={!name || pending}
+        aria-busy={pending || undefined}
         onClick={async () => {
+          if (!name || pending) return;
+          setPending(true);
           try {
             await onCreate({ name });
             setName("");
           } catch {
             toast.error(t("relation.failed"));
+          } finally {
+            setPending(false);
           }
         }}
       >

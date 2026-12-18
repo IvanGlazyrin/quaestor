@@ -214,7 +214,14 @@ describe("RelationManager search and pagination", () => {
     fireEvent.click(screen.getByRole("button", { name: "Следующая страница: Привязанные" }));
     await waitFor(() => expect(onLoad).toHaveBeenLastCalledWith({ page: 2, perPage: 3 }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Предыдущая страница: Привязанные" }));
+    // onLoad resolves inside the request, but `busy` clears a tick later: the
+    // prev button can still be disabled here, and a click on a disabled button
+    // is lost. Wait for the pager to commit page 2 before navigating back.
+    const prev = screen.getByRole("button", { name: "Предыдущая страница: Привязанные" });
+    await waitFor(() => expect(prev).toBeEnabled());
+    expect(screen.getAllByText("Страница 2").length).toBeGreaterThan(0);
+
+    fireEvent.click(prev);
     await waitFor(() => expect(onLoad).toHaveBeenLastCalledWith({ page: 1, perPage: 3 }));
   });
 
@@ -380,5 +387,129 @@ describe("RelationManager search and pagination", () => {
 
     expect(screen.queryByLabelText("Поиск по доступным")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Следующая страница/ })).not.toBeInTheDocument();
+  });
+});
+
+/** R29: the page/search state must not outlive the rows it was applied to. */
+describe("RelationManager view sync", () => {
+  it("resets to page 1 when relation data is re-seeded from outside", async () => {
+    const onLoad = vi.fn();
+    const { rerender } = renderManager({ onLoad, attached: records(50), available: [] });
+    open();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Следующая страница: Привязанные" }));
+    });
+    expect(onLoad).toHaveBeenLastCalledWith({ page: 2, perPage: 50 });
+    expect(screen.getAllByText("Страница 2").length).toBeGreaterThan(0);
+
+    // Inertia partial reload with preserveState: fresh rows arrive while the shell still says page 2.
+    rerender(
+      <RelationManager
+        schema={schema}
+        relation="tags"
+        attached={records(3, 100)}
+        available={[]}
+        onAttach={vi.fn()}
+        onLoad={onLoad}
+      />,
+    );
+
+    expect(screen.getByText("Row 101")).toBeInTheDocument();
+    expect(screen.queryByText("Страница 2")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Предыдущая страница: Привязанные" })).not.toBeInTheDocument();
+  });
+
+  it("resets the search when relation data is re-seeded from outside", async () => {
+    vi.useFakeTimers();
+    const onLoad = vi.fn();
+    const { rerender } = renderManager({ onLoad, attached: records(50), available: options(50) });
+    open();
+
+    fireEvent.change(screen.getByLabelText("Поиск по доступным"), { target: { value: "tag" } });
+    await act(async () => vi.advanceTimersByTime(300));
+    expect(onLoad).toHaveBeenLastCalledWith({ page: 1, perPage: 50, q: "tag" });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Следующая страница: Доступные" }));
+    });
+    expect(onLoad).toHaveBeenLastCalledWith({ page: 2, perPage: 50, q: "tag" });
+
+    rerender(
+      <RelationManager
+        schema={schema}
+        relation="tags"
+        attached={records(3, 100)}
+        available={options(3, 100)}
+        onAttach={vi.fn()}
+        onLoad={onLoad}
+      />,
+    );
+
+    expect(screen.getByLabelText("Поиск по доступным")).toHaveValue("");
+    expect(screen.queryByText("Страница 2")).not.toBeInTheDocument();
+
+    // The cleared search debounces into a page-1 reload of the re-seeded data.
+    await act(async () => vi.advanceTimersByTime(300));
+    expect(onLoad).toHaveBeenLastCalledWith({ page: 1, perPage: 50 });
+  });
+
+  it("keeps the page when its own load result is applied", async () => {
+    const pageTwo = { attached: records(10, 50), available: [] as SelectOption[] };
+    const onLoad = vi.fn(async () => pageTwo);
+    const { rerender } = renderManager({ onLoad, attached: records(50), available: [] });
+    open();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Следующая страница: Привязанные" }));
+    });
+    expect(onLoad).toHaveBeenLastCalledWith({ page: 2, perPage: 50 });
+
+    // The parent applies the load result (FormEngine does this through onData).
+    rerender(
+      <RelationManager
+        schema={schema}
+        relation="tags"
+        attached={pageTwo.attached}
+        available={pageTwo.available}
+        onAttach={vi.fn()}
+        onLoad={onLoad}
+      />,
+    );
+
+    expect(screen.getByText("Row 51")).toBeInTheDocument();
+    expect(screen.getAllByText("Страница 2").length).toBeGreaterThan(0);
+  });
+
+  it("keeps the page when a mutation response is applied", async () => {
+    const mutationData = { attached: records(50, 50), available: options(2, 100) };
+    const onLoad = vi.fn();
+    const onAttach = vi.fn(async () => mutationData);
+    const { rerender } = renderManager({ onLoad, onAttach, attached: records(50), available: options(2, 50) });
+    open();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Следующая страница: Привязанные" }));
+    });
+    expect(onLoad).toHaveBeenLastCalledWith({ page: 2, perPage: 50 });
+
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "Tag 51" }));
+    fireEvent.click(screen.getByRole("button", { name: "Привязать" }));
+    await waitFor(() => expect(onAttach).toHaveBeenCalledTimes(1));
+
+    rerender(
+      <RelationManager
+        schema={schema}
+        relation="tags"
+        attached={mutationData.attached}
+        available={mutationData.available}
+        onAttach={onAttach}
+        onLoad={onLoad}
+      />,
+    );
+
+    expect(screen.getByText("Row 51")).toBeInTheDocument();
+    expect(screen.getAllByText("Страница 2").length).toBeGreaterThan(0);
   });
 });
