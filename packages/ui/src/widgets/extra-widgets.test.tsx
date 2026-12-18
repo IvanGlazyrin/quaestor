@@ -23,13 +23,22 @@ describe("editor widgets", () => {
   });
 
   it("disables the rich text toolbar in readonly mode", () => {
-    render(<RichTextWidget name="body" value="<p>Текст</p>" onChange={() => {}} readonly schema={{ type: "richtext" }} />);
+    render(
+      <RichTextWidget name="body" value="<p>Текст</p>" onChange={() => {}} readonly schema={{ type: "richtext" }} />,
+    );
     expect(screen.getByRole("button", { name: "Полужирный" })).toBeDisabled();
   });
 
   it("wires code editor changes and language extensions", () => {
     const onChange = vi.fn();
-    render(<CodeEditorWidget name="code" value='{"a":1}' onChange={onChange} schema={{ type: "codeeditor", language: "json" }} />);
+    render(
+      <CodeEditorWidget
+        name="code"
+        value='{"a":1}'
+        onChange={onChange}
+        schema={{ type: "codeeditor", language: "json" }}
+      />,
+    );
     const cm = screen.getByTestId("codemirror");
     expect(cm).toHaveAttribute("data-extensions", "1");
     expect(cm).toHaveAttribute("data-editable", "true");

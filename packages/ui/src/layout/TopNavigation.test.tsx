@@ -68,10 +68,9 @@ describe("AppLayout top navigation", () => {
   });
 
   it("renders top-level leaves directly + flat nested rendering + no children safety", () => {
-    renderTop(
-      { navigationConfig: { layout: "top", tree: false } },
-      [{ label: "", items: [{ resource: "home", label: "Home", url: "/", icon: "check-square", children: [] }] }],
-    );
+    renderTop({ navigationConfig: { layout: "top", tree: false } }, [
+      { label: "", items: [{ resource: "home", label: "Home", url: "/", icon: "check-square", children: [] }] },
+    ]);
     expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
     expect(screen.queryByRole("button", { name: /развернуть|свернуть/i })).not.toBeInTheDocument();
   });
@@ -97,32 +96,32 @@ describe("AppLayout top navigation", () => {
   });
 
   it("never links a permission-denied parent through the single-item shortcut", () => {
-    renderTop(
-      { permissions: ["child.view"], navigationConfig: { layout: "top", tree: false, collapsible: false } },
-      [
-        {
-          label: "",
-          items: [
-            {
-              resource: "parent",
-              label: "Parent",
-              url: "/admin/parent",
-              permission: "parent.view",
-              children: [{ resource: "child", label: "Child", url: "/admin/parent/child", permission: "child.view" }],
-            },
-          ],
-        },
-      ],
-    );
+    renderTop({ permissions: ["child.view"], navigationConfig: { layout: "top", tree: false, collapsible: false } }, [
+      {
+        label: "",
+        items: [
+          {
+            resource: "parent",
+            label: "Parent",
+            url: "/admin/parent",
+            permission: "parent.view",
+            children: [{ resource: "child", label: "Child", url: "/admin/parent/child", permission: "child.view" }],
+          },
+        ],
+      },
+    ]);
     expect(screen.queryByRole("link", { name: "Parent" })).not.toBeInTheDocument();
     expect(screen.getAllByText("Parent").length).toBeGreaterThan(0);
   });
 
   it("preserves single-leaf group label + icon + iconUrl + tree disabled", async () => {
-    renderTop(
-      { navigationConfig: { layout: "top", tree: false, collapsible: false } },
-      [{ label: "Core", iconUrl: "/folder.svg", items: [{ resource: "home", label: "Home", url: "/home", children: [] }] }],
-    );
+    renderTop({ navigationConfig: { layout: "top", tree: false, collapsible: false } }, [
+      {
+        label: "Core",
+        iconUrl: "/folder.svg",
+        items: [{ resource: "home", label: "Home", url: "/home", children: [] }],
+      },
+    ]);
     const trigger = screen.getByRole("button", { name: "Core" });
     expect(trigger).toBeInTheDocument();
     expect(trigger.querySelector("img[src='/folder.svg']")).not.toBeNull();
@@ -133,10 +132,9 @@ describe("AppLayout top navigation", () => {
   });
 
   it("renders disabled tree + empty + invalid runtime layout safely", () => {
-    renderTop(
-      { navigationConfig: { layout: "top", tree: false, collapsible: false } },
-      [{ label: "", items: [{ resource: "todos", label: "Todos", url: "/admin/todos", children: [] }] }],
-    );
+    renderTop({ navigationConfig: { layout: "top", tree: false, collapsible: false } }, [
+      { label: "", items: [{ resource: "todos", label: "Todos", url: "/admin/todos", children: [] }] },
+    ]);
     expect(screen.getByRole("link", { name: "Todos" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Archive" })).not.toBeInTheDocument();
     expect(document.querySelector(".quaestor-shell")).toHaveAttribute("data-navigation-layout", "top");

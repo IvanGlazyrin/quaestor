@@ -252,9 +252,7 @@ function resolveTemplate(key: string, dict: Record<string, string>, overrides?: 
 /** Replace `{name}` placeholders in a single pass (param values may contain braces). */
 function interpolate(template: string, params?: TranslationParams): string {
   if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
-    params[name] == null ? match : String(params[name]),
-  );
+  return template.replace(/\{(\w+)\}/g, (match, name: string) => (params[name] == null ? match : String(params[name])));
 }
 
 /** Translate outside React (also used as the provider fallback). */
@@ -291,7 +289,10 @@ export function I18nProvider({
   children: ReactNode;
 }) {
   const dict = useMemo(() => localeDictionary(locale), [locale]);
-  const t = useCallback<TFunction>((key, params) => interpolate(resolveTemplate(key, dict, translations), params), [dict, translations]);
+  const t = useCallback<TFunction>(
+    (key, params) => interpolate(resolveTemplate(key, dict, translations), params),
+    [dict, translations],
+  );
   return <I18nContext.Provider value={{ locale, dict, t }}>{children}</I18nContext.Provider>;
 }
 

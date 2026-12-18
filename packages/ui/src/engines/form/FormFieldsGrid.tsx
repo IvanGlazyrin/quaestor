@@ -46,7 +46,15 @@ export function groupFieldsBySection(fields: FormFields): FieldBlock[] {
   );
 }
 
-export function FormFieldsGrid({ fields, fieldProps, className }: { fields: FormFields; fieldProps: (name: string) => FieldRenderProps; className?: string }) {
+export function FormFieldsGrid({
+  fields,
+  fieldProps,
+  className,
+}: {
+  fields: FormFields;
+  fieldProps: (name: string) => FieldRenderProps;
+  className?: string;
+}) {
   const blocks = groupFieldsBySection(fields);
   return (
     <div className={className ?? "grid grid-cols-1 gap-4 md:grid-cols-2"}>

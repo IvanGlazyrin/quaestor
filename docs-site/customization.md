@@ -184,7 +184,11 @@ import { I18nProvider, useT, useLocale, translate } from "@quaestor/ui";
 function Toolbar() {
   const t = useT();
   const locale = useLocale(); // "en"
-  return <button>{t("common.save")} ({locale})</button>;
+  return (
+    <button>
+      {t("common.save")} ({locale})
+    </button>
+  );
 }
 
 <I18nProvider locale="en" translations={{ "common.save": "Apply" }}>
@@ -263,7 +267,7 @@ const navigation: NavigationGroup[] = [
         resource: "sheds",
         label: "Sheds",
         url: "/admin/shed",
-        icon: "check-square",       // Lucide icon name
+        icon: "check-square", // Lucide icon name
         order: 10,
         permission: "farm.sheds.view",
         children: [
@@ -272,9 +276,7 @@ const navigation: NavigationGroup[] = [
             label: "Archived sheds",
             url: "/admin/shed/archive",
             iconUrl: "/images/archive.svg", // custom image icon
-            children: [
-              { resource: "shed-2025", label: "2025", url: "/admin/shed/archive/2025" },
-            ],
+            children: [{ resource: "shed-2025", label: "2025", url: "/admin/shed/archive/2025" }],
           },
         ],
       },
@@ -289,22 +291,22 @@ const navigation: NavigationGroup[] = [
   currentUrl="/admin/shed/archive/2025"
   permissions={["farm.sheds.view"]}
   navigationConfig={{
-    layout: "sidebar",      // "sidebar" (default) | "top"
-    side: "left",           // "left" (default) | "right"; sidebar placement
-    style: "modern",        // "classic" (default) | "modern" | "compact"
-    tree: true,             // render recursive children; default true
-    collapsible: true,      // expand/collapse branches; default true
+    layout: "sidebar", // "sidebar" (default) | "top"
+    side: "left", // "left" (default) | "right"; sidebar placement
+    style: "modern", // "classic" (default) | "modern" | "compact"
+    tree: true, // render recursive children; default true
+    collapsible: true, // expand/collapse branches; default true
   }}
   branding={{
-    title: "Farm Admin",    // overrides `title`
+    title: "Farm Admin", // overrides `title`
     logoUrl: "/images/logo.svg",
     logoAlt: "Farm Admin",
     href: "/admin",
-    icon: "sprout",         // Lucide fallback when no logoUrl
+    icon: "sprout", // Lucide fallback when no logoUrl
   }}
 >
   {/* page content */}
-</AppLayout>
+</AppLayout>;
 ```
 
 ### Layouts and placement

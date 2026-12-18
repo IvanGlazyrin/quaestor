@@ -44,7 +44,10 @@ export function defaultFieldValue(schema: FieldSchema): unknown {
   }
 }
 
-export function buildDefaults(form: FormSchema | undefined, record?: Record<string, unknown> | null): Record<string, unknown> {
+export function buildDefaults(
+  form: FormSchema | undefined,
+  record?: Record<string, unknown> | null,
+): Record<string, unknown> {
   const defaults: Record<string, unknown> = {};
   for (const [name, schema] of flattenFields(form)) {
     const fromRecord = record ? getPath(record, name) : undefined;
@@ -55,7 +58,14 @@ export function buildDefaults(form: FormSchema | undefined, record?: Record<stri
 
 /** Whether a field carries submittable data (not hidden/read-only/disabled, not a non-data section/partial). */
 export function isDataField(schema: FieldSchema): boolean {
-  return !schema.hidden && !schema.readOnly && !schema.readonly && !schema.disabled && schema.type !== "section" && schema.type !== "partial";
+  return (
+    !schema.hidden &&
+    !schema.readOnly &&
+    !schema.readonly &&
+    !schema.disabled &&
+    schema.type !== "section" &&
+    schema.type !== "partial"
+  );
 }
 
 /**

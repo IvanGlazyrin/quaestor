@@ -1,16 +1,15 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { I18nProvider, useT, translate } from "./i18n";
-import {
-  Breadcrumb,
-  BreadcrumbEllipsis,
-  BreadcrumbItem,
-  BreadcrumbList,
-} from "@/components/ui/breadcrumb";
+import { Breadcrumb, BreadcrumbEllipsis, BreadcrumbItem, BreadcrumbList } from "@/components/ui/breadcrumb";
 
 function Probe() {
   const t = useT();
-  return <span>{t("common.save")} / {t("relation.manage", { relation: "теги" })}</span>;
+  return (
+    <span>
+      {t("common.save")} / {t("relation.manage", { relation: "теги" })}
+    </span>
+  );
 }
 
 describe("i18n", () => {
@@ -26,11 +25,11 @@ describe("i18n", () => {
 
   it("applies overrides by key and by Russian source text", () => {
     expect(translate("common.save", undefined, { "common.save": "Применить" })).toBe("Применить");
-    expect(translate("common.save", undefined, { "Сохранить": "Применить" })).toBe("Применить");
+    expect(translate("common.save", undefined, { Сохранить: "Применить" })).toBe("Применить");
   });
 
   it("finds source-text overrides in non-Russian locales", () => {
-    expect(translate("common.save", undefined, { "Сохранить": "Применить" }, "en")).toBe("Применить");
+    expect(translate("common.save", undefined, { Сохранить: "Применить" }, "en")).toBe("Применить");
   });
 
   it("does not re-substitute placeholders inside parameter values", () => {

@@ -49,7 +49,7 @@ export function useTabErrorState(
   }, [errorTab, submitCount]);
 
   return {
-    current: tabNames.includes(active) ? active : tabNames[0] ?? "",
+    current: tabNames.includes(active) ? active : (tabNames[0] ?? ""),
     setActive,
     errorCounts,
   };

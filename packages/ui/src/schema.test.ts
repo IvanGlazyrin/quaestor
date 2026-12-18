@@ -73,7 +73,13 @@ describe("resource.schema.json", () => {
       },
       form: {
         fields: {
-          "name@update": { type: "dropdown", span: "auto", readOnly: false, required: true, options: { open: "Open", done: "Done" } },
+          "name@update": {
+            type: "dropdown",
+            span: "auto",
+            readOnly: false,
+            required: true,
+            options: { open: "Open", done: "Done" },
+          },
           when: { type: "datepicker", mode: "time", format: "H:i" },
           section: { type: "section", label: "Details" },
           body: { type: "partial", path: "$/todos/models/todo/_body.htm" },
@@ -114,7 +120,9 @@ describe("resource.schema.json", () => {
   });
 
   it("accepts list import/export flags", () => {
-    expect(validate({ resource: "x", table: "x", label: "X", list: { importable: true, exportable: true } })).toBe(true);
+    expect(validate({ resource: "x", table: "x", label: "X", list: { importable: true, exportable: true } })).toBe(
+      true,
+    );
     expect(validate({ resource: "x", table: "x", label: "X", list: { importable: "yes" } })).toBe(false);
   });
 

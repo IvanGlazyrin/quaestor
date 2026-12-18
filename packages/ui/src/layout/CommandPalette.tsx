@@ -102,7 +102,14 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return Boolean(target.closest("input, textarea, select, [contenteditable], .cm-editor, .ProseMirror"));
 }
 
-export function CommandPalette({ groups, open, onOpenChange, currentUrl, onNavigate, permissions }: CommandPaletteProps) {
+export function CommandPalette({
+  groups,
+  open,
+  onOpenChange,
+  currentUrl,
+  onNavigate,
+  permissions,
+}: CommandPaletteProps) {
   const t = useT();
   const entries = collectPaletteEntries(groups, permissions);
 

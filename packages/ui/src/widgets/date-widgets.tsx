@@ -32,7 +32,7 @@ export function DateWidget({ value, onChange, onBlur, disabled, readonly, name, 
           onBlur={onBlur}
         >
           <CalendarIcon className="mr-2 size-4" />
-          {date ? date.toLocaleDateString() : schema.placeholder ?? t("common.chooseDate")}
+          {date ? date.toLocaleDateString() : (schema.placeholder ?? t("common.chooseDate"))}
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">
@@ -142,7 +142,8 @@ export function DateRangeWidget({ value, onChange, disabled, readonly, name, sch
   const t = useT();
   const range = parseDateRange(value);
   const display = formatDateRange(range);
-  const selected = pending ?? (range.from ? { from: toDate(range.from), to: range.to ? toDate(range.to) : undefined } : undefined);
+  const selected =
+    pending ?? (range.from ? { from: toDate(range.from), to: range.to ? toDate(range.to) : undefined } : undefined);
   return (
     <Popover
       open={open}

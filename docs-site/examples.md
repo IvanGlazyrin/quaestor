@@ -5,7 +5,6 @@ description: Complete Quaestor resource examples - minimal CRUD, lists, forms,
   relations, October aliases and a full widget gallery.
 ---
 
-
 # Examples
 
 Complete `admin/resources/*.yaml` files you can copy as a starting point.
@@ -222,7 +221,8 @@ form:
     roles: { label: Roles, type: checkboxlist, options: { admin: Admin, editor: Editor } }
     tags: { label: Tags, type: taglist, placeholder: Add a tag }
     view: { label: View, type: segmented, options: [list, grid] }
-    owner: { label: Owner, type: autocomplete, options: { ts: TypeScript, go: Go, rust: Rust }, emptyOption: "Any language" }
+    owner:
+      { label: Owner, type: autocomplete, options: { ts: TypeScript, go: Go, rust: Rust }, emptyOption: "Any language" }
     starts_on: { label: Starts on, type: date, format: Y-m-d }
     due_at: { label: Due at, type: datetime, format: "Y-m-d H:i" }
     at_time: { label: At, type: time, format: H:i }

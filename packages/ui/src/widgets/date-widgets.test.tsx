@@ -67,9 +67,7 @@ describe("DateTimeWidget", () => {
 function clickDay(day: number) {
   const calendar = document.querySelector('[data-slot="calendar"]');
   if (!calendar) throw new Error("calendar is not open");
-  const button = Array.from(calendar.querySelectorAll("button")).find(
-    (b) => b.textContent?.trim() === String(day),
-  );
+  const button = Array.from(calendar.querySelectorAll("button")).find((b) => b.textContent?.trim() === String(day));
   if (!button) throw new Error(`day ${day} not found`);
   fireEvent.click(button);
 }
@@ -95,7 +93,12 @@ describe("DateRangeWidget", () => {
   it("clears the range from the popover", () => {
     const onChange = vi.fn();
     render(
-      <DateRangeWidget name="period" value="2026-01-01|2026-01-31" onChange={onChange} schema={{ type: "daterange" }} />,
+      <DateRangeWidget
+        name="period"
+        value="2026-01-01|2026-01-31"
+        onChange={onChange}
+        schema={{ type: "daterange" }}
+      />,
     );
 
     fireEvent.click(screen.getByRole("button", { name: /2026-01-01/ }));

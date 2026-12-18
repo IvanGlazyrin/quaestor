@@ -42,12 +42,16 @@ export function bulkDeleteUrl(baseUrl: string, ids: Array<string | number>, mock
       const message = errors ? Object.values(errors)[0] : undefined;
       reject(new Error(message || "Bulk delete failed"));
     };
-    router.post(`${baseUrl}/bulk-delete`, { ids }, {
-      preserveState: true,
-      onSuccess: succeed,
-      onError: fail,
-      // Cancelled visits and network/HTTP failures never reach onError.
-      onFinish: () => fail(),
-    });
+    router.post(
+      `${baseUrl}/bulk-delete`,
+      { ids },
+      {
+        preserveState: true,
+        onSuccess: succeed,
+        onError: fail,
+        // Cancelled visits and network/HTTP failures never reach onError.
+        onFinish: () => fail(),
+      },
+    );
   });
 }

@@ -5,11 +5,7 @@
   "description": "Schema for admin/resources/*.yaml declarative resource files.",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "resource",
-    "table",
-    "label"
-  ],
+  "required": ["resource", "table", "label"],
   "properties": {
     "resource": {
       "type": "string",
@@ -115,19 +111,10 @@
   },
   "$defs": {
     "sortDir": {
-      "enum": [
-        "asc",
-        "desc"
-      ]
+      "enum": ["asc", "desc"]
     },
     "fieldSpan": {
-      "enum": [
-        "left",
-        "right",
-        "full",
-        "adaptive",
-        "auto"
-      ]
+      "enum": ["left", "right", "full", "adaptive", "auto"]
     },
     "widgetType": {
       "anyOf": [
@@ -212,18 +199,7 @@
     "filterType": {
       "anyOf": [
         {
-          "enum": [
-            "checkbox",
-            "switch",
-            "select",
-            "relation",
-            "text",
-            "date",
-            "daterange",
-            "group",
-            "number",
-            "custom"
-          ]
+          "enum": ["checkbox", "switch", "select", "relation", "text", "date", "daterange", "group", "number", "custom"]
         },
         {
           "type": "string",
@@ -242,10 +218,7 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "value",
-            "label"
-          ],
+          "required": ["value", "label"],
           "properties": {
             "value": {
               "anyOf": [
@@ -270,18 +243,10 @@
     "triggerCondition": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "field",
-        "condition"
-      ],
+      "required": ["field", "condition"],
       "properties": {
         "action": {
-          "enum": [
-            "show",
-            "hide",
-            "enable",
-            "disable"
-          ]
+          "enum": ["show", "hide", "enable", "disable"]
         },
         "field": {
           "type": "string",
@@ -296,20 +261,10 @@
     "relationManager": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "kind"
-      ],
+      "required": ["kind"],
       "properties": {
         "kind": {
-          "enum": [
-            "hasMany",
-            "belongsToMany",
-            "hasOne",
-            "belongsTo",
-            "morphMany",
-            "morphToMany",
-            "morphTo"
-          ]
+          "enum": ["hasMany", "belongsToMany", "hasOne", "belongsTo", "morphMany", "morphToMany", "morphTo"]
         },
         "resource": {
           "type": "string"
@@ -364,9 +319,7 @@
     "fieldSchema": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "type"
-      ],
+      "required": ["type"],
       "properties": {
         "label": {
           "type": "string"
@@ -683,9 +636,7 @@
     "columnSchema": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "name"
-      ],
+      "required": ["name"],
       "properties": {
         "name": {
           "type": "string",
@@ -783,9 +734,7 @@
     "filterSchema": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "type"
-      ],
+      "required": ["type"],
       "properties": {
         "name": {
           "type": "string",

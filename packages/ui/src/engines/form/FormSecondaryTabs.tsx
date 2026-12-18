@@ -6,7 +6,9 @@ import { TabErrorBadge, useTabErrorState } from "./tab-errors";
 import type { FormFields } from "@quaestor/spec";
 
 export function FormSecondaryTabs({
-  tabs, fieldProps, submitCount = 0,
+  tabs,
+  fieldProps,
+  submitCount = 0,
 }: {
   tabs: Record<string, FormFields>;
   fieldProps: (name: string) => FieldRenderProps;
@@ -28,7 +30,9 @@ export function FormSecondaryTabs({
       {Object.entries(tabs).map(([title, fields]) => (
         <TabsContent key={title} value={title} className="mt-4">
           <Card>
-            <CardHeader className="py-3"><CardTitle className="text-sm">{title}</CardTitle></CardHeader>
+            <CardHeader className="py-3">
+              <CardTitle className="text-sm">{title}</CardTitle>
+            </CardHeader>
             <CardContent className="space-y-4">
               <FormFieldsGrid fields={fields} fieldProps={fieldProps} className="space-y-4" />
             </CardContent>

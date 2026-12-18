@@ -9,15 +9,7 @@ import { defaultFieldValue } from "@/engines/form/form-schema";
 import { normalizeNested } from "@/lib/nested-form";
 
 export type ControlKind =
-  | "text"
-  | "textarea"
-  | "number"
-  | "boolean"
-  | "select"
-  | "options"
-  | "fields"
-  | "rules"
-  | "note";
+  "text" | "textarea" | "number" | "boolean" | "select" | "options" | "fields" | "rules" | "note";
 
 export interface ControlChoice {
   value: string;
@@ -95,7 +87,13 @@ export const PLAYGROUND_CONTROLS: Record<PlaygroundWidgetType, ControlDef[]> = {
     },
     { path: "readonly", kind: "boolean", label: "Read-only", initial: false },
     { path: "disabled", kind: "boolean", label: "Disabled", initial: false },
-    { path: SPECIAL_PATHS.error, kind: "text", label: "Forced error", hint: "Shown under the field; empty hides it.", initial: "" },
+    {
+      path: SPECIAL_PATHS.error,
+      kind: "text",
+      label: "Forced error",
+      hint: "Shown under the field; empty hides it.",
+      initial: "",
+    },
   ],
   textarea: [
     { path: "placeholder", kind: "text", label: "Placeholder", initial: "Write a few words" },
@@ -128,7 +126,13 @@ export const PLAYGROUND_CONTROLS: Record<PlaygroundWidgetType, ControlDef[]> = {
     { path: "disabled", kind: "boolean", label: "Disabled", initial: false },
   ],
   select: [
-    { path: "options", kind: "options", label: "Options", hint: "One `value: label` per line.", initial: "open: Open\ndone: Done" },
+    {
+      path: "options",
+      kind: "options",
+      label: "Options",
+      hint: "One `value: label` per line.",
+      initial: "open: Open\ndone: Done",
+    },
     { path: "emptyOption", kind: "text", label: "Empty option", initial: "All" },
     { path: "placeholder", kind: "text", label: "Placeholder", initial: "Pick a status" },
     { path: "default", kind: "text", label: "Default value", initial: "open" },
@@ -165,10 +169,28 @@ export const PLAYGROUND_CONTROLS: Record<PlaygroundWidgetType, ControlDef[]> = {
     { path: SPECIAL_PATHS.rows, kind: "number", label: "Starting rows", initial: 1 },
   ],
   relation: [
-    { path: "options", kind: "options", label: "Options", hint: "One `value: label` per line.", initial: "1: Alice\n2: Bob\n3: Carol" },
+    {
+      path: "options",
+      kind: "options",
+      label: "Options",
+      hint: "One `value: label` per line.",
+      initial: "1: Alice\n2: Bob\n3: Carol",
+    },
     { path: "multiple", kind: "boolean", label: "Multiple", initial: false },
-    { path: "labelField", kind: "text", label: "Label field", hint: "Used by the server to build options; the preview keeps its own options.", initial: "name" },
-    { path: "valueField", kind: "text", label: "Value field", hint: "Used by the server to build options; the preview keeps its own options.", initial: "id" },
+    {
+      path: "labelField",
+      kind: "text",
+      label: "Label field",
+      hint: "Used by the server to build options; the preview keeps its own options.",
+      initial: "name",
+    },
+    {
+      path: "valueField",
+      kind: "text",
+      label: "Value field",
+      hint: "Used by the server to build options; the preview keeps its own options.",
+      initial: "id",
+    },
     { path: "disabled", kind: "boolean", label: "Disabled", initial: false },
   ],
   fileupload: [

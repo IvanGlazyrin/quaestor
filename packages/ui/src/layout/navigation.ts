@@ -139,8 +139,8 @@ export function itemContainsCurrent(
   const currentOwnPage = canSeeNavigation(item, permissions) && isCurrent(item.url, currentUrl);
   if (currentOwnPage) return true;
   const nextAncestors = [...ancestors, item];
-  return (Array.isArray(item.children) ? item.children : []).some((child) =>
-    Boolean(child) && itemContainsCurrent(child, currentUrl, permissions, nextAncestors),
+  return (Array.isArray(item.children) ? item.children : []).some(
+    (child) => Boolean(child) && itemContainsCurrent(child, currentUrl, permissions, nextAncestors),
   );
 }
 
@@ -160,7 +160,11 @@ export function declaredPermissions(groups: NavigationGroup[]): Set<string> {
   return declared;
 }
 
-function filterNavigationItem(item: NavigationItem, permissions: Set<string> | undefined, ancestors: NavigationItem[] = []): NavigationItem | null {
+function filterNavigationItem(
+  item: NavigationItem,
+  permissions: Set<string> | undefined,
+  ancestors: NavigationItem[] = [],
+): NavigationItem | null {
   if (!item || typeof item !== "object") return null;
   if ((item as NavigationItem & { hidden?: boolean }).hidden === true) return null;
   if (ancestors.includes(item)) return null;

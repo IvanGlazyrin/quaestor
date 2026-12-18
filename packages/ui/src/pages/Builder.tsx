@@ -90,7 +90,15 @@ export default function Builder(props: BuilderProps) {
           <DatabaseTab api={api} initialTables={props.tables ?? []} onUseTable={handleUseTable} />
         </TabsContent>
         <TabsContent value="resource" className="mt-4">
-          <ResourceTab api={api} widgetTypes={widgetTypes} res={res} setRes={setRes} onSave={saveResource} saving={saving} savedCrudUrl={savedCrudUrl} />
+          <ResourceTab
+            api={api}
+            widgetTypes={widgetTypes}
+            res={res}
+            setRes={setRes}
+            onSave={saveResource}
+            saving={saving}
+            savedCrudUrl={savedCrudUrl}
+          />
         </TabsContent>
         <TabsContent value="navigation" className="mt-4">
           <NavigationTab

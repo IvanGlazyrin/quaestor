@@ -41,7 +41,11 @@ beforeEach(() => {
 
 describe("AppLayout configurable navigation", () => {
   it("keeps classic sidebar + no branding defaults and empty navigation safe", () => {
-    const { container } = render(<AppLayout><div /></AppLayout>);
+    const { container } = render(
+      <AppLayout>
+        <div />
+      </AppLayout>,
+    );
     const root = container.querySelector(".quaestor-shell");
     expect(root).toHaveAttribute("data-navigation-layout", "sidebar");
     expect(root).toHaveAttribute("data-navigation-side", "left");
@@ -90,7 +94,11 @@ describe("AppLayout configurable navigation", () => {
   });
 
   it("filters recursively + retains permitted descendants + active ancestor for permitted current page", () => {
-    renderLayout({ currentUrl: "/admin/todos/archive", permissions: ["unrelated"], navigationConfig: { collapsible: false } });
+    renderLayout({
+      currentUrl: "/admin/todos/archive",
+      permissions: ["unrelated"],
+      navigationConfig: { collapsible: false },
+    });
     // Parent has no permission + Archive has no permission; denied Secret is removed; all permitted children render.
     expect(screen.getByRole("link", { name: "2025" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Secret" })).not.toBeInTheDocument();
@@ -111,7 +119,13 @@ describe("AppLayout configurable navigation", () => {
     const currentUrl = "/admin/todos/archive/2025";
     const config = { layout: "sidebar", collapsible: true, tree: true } as const;
     const app = (permissions: string[]) => (
-      <AppLayout title="Ops" currentUrl={currentUrl} permissions={permissions} navigation={navigation} navigationConfig={config}>
+      <AppLayout
+        title="Ops"
+        currentUrl={currentUrl}
+        permissions={permissions}
+        navigation={navigation}
+        navigationConfig={config}
+      >
         <div />
       </AppLayout>
     );
@@ -199,7 +213,9 @@ describe("AppLayout configurable navigation", () => {
   });
 
   it("renders invalid runtime layout/side/style safely", () => {
-    const { container } = renderLayout({ navigationConfig: { layout: "bogus", side: "bogus", style: "bogus" } as never });
+    const { container } = renderLayout({
+      navigationConfig: { layout: "bogus", side: "bogus", style: "bogus" } as never,
+    });
     expect(container.querySelector(".quaestor-shell")).toHaveAttribute("data-navigation-layout", "sidebar");
     expect(container.querySelector(".quaestor-shell")).toHaveAttribute("data-navigation-side", "left");
     expect(container.querySelector(".quaestor-shell")).toHaveAttribute("data-navigation-style", "classic");

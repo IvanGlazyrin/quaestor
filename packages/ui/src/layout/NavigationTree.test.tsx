@@ -24,15 +24,7 @@ const items: NavigationItem[] = [
 ];
 
 function renderTree(overrides: Partial<React.ComponentProps<typeof NavigationTree>> = {}) {
-  return render(
-    <NavigationTree
-      items={items}
-      currentUrl=""
-      expanded={new Set()}
-      onToggle={() => {}}
-      {...overrides}
-    />,
-  );
+  return render(<NavigationTree items={items} currentUrl="" expanded={new Set()} onToggle={() => {}} {...overrides} />);
 }
 
 describe("NavigationTree", () => {
@@ -50,18 +42,42 @@ describe("NavigationTree", () => {
   });
 
   it("matches current + `/` boundary for active while reserving aria-current for exact current page", () => {
-    renderTree({ items: [{ resource: "x", label: "X", url: "/admin/todos", children: [] }], currentUrl: "/admin/todos/1/edit", collapsible: false });
+    renderTree({
+      items: [{ resource: "x", label: "X", url: "/admin/todos", children: [] }],
+      currentUrl: "/admin/todos/1/edit",
+      collapsible: false,
+    });
     const link = screen.getByRole("link", { name: "X" });
     expect(link).toHaveClass("has-active");
     expect(link).not.toHaveAttribute("aria-current");
   });
 
   it("rejects `/admin/todosX` + `/admin/todos-old/1` + marks `/admin/todos/1` active", () => {
-    const view = renderTree({ items: [{ resource: "x", label: "X", url: "/admin/todos", children: [] }], currentUrl: "/admin/todosX", collapsible: false });
+    const view = renderTree({
+      items: [{ resource: "x", label: "X", url: "/admin/todos", children: [] }],
+      currentUrl: "/admin/todosX",
+      collapsible: false,
+    });
     expect(screen.getByRole("link", { name: "X" })).not.toHaveClass("has-active");
-    view.rerender(<NavigationTree items={[{ resource: "x", label: "X", url: "/admin/todos", children: [] }]} currentUrl="/admin/todos-old/1" expanded={new Set()} onToggle={() => {}} collapsible={false} />);
+    view.rerender(
+      <NavigationTree
+        items={[{ resource: "x", label: "X", url: "/admin/todos", children: [] }]}
+        currentUrl="/admin/todos-old/1"
+        expanded={new Set()}
+        onToggle={() => {}}
+        collapsible={false}
+      />,
+    );
     expect(screen.getByRole("link", { name: "X" })).not.toHaveClass("has-active");
-    view.rerender(<NavigationTree items={[{ resource: "x", label: "X", url: "/admin/todos", children: [] }]} currentUrl="/admin/todos/1" expanded={new Set()} onToggle={() => {}} collapsible={false} />);
+    view.rerender(
+      <NavigationTree
+        items={[{ resource: "x", label: "X", url: "/admin/todos", children: [] }]}
+        currentUrl="/admin/todos/1"
+        expanded={new Set()}
+        onToggle={() => {}}
+        collapsible={false}
+      />,
+    );
     expect(screen.getByRole("link", { name: "X" })).toHaveClass("has-active");
   });
 
@@ -148,7 +164,12 @@ describe("NavigationTree", () => {
   });
 
   it("filters at the boundary: keeps permitted descendants under a denied parent", () => {
-    const hidden = { resource: "hidden", label: "Hidden", url: "/root/hidden", hidden: true } as unknown as NavigationItem;
+    const hidden = {
+      resource: "hidden",
+      label: "Hidden",
+      url: "/root/hidden",
+      hidden: true,
+    } as unknown as NavigationItem;
     renderTree({
       items: [
         {
@@ -156,10 +177,7 @@ describe("NavigationTree", () => {
           label: "Root",
           url: "/root",
           permission: "root.view",
-          children: [
-            { resource: "child", label: "Child", url: "/root/child", permission: "child.view" },
-            hidden,
-          ],
+          children: [{ resource: "child", label: "Child", url: "/root/child", permission: "child.view" }, hidden],
         },
       ],
       permissions: new Set(["child.view"]),
@@ -186,9 +204,7 @@ describe("NavigationTree", () => {
       { resource: "d", label: "D", url: null as never },
       { resource: "e", label: "E", url: "javascript:alert(1)" },
     ];
-    expect(() =>
-      renderTree({ items: invalid, collapsible: false, tree: "bogus" as never }),
-    ).not.toThrow();
+    expect(() => renderTree({ items: invalid, collapsible: false, tree: "bogus" as never })).not.toThrow();
     expect(screen.getByRole("link", { name: "A" })).toHaveAttribute("href", "/");
     expect(screen.getByRole("link", { name: "B" })).toHaveAttribute("href", "/");
     expect(screen.getByRole("link", { name: "D" })).toHaveAttribute("href", "/");
@@ -274,4 +290,3 @@ describe("NavigationTree", () => {
     expect(container.querySelector("img")).toBeNull(); // malformed iconUrl is rejected, never injected as markup
   });
 });
-

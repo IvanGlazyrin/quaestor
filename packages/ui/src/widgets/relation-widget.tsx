@@ -5,14 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
 import type { SelectOption } from "@quaestor/spec";
@@ -84,10 +77,14 @@ export function RelationWidget(props: WidgetProps) {
             >
               {multiple ? (
                 <span className="truncate">
-                  {selectedValues.length ? t("common.selectedCount", { count: selectedValues.length }) : schema.placeholder ?? t("common.choose")}
+                  {selectedValues.length
+                    ? t("common.selectedCount", { count: selectedValues.length })
+                    : (schema.placeholder ?? t("common.choose"))}
                 </span>
               ) : (
-                <span className="truncate">{selectedValues.length ? labelOf(selectedValues[0]) : schema.placeholder ?? t("common.choose")}</span>
+                <span className="truncate">
+                  {selectedValues.length ? labelOf(selectedValues[0]) : (schema.placeholder ?? t("common.choose"))}
+                </span>
               )}
               <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
             </Button>
@@ -100,7 +97,12 @@ export function RelationWidget(props: WidgetProps) {
                 <CommandGroup>
                   {filtered.map((o) => (
                     <CommandItem key={String(o.value)} value={String(o.value)} onSelect={() => toggle(String(o.value))}>
-                      <Check className={cn("mr-2 size-4", selectedValues.includes(String(o.value)) ? "opacity-100" : "opacity-0")} />
+                      <Check
+                        className={cn(
+                          "mr-2 size-4",
+                          selectedValues.includes(String(o.value)) ? "opacity-100" : "opacity-0",
+                        )}
+                      />
                       {o.label}
                     </CommandItem>
                   ))}

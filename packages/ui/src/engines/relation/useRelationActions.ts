@@ -22,25 +22,32 @@ export interface RelationActions {
 }
 
 export function useRelationActions({
-  baseUrl, recordId, relation, enabled, onData,
+  baseUrl,
+  recordId,
+  relation,
+  enabled,
+  onData,
 }: RelationActionsArgs): RelationActions {
   const url = `${baseUrl}/${recordId}/${relation}`;
   const t = useT();
 
-  const request = useCallback(async (method: string, suffix = "", body?: unknown) => {
-    try {
-      const res = await fetch(url + suffix, {
-        method,
-        headers: { ...jsonHeaders, ...xsrfHeaders() },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error(`relation ${method} failed (${res.status})`);
-      onData((await res.json()) as RelationManagerData);
-    } catch {
-      // Surface failures as a toast: callers may fire-and-forget or await; never leave a rejected promise behind.
-      toast.error(t("relation.failed"));
-    }
-  }, [url, onData, t]);
+  const request = useCallback(
+    async (method: string, suffix = "", body?: unknown) => {
+      try {
+        const res = await fetch(url + suffix, {
+          method,
+          headers: { ...jsonHeaders, ...xsrfHeaders() },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error(`relation ${method} failed (${res.status})`);
+        onData((await res.json()) as RelationManagerData);
+      } catch {
+        // Surface failures as a toast: callers may fire-and-forget or await; never leave a rejected promise behind.
+        toast.error(t("relation.failed"));
+      }
+    },
+    [url, onData, t],
+  );
 
   if (!enabled) return {};
   return {

@@ -39,14 +39,23 @@ export function ListToolbar(props: {
         <div className="flex items-center gap-1">
           {p.searchable.length > 0 && (
             <>
-              <Input placeholder={t("common.searchPlaceholder")} value={p.search} onChange={(e) => p.onSearchChange(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && p.onSearch()} className="w-56" />
-              <Button variant="outline" size="icon" onClick={p.onSearch} aria-label={t("common.search")}><Search className="size-4" /></Button>
+              <Input
+                placeholder={t("common.searchPlaceholder")}
+                value={p.search}
+                onChange={(e) => p.onSearchChange(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && p.onSearch()}
+                className="w-56"
+              />
+              <Button variant="outline" size="icon" onClick={p.onSearch} aria-label={t("common.search")}>
+                <Search className="size-4" />
+              </Button>
             </>
           )}
         </div>
         <div className="flex items-center gap-2">
-          {p.canBulkDelete && p.selectedCount > 0 && <BulkActions count={p.selectedCount} onBulkDelete={p.onBulkDelete} />}
+          {p.canBulkDelete && p.selectedCount > 0 && (
+            <BulkActions count={p.selectedCount} onBulkDelete={p.onBulkDelete} />
+          )}
           {p.exportable && (
             <Button variant="outline" size="sm" onClick={p.onExport}>
               <Download className="mr-1 size-4" /> {t("list.export")}
@@ -75,10 +84,19 @@ export function ListToolbar(props: {
               </Button>
             </>
           )}
-          {p.canCreate && <Button size="sm" onClick={p.onCreate}><Plus className="mr-1 size-4" /> {t("common.create")}</Button>}
+          {p.canCreate && (
+            <Button size="sm" onClick={p.onCreate}>
+              <Plus className="mr-1 size-4" /> {t("common.create")}
+            </Button>
+          )}
         </div>
       </div>
-      <FilterEngine filters={p.filters} value={p.filtersValue} onChange={p.onFilters} relationOptions={p.relationOptions} />
+      <FilterEngine
+        filters={p.filters}
+        value={p.filtersValue}
+        onChange={p.onFilters}
+        relationOptions={p.relationOptions}
+      />
     </div>
   );
 }

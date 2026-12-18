@@ -16,7 +16,18 @@ import { useT } from "@/lib/i18n";
 import type { FieldSchema } from "@quaestor/spec";
 import type { WidgetProps } from "./widget-registry";
 
-export function RepeaterWidget({ name, schema, control, disabled, readonly, uploadUrl, resourceName, options, onRelationSearch, renderRelationManager }: WidgetProps) {
+export function RepeaterWidget({
+  name,
+  schema,
+  control,
+  disabled,
+  readonly,
+  uploadUrl,
+  resourceName,
+  options,
+  onRelationSearch,
+  renderRelationManager,
+}: WidgetProps) {
   const ctrl = control as Control;
   const { fields, append, remove, move } = useFieldArray({ control: ctrl, name });
   // Resolver errors for row fields live under `name.<index>.<field>`, so the
@@ -44,7 +55,9 @@ export function RepeaterWidget({ name, schema, control, disabled, readonly, uplo
           className={"p-3 " + (dragIndex === index ? "opacity-50" : "")}
           draggable={sortable}
           onDragStart={() => sortable && setDragIndex(index)}
-          onDragOver={(e) => { if (sortable) e.preventDefault(); }}
+          onDragOver={(e) => {
+            if (sortable) e.preventDefault();
+          }}
           onDrop={() => sortable && onDrop(index)}
           onDragEnd={() => setDragIndex(null)}
         >
@@ -69,16 +82,36 @@ export function RepeaterWidget({ name, schema, control, disabled, readonly, uplo
             {sortable && <GripVertical className="mr-auto size-4 cursor-grab text-muted-foreground" aria-hidden />}
             {sortable && (
               <>
-                <Button type="button" variant="ghost" size="sm" disabled={index === 0} onClick={() => move(index, index - 1)} aria-label={t("common.moveUp")}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={index === 0}
+                  onClick={() => move(index, index - 1)}
+                  aria-label={t("common.moveUp")}
+                >
                   <ChevronUp className="size-4" />
                 </Button>
-                <Button type="button" variant="ghost" size="sm" disabled={index === fields.length - 1} onClick={() => move(index, index + 1)} aria-label={t("common.moveDown")}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={index === fields.length - 1}
+                  onClick={() => move(index, index + 1)}
+                  aria-label={t("common.moveDown")}
+                >
                   <ChevronDown className="size-4" />
                 </Button>
               </>
             )}
             {!readonly && !disabled && fields.length > minItems && (
-              <Button type="button" variant="ghost" size="sm" onClick={() => remove(index)} aria-label={t("common.removeRow")}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => remove(index)}
+                aria-label={t("common.removeRow")}
+              >
                 <Trash2 className="size-4" />
               </Button>
             )}

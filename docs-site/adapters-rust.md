@@ -4,7 +4,6 @@ keywords: Rust admin panel adapter, rust-embed
 description: The Rust adapter for Quaestor - crate layout and current status.
 ---
 
-
 # Rust adapter
 
 `adapters/laravel-rust` - crate `quaestor-laravel-rust`, intended to be a thin

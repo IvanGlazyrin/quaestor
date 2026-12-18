@@ -95,16 +95,7 @@ export type ColumnType =
 
 /** Built-in filter types. */
 export type FilterType =
-  | "checkbox"
-  | "switch"
-  | "select"
-  | "relation"
-  | "text"
-  | "date"
-  | "daterange"
-  | "group"
-  | "number"
-  | (string & {});
+  "checkbox" | "switch" | "select" | "relation" | "text" | "date" | "daterange" | "group" | "number" | (string & {});
 
 /** A single selectable option for `select` / `radio` / relation widgets. */
 export interface SelectOption {
@@ -829,13 +820,7 @@ export interface TableInfo {
 
 /** A pending schema diff operation for the Database tab. */
 export interface SchemaChange {
-  type:
-    | "create_table"
-    | "drop_table"
-    | "add_column"
-    | "drop_column"
-    | "rename_column"
-    | "alter_column";
+  type: "create_table" | "drop_table" | "add_column" | "drop_column" | "rename_column" | "alter_column";
   table: string;
   column?: DbColumnInfo;
   /** Previous column name for rename. */

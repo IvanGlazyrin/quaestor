@@ -14,7 +14,8 @@ export function replace<T>(arr: T[], i: number, v: T): T[] {
 
 export function sampleRecord(res: ResourceSchema): Record<string, unknown> {
   const rec: Record<string, unknown> = { id: 1 };
-  for (const c of res.list?.columns ?? []) if (c.name !== "id") rec[c.name.split(".")[0]] = c.type === "number" ? 0 : c.type === "switch" ? true : "—";
+  for (const c of res.list?.columns ?? [])
+    if (c.name !== "id") rec[c.name.split(".")[0]] = c.type === "number" ? 0 : c.type === "switch" ? true : "—";
   return rec;
 }
 
@@ -29,7 +30,16 @@ export function resourceFromTable(table: TableInfo): ResourceSchema {
     return {
       name: c.name,
       label: c.name === "id" ? "ID" : humanize(c.name),
-      type: c.type === "switch" ? "switch" : c.type === "number" ? "number" : c.type === "datetime" ? "datetime" : c.type === "date" ? "date" : "text",
+      type:
+        c.type === "switch"
+          ? "switch"
+          : c.type === "number"
+            ? "number"
+            : c.type === "datetime"
+              ? "datetime"
+              : c.type === "date"
+                ? "date"
+                : "text",
       sortable: c.name === "id" || c.type === "text" || c.type === "datetime",
     };
   });

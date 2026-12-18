@@ -16,7 +16,12 @@ describe("BulkActions", () => {
 
   it("awaits the delete, disables the actions while pending, then closes", async () => {
     let resolve!: () => void;
-    const onBulkDelete = vi.fn(() => new Promise<void>((r) => { resolve = r; }));
+    const onBulkDelete = vi.fn(
+      () =>
+        new Promise<void>((r) => {
+          resolve = r;
+        }),
+    );
     render(<BulkActions count={2} onBulkDelete={onBulkDelete} />);
     const dialog = await openDialog();
 

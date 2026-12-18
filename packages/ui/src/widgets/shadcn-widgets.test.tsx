@@ -47,7 +47,12 @@ describe("SliderWidget", () => {
   it("exposes the current value and emits a numeric change", () => {
     const onChange = vi.fn();
     render(
-      <SliderWidget name="weight" value={5} onChange={onChange} schema={{ type: "slider", min: 0, max: 10, step: 1 }} />,
+      <SliderWidget
+        name="weight"
+        value={5}
+        onChange={onChange}
+        schema={{ type: "slider", min: 0, max: 10, step: 1 }}
+      />,
     );
 
     const thumb = screen.getByRole("slider");
@@ -60,7 +65,12 @@ describe("SliderWidget", () => {
 describe("ProgressWidget", () => {
   it("renders the value and a percentage readout (label is FieldRenderer's job)", () => {
     render(
-      <ProgressWidget name="completion" value={42} onChange={() => {}} schema={{ type: "progress", label: "Completion" }} />,
+      <ProgressWidget
+        name="completion"
+        value={42}
+        onChange={() => {}}
+        schema={{ type: "progress", label: "Completion" }}
+      />,
     );
 
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
@@ -103,7 +113,13 @@ describe("SegmentedWidget", () => {
         name="mode"
         value="on"
         onChange={onChange}
-        schema={{ type: "segmented", options: [{ value: "on", label: "On" }, { value: "off", label: "Off" }] }}
+        schema={{
+          type: "segmented",
+          options: [
+            { value: "on", label: "On" },
+            { value: "off", label: "Off" },
+          ],
+        }}
       />,
     );
 
@@ -118,7 +134,13 @@ describe("SegmentedWidget", () => {
         name="mode"
         value="on"
         onChange={onChange}
-        schema={{ type: "segmented", options: [{ value: "on", label: "On" }, { value: "off", label: "Off" }] }}
+        schema={{
+          type: "segmented",
+          options: [
+            { value: "on", label: "On" },
+            { value: "off", label: "Off" },
+          ],
+        }}
       />,
     );
 
@@ -142,7 +164,14 @@ describe("DateRangeWidget", () => {
   });
 
   it("shows the current range in the trigger", () => {
-    render(<DateRangeWidget name="period" value="2026-01-01|2026-01-31" onChange={() => {}} schema={{ type: "daterange" }} />);
+    render(
+      <DateRangeWidget
+        name="period"
+        value="2026-01-01|2026-01-31"
+        onChange={() => {}}
+        schema={{ type: "daterange" }}
+      />,
+    );
     expect(screen.getByText("2026-01-01 – 2026-01-31")).toBeInTheDocument();
   });
 });

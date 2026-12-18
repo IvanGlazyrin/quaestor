@@ -4,14 +4,7 @@ import { Check, ChevronsUpDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Progress } from "@/components/ui/progress";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Slider } from "@/components/ui/slider";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
@@ -22,7 +15,15 @@ import { withEmptyOption } from "./basic-widgets";
 import type { WidgetProps } from "./widget-registry";
 
 /** Searchable select (combobox) for long option lists. */
-export function AutocompleteWidget({ value, onChange, schema, disabled, readonly, name, options }: WidgetProps<string | number>) {
+export function AutocompleteWidget({
+  value,
+  onChange,
+  schema,
+  disabled,
+  readonly,
+  name,
+  options,
+}: WidgetProps<string | number>) {
   const [open, setOpen] = useState(false);
   const t = useT();
   const opts = withEmptyOption(normalizeOptions(schema, options), schema.emptyOption);
@@ -41,7 +42,7 @@ export function AutocompleteWidget({ value, onChange, schema, disabled, readonly
           className="w-full justify-between font-normal"
         >
           <span className={cn("truncate", !selected && "text-muted-foreground")}>
-            {selected ? selected.label : schema.placeholder ?? t("common.choose")}
+            {selected ? selected.label : (schema.placeholder ?? t("common.choose"))}
           </span>
           <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
         </Button>
@@ -62,7 +63,9 @@ export function AutocompleteWidget({ value, onChange, schema, disabled, readonly
                     setOpen(false);
                   }}
                 >
-                  <Check className={cn("mr-2 size-4", String(o.value) === String(value ?? "") ? "opacity-100" : "opacity-0")} />
+                  <Check
+                    className={cn("mr-2 size-4", String(o.value) === String(value ?? "") ? "opacity-100" : "opacity-0")}
+                  />
                   {o.label}
                 </CommandItem>
               ))}
@@ -145,7 +148,15 @@ export function OtpWidget({ value, onChange, schema, disabled, readonly, name }:
 }
 
 /** Segmented control (toggle group) sharing the radio options contract. */
-export function SegmentedWidget({ value, onChange, schema, disabled, readonly, name, options }: WidgetProps<string | number>) {
+export function SegmentedWidget({
+  value,
+  onChange,
+  schema,
+  disabled,
+  readonly,
+  name,
+  options,
+}: WidgetProps<string | number>) {
   const opts = normalizeOptions(schema, options);
   return (
     <ToggleGroup

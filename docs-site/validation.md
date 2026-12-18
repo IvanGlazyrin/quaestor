@@ -25,24 +25,24 @@ then fix the fields one by one.
 
 The Go adapter implements:
 
-| Rule | Meaning |
-| --- | --- |
-| `required` | value must be present and non-empty |
-| `nullable` | empty value passes the other rules |
-| `sometimes` | no-op marker for optional fields |
-| `string` | value must be a string |
-| `numeric` | value must parse as a number |
-| `integer` | value must be an integer |
-| `boolean` | value must be boolean-like |
-| `array` | value must be an array |
-| `email` | valid email address |
-| `url` | starts with `http://` or `https://` |
-| `max:n` | length (string/array) or value must be ≤ n |
-| `min:n` | length (string/array) or value must be ≥ n |
-| `between:a,b` | length/value must be within `[a, b]` |
-| `in:a,b,c` | value must be one of the listed values |
-| `not_in:a,b` | value must not be one of the listed values |
-| `regex:/pattern/flags` | value must match the regex |
+| Rule                   | Meaning                                    |
+| ---------------------- | ------------------------------------------ |
+| `required`             | value must be present and non-empty        |
+| `nullable`             | empty value passes the other rules         |
+| `sometimes`            | no-op marker for optional fields           |
+| `string`               | value must be a string                     |
+| `numeric`              | value must parse as a number               |
+| `integer`              | value must be an integer                   |
+| `boolean`              | value must be boolean-like                 |
+| `array`                | value must be an array                     |
+| `email`                | valid email address                        |
+| `url`                  | starts with `http://` or `https://`        |
+| `max:n`                | length (string/array) or value must be ≤ n |
+| `min:n`                | length (string/array) or value must be ≥ n |
+| `between:a,b`          | length/value must be within `[a, b]`       |
+| `in:a,b,c`             | value must be one of the listed values     |
+| `not_in:a,b`           | value must not be one of the listed values |
+| `regex:/pattern/flags` | value must match the regex                 |
 
 The client validator implements the same core plus `date`, `size`,
 `not_regex`. The Go validator ignores rules with missing parameters (for
@@ -50,18 +50,18 @@ example a bare `max`) instead of panicking.
 
 ## Rule examples
 
-| Rule | Value | Result |
-| --- | --- | --- |
-| `required` | `""` | ❌ error |
-| `required` | `"x"` | ✅ ok |
-| `email` | `"a@b.co"` | ✅ ok |
-| `email` | `"nope"` | ❌ error |
-| `integer` | `"42"` | ✅ ok |
-| `integer` | `"4.5"` | ❌ error |
-| `between:0,150` | `"151"` | ❌ error |
-| `in:alpha,beta` | `"gamma"` | ❌ error |
-| `regex:/^[a-z]+$/` | `"ABC"` | ❌ error |
-| `max:5` | `"abcdef"` | ❌ error |
+| Rule               | Value      | Result   |
+| ------------------ | ---------- | -------- |
+| `required`         | `""`       | ❌ error |
+| `required`         | `"x"`      | ✅ ok    |
+| `email`            | `"a@b.co"` | ✅ ok    |
+| `email`            | `"nope"`   | ❌ error |
+| `integer`          | `"42"`     | ✅ ok    |
+| `integer`          | `"4.5"`    | ❌ error |
+| `between:0,150`    | `"151"`    | ❌ error |
+| `in:alpha,beta`    | `"gamma"`  | ❌ error |
+| `regex:/^[a-z]+$/` | `"ABC"`    | ❌ error |
+| `max:5`            | `"abcdef"` | ❌ error |
 
 ## More YAML examples
 

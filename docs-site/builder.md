@@ -5,7 +5,6 @@ description: The dev-only Quaestor Builder - database introspection, schema diff
   and migrations, resource editing and YAML persistence.
 ---
 
-
 # Builder
 
 The Builder is a visual constructor for resources and database tables,
@@ -45,17 +44,17 @@ available at `/admin/builder` **only** when `Env` is `local` or
 
 ## API
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| GET | `/admin/builder/tables` | list tables |
-| POST | `/admin/builder/introspect` | full table info |
-| POST | `/admin/builder/diff` | diff current vs desired |
-| POST | `/admin/builder/migration` | generate SQL from changes |
-| POST | `/admin/builder/table` | create table (`apply: true` runs it) |
-| POST | `/admin/builder/apply` | apply `{ changes: [...] }` |
-| POST | `/admin/builder/resource` | write YAML |
-| POST | `/admin/builder/permissions` | permission keys |
-| POST | `/admin/builder/model` | model stub |
+| Method | Path                         | Purpose                              |
+| ------ | ---------------------------- | ------------------------------------ |
+| GET    | `/admin/builder/tables`      | list tables                          |
+| POST   | `/admin/builder/introspect`  | full table info                      |
+| POST   | `/admin/builder/diff`        | diff current vs desired              |
+| POST   | `/admin/builder/migration`   | generate SQL from changes            |
+| POST   | `/admin/builder/table`       | create table (`apply: true` runs it) |
+| POST   | `/admin/builder/apply`       | apply `{ changes: [...] }`           |
+| POST   | `/admin/builder/resource`    | write YAML                           |
+| POST   | `/admin/builder/permissions` | permission keys                      |
+| POST   | `/admin/builder/model`       | model stub                           |
 
 ## API examples
 

@@ -51,16 +51,19 @@ describe("CommandPalette", () => {
   });
 
   it("does not recurse infinitely on cyclic navigation", () => {
-    const cyclic = { resource: "x", label: "Cycle", url: "/x", children: [] } as unknown as NavigationGroup["items"][number];
+    const cyclic = {
+      resource: "x",
+      label: "Cycle",
+      url: "/x",
+      children: [],
+    } as unknown as NavigationGroup["items"][number];
     cyclic.children = [cyclic];
     expect(collectPaletteEntries([{ label: "Loop", items: [cyclic] }]).map((entry) => entry.url)).toEqual(["/x"]);
   });
 
   it("opens with Ctrl+K or Meta+K and toggles closed while open", () => {
     const onOpenChange = vi.fn();
-    const { rerender } = render(
-      <CommandPalette groups={navigation} open={false} onOpenChange={onOpenChange} />,
-    );
+    const { rerender } = render(<CommandPalette groups={navigation} open={false} onOpenChange={onOpenChange} />);
     fireEvent.keyDown(document, { key: "k", ctrlKey: true });
     expect(onOpenChange).toHaveBeenCalledWith(true);
     fireEvent.keyDown(document, { key: "K", metaKey: true });

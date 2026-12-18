@@ -55,7 +55,12 @@ export function registerBuiltinColumnRenderers(): void {
 
 registerBuiltinColumnRenderers();
 
-export function renderCell(value: unknown, col: ColumnSchema, record: ResourceRecord, locale?: string): React.ReactNode {
+export function renderCell(
+  value: unknown,
+  col: ColumnSchema,
+  record: ResourceRecord,
+  locale?: string,
+): React.ReactNode {
   const custom = columnRendererRegistry.resolve(col);
   if (custom) return custom(value, col, record);
   switch (col.type) {
@@ -69,12 +74,16 @@ export function renderCell(value: unknown, col: ColumnSchema, record: ResourceRe
     case "number":
       return <span className="tabular-nums">{formatCellValue(value, "number", col.format, undefined, locale)}</span>;
     case "currency":
-      return <span className="tabular-nums">{formatCellValue(value, "currency", col.format, col.currency, locale)}</span>;
+      return (
+        <span className="tabular-nums">{formatCellValue(value, "currency", col.format, col.currency, locale)}</span>
+      );
     case "relation":
       return formatCellValue(value, "relation", undefined, undefined, locale);
     case "image":
       if (value == null || value === "") return "—";
-      return <img src={String(value)} alt={col.label ?? col.name} className="size-9 rounded object-cover" loading="lazy" />;
+      return (
+        <img src={String(value)} alt={col.label ?? col.name} className="size-9 rounded object-cover" loading="lazy" />
+      );
     case "link": {
       if (value == null || value === "") return "—";
       const link = typeof value === "object" ? (value as Record<string, unknown>) : null;
@@ -82,7 +91,11 @@ export function renderCell(value: unknown, col: ColumnSchema, record: ResourceRe
       const href = safeHref(raw);
       const label = String(link?.label ?? link?.title ?? value);
       if (!href) return label;
-      return <a href={href} className="text-primary underline-offset-4 hover:underline" target="_blank" rel="noreferrer">{label}</a>;
+      return (
+        <a href={href} className="text-primary underline-offset-4 hover:underline" target="_blank" rel="noreferrer">
+          {label}
+        </a>
+      );
     }
     case "timetense":
       return formatCellValue(value, "timetense", col.format, undefined, locale);

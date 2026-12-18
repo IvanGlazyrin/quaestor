@@ -13,7 +13,11 @@ const resource: ResourceSchema = {
     },
     tabs: {
       Настройки: {
-        calibration: { label: "Калибровка", type: "repeater", form: { key: { type: "text" }, value: { type: "number" } } },
+        calibration: {
+          label: "Калибровка",
+          type: "repeater",
+          form: { key: { type: "text" }, value: { type: "number" } },
+        },
       },
     },
     secondaryTabs: {
@@ -27,7 +31,13 @@ const resource: ResourceSchema = {
 describe("FormEngine (mock data)", () => {
   it("renders fields, tabs, secondaryTabs, repeater + submit", () => {
     render(
-      <FormEngine resource={resource} mode="create" submitUrl="/admin/todos" baseUrl="/admin/todos" onSubmit={() => {}} />,
+      <FormEngine
+        resource={resource}
+        mode="create"
+        submitUrl="/admin/todos"
+        baseUrl="/admin/todos"
+        onSubmit={() => {}}
+      />,
     );
     expect(screen.getByText("Серийный номер")).toBeInTheDocument();
     expect(screen.getByText("Настройки")).toBeInTheDocument();
@@ -38,7 +48,13 @@ describe("FormEngine (mock data)", () => {
 
   it("renders the submit bar after secondary-tab content so mobile stacking keeps it last", () => {
     render(
-      <FormEngine resource={resource} mode="create" submitUrl="/admin/todos" baseUrl="/admin/todos" onSubmit={() => {}} />,
+      <FormEngine
+        resource={resource}
+        mode="create"
+        submitUrl="/admin/todos"
+        baseUrl="/admin/todos"
+        onSubmit={() => {}}
+      />,
     );
     const submit = screen.getByRole("button", { name: /Создать/ });
     const secondaryTab = screen.getByRole("tab", { name: "Статус" });

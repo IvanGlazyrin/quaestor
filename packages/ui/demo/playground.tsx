@@ -79,10 +79,7 @@ function Playground() {
 
   const schema = useMemo(() => buildSchema(type, values), [type, values]);
   const schemaKey = useMemo(() => JSON.stringify(schema), [schema]);
-  const snippet = useMemo(
-    () => stringify({ form: { fields: { sample: schema } } }, { lineWidth: 0 }),
-    [schema],
-  );
+  const snippet = useMemo(() => stringify({ form: { fields: { sample: schema } } }, { lineWidth: 0 }), [schema]);
 
   const rhf = useForm<Record<string, unknown>>({ defaultValues: { sample: startingValue(schema) } });
   const currentValue = rhf.watch("sample");

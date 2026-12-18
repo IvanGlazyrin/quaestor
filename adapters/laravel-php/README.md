@@ -7,15 +7,15 @@ implementation; this adapter covers a subset of it.
 
 ## What exists
 
-| Component | Responsibility |
-| --- | --- |
-| `SchemaLoader` | Load `admin/resources/*.yaml`, normalize October aliases, cache (dev mode re-scans), build navigation |
-| `AdminController` | `index` / `create` / `edit` / `store` / `update` / `destroy` / `bulkDelete` / `upload`, rendering Inertia `ResourceIndex` / `ResourceForm` |
-| `PermissionMiddleware` | Per-action string permission keys checked through Laravel's `Gate` |
-| `QueryBuilder` | Whitelisted, parameterized list queries; write columns come from form fields minus read-only/disabled ones |
-| `Validation` | Server-side subset of Laravel-style `rules` (`required`, `max`, `min`, `numeric`, `integer`, `boolean`, `email`, `in`, `not_in`) |
-| `AdminInstallCommand` | `admin:install`: publish the UI tag and scaffold `admin/resources/todos.yaml` |
-| `QuaestorServiceProvider` | Package registration (config, routes, publish tag, asset route) |
+| Component                 | Responsibility                                                                                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `SchemaLoader`            | Load `admin/resources/*.yaml`, normalize October aliases, cache (dev mode re-scans), build navigation                                      |
+| `AdminController`         | `index` / `create` / `edit` / `store` / `update` / `destroy` / `bulkDelete` / `upload`, rendering Inertia `ResourceIndex` / `ResourceForm` |
+| `PermissionMiddleware`    | Per-action string permission keys checked through Laravel's `Gate`                                                                         |
+| `QueryBuilder`            | Whitelisted, parameterized list queries; write columns come from form fields minus read-only/disabled ones                                 |
+| `Validation`              | Server-side subset of Laravel-style `rules` (`required`, `max`, `min`, `numeric`, `integer`, `boolean`, `email`, `in`, `not_in`)           |
+| `AdminInstallCommand`     | `admin:install`: publish the UI tag and scaffold `admin/resources/todos.yaml`                                                              |
+| `QuaestorServiceProvider` | Package registration (config, routes, publish tag, asset route)                                                                            |
 
 Configuration lives in `config/quaestor.php`: `resources_path`, `base_url`
 (default `/admin`) and `uploads.disk` / `uploads.max_kb` / `uploads.mimes`.

@@ -14,11 +14,7 @@ export function NavigationBranding({
   onNavigate?: () => void;
 }) {
   const safeBranding = branding ?? {};
-  const displayTitle = nonBlank(safeBranding.title)
-    ? safeBranding.title
-    : nonBlank(title)
-      ? title
-      : "Quaestor";
+  const displayTitle = nonBlank(safeBranding.title) ? safeBranding.title : nonBlank(title) ? title : "Quaestor";
   const logoUrl = safeAssetUrl(safeBranding.logoUrl);
 
   return (

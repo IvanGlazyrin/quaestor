@@ -84,14 +84,7 @@ describe("RelationManager async failures", () => {
   it("surfaces a failed detach with an error toast instead of an unhandled rejection", async () => {
     const errorSpy = vi.spyOn(toast, "error");
     const onDetach = vi.fn(() => Promise.reject(new Error("detach failed")));
-    render(
-      <RelationManager
-        schema={base}
-        relation="tags"
-        attached={[{ id: 1, name: "Tag" }]}
-        onDetach={onDetach}
-      />,
-    );
+    render(<RelationManager schema={base} relation="tags" attached={[{ id: 1, name: "Tag" }]} onDetach={onDetach} />);
 
     fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
     fireEvent.click(screen.getByRole("button", { name: "Отвязать" }));
@@ -103,14 +96,7 @@ describe("RelationManager async failures", () => {
   it("surfaces a failed delete with an error toast instead of an unhandled rejection", async () => {
     const errorSpy = vi.spyOn(toast, "error");
     const onDelete = vi.fn(() => Promise.reject(new Error("delete failed")));
-    render(
-      <RelationManager
-        schema={base}
-        relation="tags"
-        attached={[{ id: 1, name: "Tag" }]}
-        onDelete={onDelete}
-      />,
-    );
+    render(<RelationManager schema={base} relation="tags" attached={[{ id: 1, name: "Tag" }]} onDelete={onDelete} />);
 
     fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
     fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
@@ -122,14 +108,7 @@ describe("RelationManager async failures", () => {
   it("surfaces a failed create with an error toast instead of an unhandled rejection", async () => {
     const errorSpy = vi.spyOn(toast, "error");
     const onCreate = vi.fn(() => Promise.reject(new Error("create failed")));
-    render(
-      <RelationManager
-        schema={base}
-        relation="tags"
-        attached={[]}
-        onCreate={onCreate}
-      />,
-    );
+    render(<RelationManager schema={base} relation="tags" attached={[]} onCreate={onCreate} />);
 
     fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
     fireEvent.change(screen.getByPlaceholderText("Название"), { target: { value: "Broken tag" } });
@@ -205,7 +184,12 @@ describe("RelationManager destructive confirmations", () => {
 
   it("disables the dialog actions while the detach is pending", async () => {
     let resolve!: () => void;
-    const onDetach = vi.fn(() => new Promise<void>((r) => { resolve = r; }));
+    const onDetach = vi.fn(
+      () =>
+        new Promise<void>((r) => {
+          resolve = r;
+        }),
+    );
     renderAttached({ onDetach });
     fireEvent.click(screen.getByRole("button", { name: /Управлять/ }));
 

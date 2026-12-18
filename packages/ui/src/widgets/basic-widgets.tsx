@@ -7,13 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { WidgetProps } from "./widget-registry";
 import type { SelectOption } from "@quaestor/spec";
 import { normalizeOptions } from "@/lib/options";
@@ -99,7 +93,15 @@ export function TextareaWidget({ value, onChange, onBlur, schema, disabled, read
   );
 }
 
-export function NumberWidget({ value, onChange, onBlur, schema, disabled, readonly, name }: WidgetProps<number | string>) {
+export function NumberWidget({
+  value,
+  onChange,
+  onBlur,
+  schema,
+  disabled,
+  readonly,
+  name,
+}: WidgetProps<number | string>) {
   return (
     <Input
       name={name}
@@ -165,7 +167,15 @@ export function withEmptyOption(opts: SelectOption[], emptyOption?: string): Sel
   return [{ value: "", label: emptyOption }, ...opts];
 }
 
-export function SelectWidget({ value, onChange, schema, disabled, readonly, name, options }: WidgetProps<string | number>) {
+export function SelectWidget({
+  value,
+  onChange,
+  schema,
+  disabled,
+  readonly,
+  name,
+  options,
+}: WidgetProps<string | number>) {
   const t = useT();
   const opts = withEmptyOption(normalizeOptions(schema, options), schema.emptyOption);
   const selected = value == null || value === "" ? (schema.emptyOption ? EMPTY_SELECT_VALUE : "") : String(value);
@@ -206,7 +216,15 @@ export function SelectWidget({ value, onChange, schema, disabled, readonly, name
   );
 }
 
-export function RadioWidget({ value, onChange, schema, disabled, readonly, name, options }: WidgetProps<string | number>) {
+export function RadioWidget({
+  value,
+  onChange,
+  schema,
+  disabled,
+  readonly,
+  name,
+  options,
+}: WidgetProps<string | number>) {
   const opts = normalizeOptions(schema, options);
   return (
     <RadioGroup

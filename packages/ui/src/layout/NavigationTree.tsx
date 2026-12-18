@@ -40,25 +40,10 @@ export interface NavigationTreeProps {
   pathPrefix?: string;
 }
 
-export function NavigationIcon({
-  name,
-  url,
-  className,
-}: {
-  name?: string;
-  url?: string;
-  className?: string;
-}) {
+export function NavigationIcon({ name, url, className }: { name?: string; url?: string; className?: string }) {
   const imageUrl = safeAssetUrl(url);
   if (imageUrl) {
-    return (
-      <img
-        src={imageUrl}
-        alt=""
-        aria-hidden="true"
-        className={cn("size-4 shrink-0", className)}
-      />
-    );
+    return <img src={imageUrl} alt="" aria-hidden="true" className={cn("size-4 shrink-0", className)} />;
   }
   if (typeof name !== "string" || !name) return null;
   const pascalName = pascalCase(name);
@@ -167,7 +152,11 @@ function permittedItems(items: NavigationItem[] | undefined, permissions: Set<st
 }
 
 /** Render already-permitted items; recursion carries the clean children down. */
-function renderItems(items: NavigationItem[] | undefined, options: RenderOptions, ancestors: NavigationItem[] = []): ReactNode[] {
+function renderItems(
+  items: NavigationItem[] | undefined,
+  options: RenderOptions,
+  ancestors: NavigationItem[] = [],
+): ReactNode[] {
   return (Array.isArray(items) ? items : [])
     .map((item, index) => renderItem(item, index, options, ancestors))
     .filter(Boolean);
@@ -178,7 +167,12 @@ function logicalBranchPath(path: string): string {
   return path.replace(/^(?:desktop|mobile|top)\./, "");
 }
 
-function renderItem(item: NavigationItem, index: number, options: RenderOptions, ancestors: NavigationItem[]): ReactNode {
+function renderItem(
+  item: NavigationItem,
+  index: number,
+  options: RenderOptions,
+  ancestors: NavigationItem[],
+): ReactNode {
   if (!item || typeof item !== "object" || ancestors.includes(item)) return null;
   if ((item as NavigationItem & { hidden?: boolean }).hidden === true) return null;
 
@@ -198,11 +192,10 @@ function renderItem(item: NavigationItem, index: number, options: RenderOptions,
 
   const renderedChildren =
     hasChildren && open
-      ? renderItems(
-          sourceChildren,
-          { ...options, depth: options.depth + 1, pathPrefix: itemPath },
-          [...ancestors, item],
-        )
+      ? renderItems(sourceChildren, { ...options, depth: options.depth + 1, pathPrefix: itemPath }, [
+          ...ancestors,
+          item,
+        ])
       : [];
 
   return (

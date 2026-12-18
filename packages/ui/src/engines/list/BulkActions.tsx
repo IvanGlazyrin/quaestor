@@ -5,8 +5,15 @@ import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useT } from "@/lib/i18n";
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 
 export function BulkActions({ count, onBulkDelete }: { count: number; onBulkDelete: () => void | Promise<void> }) {
@@ -29,9 +36,16 @@ export function BulkActions({ count, onBulkDelete }: { count: number; onBulkDele
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={(next) => { if (!pending) setOpen(next); }}>
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!pending) setOpen(next);
+      }}
+    >
       <AlertDialogTrigger asChild>
-        <Button variant="destructive" size="sm"><Trash2 className="mr-1 size-4" /> {t("bulk.deleteSelected", { count })}</Button>
+        <Button variant="destructive" size="sm">
+          <Trash2 className="mr-1 size-4" /> {t("bulk.deleteSelected", { count })}
+        </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
@@ -44,7 +58,10 @@ export function BulkActions({ count, onBulkDelete }: { count: number; onBulkDele
             disabled={pending}
             aria-busy={pending}
             // Radix closes the dialog on click; keep it mounted until the request settles.
-            onClick={(e) => { e.preventDefault(); void run(); }}
+            onClick={(e) => {
+              e.preventDefault();
+              void run();
+            }}
           >
             {pending ? `${t("bulk.confirm")}…` : t("bulk.confirm")}
           </AlertDialogAction>

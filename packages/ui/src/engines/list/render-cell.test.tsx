@@ -37,7 +37,9 @@ describe("renderCell badge", () => {
 describe("renderCell avatar", () => {
   it("renders a circular image for a string URL", () => {
     vi.stubGlobal("Image", LoadedImage);
-    const { container } = render(<>{renderCell("https://cdn.example.com/jane.png", avatarCol, { name: "Jane Doe" })}</>);
+    const { container } = render(
+      <>{renderCell("https://cdn.example.com/jane.png", avatarCol, { name: "Jane Doe" })}</>,
+    );
 
     const img = container.querySelector("img");
     expect(img).toHaveAttribute("src", "https://cdn.example.com/jane.png");

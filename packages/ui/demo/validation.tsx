@@ -81,9 +81,7 @@ function ValidationDemo() {
       <div className="flex items-center gap-3 pt-1">
         <Button type="submit">Validate</Button>
         {valid && <span className="text-sm text-green-600">Valid ✓</span>}
-        {submitted && errorCount > 0 && (
-          <span className="text-sm text-destructive">{errorCount} error(s)</span>
-        )}
+        {submitted && errorCount > 0 && <span className="text-sm text-destructive">{errorCount} error(s)</span>}
       </div>
     </form>
   );

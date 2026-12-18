@@ -15,9 +15,7 @@ export default defineConfig({
   base: "./",
   // standalone browser bundle: no Node `process` in browser; replace NODE_ENV.
   // NOT applied in tests (Vitest needs real `process` + React `act`).
-  define: process.env.VITEST
-    ? {}
-    : { "process.env.NODE_ENV": JSON.stringify("production"), "process.env": "{}" },
+  define: process.env.VITEST ? {} : { "process.env.NODE_ENV": JSON.stringify("production"), "process.env": "{}" },
   build: {
     outDir: "dist",
     emptyOutDir: true,

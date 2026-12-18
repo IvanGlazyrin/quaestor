@@ -28,8 +28,8 @@ const rows = [
     <div class="qs-head">
       <h2>One YAML file. A whole admin.</h2>
       <p>
-        Declare a resource once - Quaestor renders the list, the form, the filters and
-        the API routes. Your schema stays in the repository, never in the database.
+        Declare a resource once - Quaestor renders the list, the form, the filters and the API routes. Your schema stays
+        in the repository, never in the database.
       </p>
     </div>
 
@@ -48,7 +48,11 @@ const rows = [
         <div class="qs-search">Search…</div>
         <table>
           <thead>
-            <tr><th>ID</th><th>Title</th><th>Done</th></tr>
+            <tr>
+              <th>ID</th>
+              <th>Title</th>
+              <th>Done</th>
+            </tr>
           </thead>
           <tbody>
             <tr v-for="row in rows" :key="row.id">

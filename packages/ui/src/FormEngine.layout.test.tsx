@@ -4,7 +4,9 @@ import { FormEngine } from "@/engines/form/FormEngine";
 import type { ResourceSchema } from "@quaestor/spec";
 
 const res: ResourceSchema = {
-  resource: "x", table: "x", label: "X",
+  resource: "x",
+  table: "x",
+  label: "X",
   form: {
     fields: {
       leftF: { label: "Left", type: "text", span: "left" },
@@ -18,7 +20,9 @@ const res: ResourceSchema = {
 
 describe("layout probe", () => {
   it("grid + span classes + label htmlFor + id wiring", () => {
-    const { container } = render(<FormEngine resource={res} mode="create" submitUrl="/x" baseUrl="/x" onSubmit={() => {}} />);
+    const { container } = render(
+      <FormEngine resource={res} mode="create" submitUrl="/x" baseUrl="/x" onSubmit={() => {}} />,
+    );
     const html = container.innerHTML;
     // outer 2-col grid
     expect(container.querySelector(".grid.md\\:grid-cols-2")).toBeTruthy();
@@ -30,7 +34,7 @@ describe("layout probe", () => {
     expect(leftInput?.getAttribute("id")).toBe("leftF");
     expect(container.querySelector('label[for="leftF"]')).toBeTruthy();
     // switch has id
-    expect(container.querySelector('#sw')).toBeTruthy();
+    expect(container.querySelector("#sw")).toBeTruthy();
     expect(container.querySelector('label[for="sw"]')).toBeTruthy();
     // span classes
     const leftField = leftInput?.closest("[data-slot='field']");
@@ -38,6 +42,6 @@ describe("layout probe", () => {
     const fullInput = container.querySelector('input[name="fullF"]');
     expect(fullInput?.closest("[data-slot='field']")?.className).toContain("md:col-span-2");
     // Field gap + label not nested wrongly; FieldError not shown when no error
-    expect(html).not.toContain("data-slot=\"field-error\"");
+    expect(html).not.toContain('data-slot="field-error"');
   });
 });

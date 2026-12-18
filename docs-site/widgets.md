@@ -6,7 +6,6 @@ description: The 44 built-in Quaestor widget types - YAML examples, October
   CMS aliases, common field options and a live preview of most of them.
 ---
 
-
 # Widgets
 
 Every form field is rendered by a widget from the `WidgetRegistry`, selected by
@@ -26,20 +25,20 @@ below cover `fileupload`) - see the tables for their options.
 
 ### Basic
 
-| Type | Renders | Useful options |
-| --- | --- | --- |
-| `text` | single-line text input | `placeholder` |
-| `email` | email input | `placeholder` |
-| `password` | password input | `placeholder` |
-| `url` | URL input (`type="url"`) | `placeholder` |
-| `textarea` | multi-line text area | `placeholder` |
-| `number` | numeric input | `min`, `max`, `step` |
-| `switch` | boolean toggle | `default` |
-| `checkbox` | single boolean checkbox | `default` |
-| `hidden` | hidden input (value round-trips) | `default` |
-| `slider` | range slider with numeric readout | `min`, `max`, `step` |
+| Type       | Renders                                            | Useful options                                      |
+| ---------- | -------------------------------------------------- | --------------------------------------------------- |
+| `text`     | single-line text input                             | `placeholder`                                       |
+| `email`    | email input                                        | `placeholder`                                       |
+| `password` | password input                                     | `placeholder`                                       |
+| `url`      | URL input (`type="url"`)                           | `placeholder`                                       |
+| `textarea` | multi-line text area                               | `placeholder`                                       |
+| `number`   | numeric input                                      | `min`, `max`, `step`                                |
+| `switch`   | boolean toggle                                     | `default`                                           |
+| `checkbox` | single boolean checkbox                            | `default`                                           |
+| `hidden`   | hidden input (value round-trips)                   | `default`                                           |
+| `slider`   | range slider with numeric readout                  | `min`, `max`, `step`                                |
 | `progress` | read-only progress bar for a 0-100 value (clamped) | `label` (used as the aria-label, not shown as text) |
-| `otp` | one-time code input (one real input, styled slots) | `props.length` (default 6, capped at 12) |
+| `otp`      | one-time code input (one real input, styled slots) | `props.length` (default 6, capped at 12)            |
 
 ```yaml
 form:
@@ -67,16 +66,16 @@ Each playground is driven by `?type=<widget>` and renders through the real
 
 ### Choice
 
-| Type | Renders | Useful options |
-| --- | --- | --- |
-| `select` | dropdown select | `options`, `emptyOption` |
-| `autocomplete` | searchable select (combobox) for long option lists | `options`, `emptyOption`, `placeholder` |
-| `dropdown` | alias of `select` (October) | `options` |
-| `radio` | radio group | `options` |
-| `segmented` | segmented toggle group | `options` |
-| `checkboxlist` | list of checkboxes (string array) | `options` |
-| `balloon-selector` | alias of `checkboxlist` (October) | `options` |
-| `taglist` | editable list of string tags | `placeholder` |
+| Type               | Renders                                            | Useful options                          |
+| ------------------ | -------------------------------------------------- | --------------------------------------- |
+| `select`           | dropdown select                                    | `options`, `emptyOption`                |
+| `autocomplete`     | searchable select (combobox) for long option lists | `options`, `emptyOption`, `placeholder` |
+| `dropdown`         | alias of `select` (October)                        | `options`                               |
+| `radio`            | radio group                                        | `options`                               |
+| `segmented`        | segmented toggle group                             | `options`                               |
+| `checkboxlist`     | list of checkboxes (string array)                  | `options`                               |
+| `balloon-selector` | alias of `checkboxlist` (October)                  | `options`                               |
+| `taglist`          | editable list of string tags                       | `placeholder`                           |
 
 ```yaml
 form:
@@ -86,7 +85,8 @@ form:
     roles: { label: Roles, type: checkboxlist, options: { admin: Admin, editor: Editor } }
     tags: { label: Tags, type: taglist, placeholder: Add a tag }
     view: { label: View, type: segmented, options: [list, grid] }
-    owner: { label: Owner, type: autocomplete, options: { ts: TypeScript, go: Go, rust: Rust }, emptyOption: "Any language" }
+    owner:
+      { label: Owner, type: autocomplete, options: { ts: TypeScript, go: Go, rust: Rust }, emptyOption: "Any language" }
 ```
 
 `options` accepts either an array of `{value, label}` (or plain scalars) or a
@@ -96,13 +96,13 @@ map `{ value: label }`; map keys are emitted as option values.
 
 ### Date & time
 
-| Type | Renders | Useful options |
-| --- | --- | --- |
-| `date` | date picker | - |
-| `daterange` | date range picker (stores `from\|to`) | `placeholder` |
-| `datetime` | date + time picker | - |
-| `time` | time picker | - |
-| `datepicker` | alias of `date` (October); `mode: time`/`datetime` switches widget | `mode` |
+| Type         | Renders                                                            | Useful options |
+| ------------ | ------------------------------------------------------------------ | -------------- |
+| `date`       | date picker                                                        | -              |
+| `daterange`  | date range picker (stores `from\|to`)                              | `placeholder`  |
+| `datetime`   | date + time picker                                                 | -              |
+| `time`       | time picker                                                        | -              |
+| `datepicker` | alias of `date` (October); `mode: time`/`datetime` switches widget | `mode`         |
 
 The date widgets currently render in the browser locale and ignore `format`;
 `format` is honored for list columns (PHP/October tokens such as `Y-m-d H:i`).
@@ -119,11 +119,11 @@ form:
 
 ### Relations & files
 
-| Type | Renders | Useful options |
-| --- | --- | --- |
-| `relation` | select backed by a related table; selected multi options open a hover-card preview on hover/focus | `relation`, `model`, `labelField`, `valueField`, `multiple`, `relationManager` |
-| `fileupload` | upload to `POST /admin/upload?resource=<resource>` | `mode` (`single`/`multiple`/`image`), `accept`, `maxSize` (KB), `uploadUrl`; `disk` is echoed in the response but storage is always `UploadDir` |
-| `attach`, `attachOne`, `attachMany`, `media` | file attachment input; uploads to the upload endpoint when one is known and stores the returned path, otherwise keeps the file name locally | `relation`, `accept`, `uploadUrl`, `disk` |
+| Type                                         | Renders                                                                                                                                     | Useful options                                                                                                                                  |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `relation`                                   | select backed by a related table; selected multi options open a hover-card preview on hover/focus                                           | `relation`, `model`, `labelField`, `valueField`, `multiple`, `relationManager`                                                                  |
+| `fileupload`                                 | upload to `POST /admin/upload?resource=<resource>`                                                                                          | `mode` (`single`/`multiple`/`image`), `accept`, `maxSize` (KB), `uploadUrl`; `disk` is echoed in the response but storage is always `UploadDir` |
+| `attach`, `attachOne`, `attachMany`, `media` | file attachment input; uploads to the upload endpoint when one is known and stores the returned path, otherwise keeps the file name locally | `relation`, `accept`, `uploadUrl`, `disk`                                                                                                       |
 
 ```yaml
 form:
@@ -140,10 +140,10 @@ A `relation` field can also declare a `relationManager` (see
 
 ### Structured
 
-| Type | Renders | Useful options |
-| --- | --- | --- |
-| `repeater` | repeatable rows of a nested form | `form`, `prompt`, `minItems`, `maxItems`, `sortableItems` |
-| `nestedform` | a single embedded form | `form` (or `form.fields`), `default` |
+| Type         | Renders                          | Useful options                                            |
+| ------------ | -------------------------------- | --------------------------------------------------------- |
+| `repeater`   | repeatable rows of a nested form | `form`, `prompt`, `minItems`, `maxItems`, `sortableItems` |
+| `nestedform` | a single embedded form           | `form` (or `form.fields`), `default`                      |
 
 Nested fields are full field schemas, so repeaters can contain repeaters and
 their rules are validated recursively (`items.0.name`, ...).
@@ -170,12 +170,12 @@ form:
 
 ### Content
 
-| Type | Renders | Useful options |
-| --- | --- | --- |
-| `richtext` | rich text editor (TipTap) with a formatting toolbar; the value is HTML | - |
-| `markdown` | CodeMirror markdown editor | `placeholder` |
-| `codeeditor` | CodeMirror editor with syntax highlighting | `language`, `placeholder` |
-| `colorpicker` | color input | - |
+| Type          | Renders                                                                | Useful options            |
+| ------------- | ---------------------------------------------------------------------- | ------------------------- |
+| `richtext`    | rich text editor (TipTap) with a formatting toolbar; the value is HTML | -                         |
+| `markdown`    | CodeMirror markdown editor                                             | `placeholder`             |
+| `codeeditor`  | CodeMirror editor with syntax highlighting                             | `language`, `placeholder` |
+| `colorpicker` | color input                                                            | -                         |
 
 Supported `language` values for highlighting: `json`, `html`, `sql`, `yaml`
 (`yml`), `markdown` (`md`); anything else renders as plain text.
@@ -195,14 +195,14 @@ form:
 
 ### Layout & meta
 
-| Type | Renders | Useful options |
-| --- | --- | --- |
+| Type      | Renders                                                                                                | Useful options                                 |
+| --------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
 | `section` | section heading/divider (no data); with `collapsible` it groups the following fields into an accordion | `label`, `comment`, `collapsible`, `collapsed` |
-| `partial` | October partial placeholder + hidden value | `path` |
-| `hint` | read-only help box | `hint`, `comment`, `label` |
-| `html` | HTML shown as text, escaped and never executed (XSS-safe) | `html` |
-| `markup` | alias of `html`, same text-only rendering | `html` |
-| `button` | form button | `label`, `prompt` |
+| `partial` | October partial placeholder + hidden value                                                             | `path`                                         |
+| `hint`    | read-only help box                                                                                     | `hint`, `comment`, `label`                     |
+| `html`    | HTML shown as text, escaped and never executed (XSS-safe)                                              | `html`                                         |
+| `markup`  | alias of `html`, same text-only rendering                                                              | `html`                                         |
+| `button`  | form button                                                                                            | `label`, `prompt`                              |
 
 `section` and `partial` are non-data fields: they are skipped by validation,
 save filtering and column whitelisting.
@@ -233,9 +233,9 @@ form:
 
 ### Extension
 
-| Type | Renders | Useful options |
-| --- | --- | --- |
-| `custom` | a widget registered under `schema.widget` | `widget` |
+| Type     | Renders                                   | Useful options |
+| -------- | ----------------------------------------- | -------------- |
+| `custom` | a widget registered under `schema.widget` | `widget`       |
 
 ```yaml
 form:
@@ -259,20 +259,20 @@ To register widgets in an already built bundle, use the
 
 These apply to every widget:
 
-| Option | Meaning |
-| --- | --- |
-| `label` | field label (defaults to a humanized field name) |
-| `span` | grid width: `left`, `right`, `full`, `adaptive`, `auto` |
-| `rules` | Laravel-style validation string, e.g. `required\|max:64\|email` |
-| `required` | shorthand that prepends the `required` rule |
-| `readOnly` / `readonly` | render read-only |
-| `disabled` | render disabled |
-| `hidden` | never render |
-| `default` | initial value |
-| `placeholder`, `hint`, `comment` | helper text |
-| `dependsOn` | show only when the referenced field(s) are truthy |
-| `trigger` | October-style `{ field, action, condition }` visibility/enablement |
-| `attributes` | extra HTML attributes; currently only `button` reads them (`attributes.href`) |
+| Option                           | Meaning                                                                       |
+| -------------------------------- | ----------------------------------------------------------------------------- |
+| `label`                          | field label (defaults to a humanized field name)                              |
+| `span`                           | grid width: `left`, `right`, `full`, `adaptive`, `auto`                       |
+| `rules`                          | Laravel-style validation string, e.g. `required\|max:64\|email`               |
+| `required`                       | shorthand that prepends the `required` rule                                   |
+| `readOnly` / `readonly`          | render read-only                                                              |
+| `disabled`                       | render disabled                                                               |
+| `hidden`                         | never render                                                                  |
+| `default`                        | initial value                                                                 |
+| `placeholder`, `hint`, `comment` | helper text                                                                   |
+| `dependsOn`                      | show only when the referenced field(s) are truthy                             |
+| `trigger`                        | October-style `{ field, action, condition }` visibility/enablement            |
+| `attributes`                     | extra HTML attributes; currently only `button` reads them (`attributes.href`) |
 
 Conditional display is evaluated against the live form values, so a field can
 appear as soon as its dependency is filled in.

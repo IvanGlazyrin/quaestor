@@ -5,7 +5,6 @@ description: Permission checks in Quaestor - the Perms checker,
   RequireView/RequireManage, resource keys, uploads and Builder gating.
 ---
 
-
 # Permissions & auth
 
 Quaestor does not own authentication: the host application authenticates the

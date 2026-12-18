@@ -5,7 +5,10 @@ import { NavigationBranding } from "./NavigationBranding";
 describe("NavigationBranding", () => {
   it("renders title + custom logo + alt + href", () => {
     const { container } = render(
-      <NavigationBranding title="Fallback" branding={{ title: "Acme", logoUrl: "/logo.svg", logoAlt: "Acme mark", href: "/home" }} />,
+      <NavigationBranding
+        title="Fallback"
+        branding={{ title: "Acme", logoUrl: "/logo.svg", logoAlt: "Acme mark", href: "/home" }}
+      />,
     );
     expect(screen.getByRole("link").getAttribute("href")).toBe("/home");
     expect(container.querySelector("img")).toHaveAttribute("src", "/logo.svg");
@@ -26,7 +29,19 @@ describe("NavigationBranding", () => {
   });
 
   it("renders malformed + invalid href without throwing + uses safe fallback", () => {
-    for (const invalid of [null, undefined, "", "   ", "http://[", "http://%", "https://exa mple.com", "javascript:alert(1)", 1, {}, []]) {
+    for (const invalid of [
+      null,
+      undefined,
+      "",
+      "   ",
+      "http://[",
+      "http://%",
+      "https://exa mple.com",
+      "javascript:alert(1)",
+      1,
+      {},
+      [],
+    ]) {
       const { unmount } = render(<NavigationBranding title="Acme" branding={{ href: invalid as string }} />);
       expect(screen.getByRole("link").getAttribute("href")).toBe("/");
       unmount();

@@ -223,7 +223,10 @@ function AppLayoutInner({
 
   return (
     <div
-      className={cn("quaestor-shell quaestor-admin flex min-h-screen bg-background text-foreground", config.layout === "top" && "flex-col")}
+      className={cn(
+        "quaestor-shell quaestor-admin flex min-h-screen bg-background text-foreground",
+        config.layout === "top" && "flex-col",
+      )}
       data-navigation-layout={config.layout}
       data-navigation-side={config.side}
       data-navigation-style={config.style}
@@ -264,7 +267,9 @@ function AppLayoutInner({
         <div className="flex h-14 items-center justify-between border-b px-4 md:px-6">
           <div className="flex min-w-0 items-center gap-2">
             {config.layout === "sidebar" && mobileNavigation}
-            {config.layout === "sidebar" && (hasNavigation || branding) && <div className="md:hidden">{brandingView}</div>}
+            {config.layout === "sidebar" && (hasNavigation || branding) && (
+              <div className="md:hidden">{brandingView}</div>
+            )}
             {breadcrumb}
           </div>
           <div className="flex items-center gap-2">
@@ -277,7 +282,10 @@ function AppLayoutInner({
             >
               <Search className="size-4" aria-hidden="true" />
               <span className="hidden sm:inline">{t("common.search")}</span>
-              <kbd aria-hidden="true" className="hidden items-center rounded border bg-muted px-1.5 font-mono text-[10px] font-medium sm:inline-flex">
+              <kbd
+                aria-hidden="true"
+                className="hidden items-center rounded border bg-muted px-1.5 font-mono text-[10px] font-medium sm:inline-flex"
+              >
                 {paletteShortcut()}
               </kbd>
             </button>

@@ -6,7 +6,18 @@ import { getPath } from "@/lib/format";
 import { normalizeNested } from "@/lib/nested-form";
 import type { WidgetProps } from "./widget-registry";
 
-export function NestedFormWidget({ name, schema, control, disabled, readonly, uploadUrl, resourceName, options, onRelationSearch, renderRelationManager }: WidgetProps) {
+export function NestedFormWidget({
+  name,
+  schema,
+  control,
+  disabled,
+  readonly,
+  uploadUrl,
+  resourceName,
+  options,
+  onRelationSearch,
+  renderRelationManager,
+}: WidgetProps) {
   const ctrl = control as Control;
   const nested = normalizeNested(schema.form);
   // Resolver errors for nested fields live under `name.<field>`; pass them down

@@ -6,8 +6,10 @@ const form: FormSchema = {
   fields: {
     nf: { type: "nestedform", label: "NF", form: { a: { type: "text", rules: "required" } } },
     rep: {
-      type: "repeater", label: "Rep",
-      minItems: 1, maxItems: 3,
+      type: "repeater",
+      label: "Rep",
+      minItems: 1,
+      maxItems: 3,
       form: {
         key: { type: "text", rules: "required" },
         sub: { type: "nestedform", form: { x: { type: "number", rules: "integer" } } },

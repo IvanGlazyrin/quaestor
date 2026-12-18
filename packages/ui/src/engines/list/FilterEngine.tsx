@@ -4,13 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { normalizeRawOptions, type RawOptions } from "@/lib/options";
 import { useT } from "@/lib/i18n";
 import { parseDateRange } from "@/widgets/date-widgets";
@@ -46,9 +40,12 @@ export function FilterEngine({ filters, value, onChange, relationOptions }: Filt
   useEffect(() => {
     valueRef.current = value;
   }, [value]);
-  useEffect(() => () => {
-    if (timer.current) clearTimeout(timer.current);
-  }, []);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
   if (!filters.length) return null;
 
   function clearDrafts() {
@@ -114,21 +111,40 @@ export function FilterEngine({ filters, value, onChange, relationOptions }: Filt
               aria-labelledby={groupLabelId}
               className="w-full rounded-md border bg-background/60 p-3"
             >
-              <Label id={groupLabelId} className="mb-2 block text-xs font-medium">{label}</Label>
-              <FilterEngine filters={f.filters ?? []} value={value} onChange={onChange} relationOptions={relationOptions} />
+              <Label id={groupLabelId} className="mb-2 block text-xs font-medium">
+                {label}
+              </Label>
+              <FilterEngine
+                filters={f.filters ?? []}
+                value={value}
+                onChange={onChange}
+                relationOptions={relationOptions}
+              />
             </div>
           );
         }
         const debounced = f.type === "text" || f.type === "number";
         return (
           <div key={f.name} className="flex flex-col gap-1">
-            <Label htmlFor={f.type === "daterange" ? `${controlId}-from` : controlId} className="text-xs">{label}</Label>
+            <Label htmlFor={f.type === "daterange" ? `${controlId}-from` : controlId} className="text-xs">
+              {label}
+            </Label>
             {f.type === "checkbox" || f.type === "switch" ? (
               <div className="flex h-9 items-center">
                 {f.type === "switch" ? (
-                  <Switch id={controlId} aria-label={label} checked={cur === true || cur === "1"} onCheckedChange={(c) => set(f.name, c)} />
+                  <Switch
+                    id={controlId}
+                    aria-label={label}
+                    checked={cur === true || cur === "1"}
+                    onCheckedChange={(c) => set(f.name, c)}
+                  />
                 ) : (
-                  <Checkbox id={controlId} aria-label={label} checked={cur === true || cur === "1"} onCheckedChange={(c) => set(f.name, c === true)} />
+                  <Checkbox
+                    id={controlId}
+                    aria-label={label}
+                    checked={cur === true || cur === "1"}
+                    onCheckedChange={(c) => set(f.name, c === true)}
+                  />
                 )}
               </div>
             ) : f.type === "relation" ? (
@@ -191,10 +207,20 @@ export function FilterEngine({ filters, value, onChange, relationOptions }: Filt
                 className="w-44"
                 aria-label={label}
                 type={f.type === "date" ? "date" : f.type === "number" ? "number" : "text"}
-                value={debounced ? (drafts[f.name] ?? (cur == null ? "" : String(cur))) : cur == null ? "" : String(cur)}
-                onChange={(e) => (debounced ? setDraft(f.name, e.target.value) : set(f.name, e.target.value || undefined))}
+                value={
+                  debounced ? (drafts[f.name] ?? (cur == null ? "" : String(cur))) : cur == null ? "" : String(cur)
+                }
+                onChange={(e) =>
+                  debounced ? setDraft(f.name, e.target.value) : set(f.name, e.target.value || undefined)
+                }
                 onBlur={debounced ? flushNow : undefined}
-                onKeyDown={debounced ? (e) => { if (e.key === "Enter") flushNow(); } : undefined}
+                onKeyDown={
+                  debounced
+                    ? (e) => {
+                        if (e.key === "Enter") flushNow();
+                      }
+                    : undefined
+                }
               />
             )}
           </div>

@@ -5,7 +5,6 @@ description: The Go adapter for Quaestor - Adapter fields, routes, repository
   interfaces, extension hooks, schema loading and packaging.
 ---
 
-
 # Go adapter
 
 `adapters/laravel-go` - the reference implementation
@@ -28,25 +27,25 @@ adapter.RegisterRoutes(mux)   // mount everything on your own mux
 // or: http.Handle("/admin", adapter.Handler())
 ```
 
-| Method | Path |
-| --- | --- |
-| GET | `/admin` (redirects to the first resource) |
-| GET | `/admin/{resource}` |
-| GET | `/admin/{resource}/create` |
-| GET | `/admin/{resource}/{id}/edit` |
-| GET | `/admin/{resource}/{id}/preview` |
-| POST | `/admin/{resource}` |
-| PUT / PATCH | `/admin/{resource}/{id}` |
-| DELETE | `/admin/{resource}/{id}` |
-| POST | `/admin/{resource}/bulk-delete` |
-| GET | `/admin/{resource}/export` |
-| POST | `/admin/{resource}/import` |
-| GET / POST | `/admin/{resource}/{id}/{relation}` |
+| Method       | Path                                            |
+| ------------ | ----------------------------------------------- |
+| GET          | `/admin` (redirects to the first resource)      |
+| GET          | `/admin/{resource}`                             |
+| GET          | `/admin/{resource}/create`                      |
+| GET          | `/admin/{resource}/{id}/edit`                   |
+| GET          | `/admin/{resource}/{id}/preview`                |
+| POST         | `/admin/{resource}`                             |
+| PUT / PATCH  | `/admin/{resource}/{id}`                        |
+| DELETE       | `/admin/{resource}/{id}`                        |
+| POST         | `/admin/{resource}/bulk-delete`                 |
+| GET          | `/admin/{resource}/export`                      |
+| POST         | `/admin/{resource}/import`                      |
+| GET / POST   | `/admin/{resource}/{id}/{relation}`             |
 | PUT / DELETE | `/admin/{resource}/{id}/{relation}/{relatedId}` |
-| POST | `/admin/upload` |
-| GET | `/_quaestor/uploads/{file}` |
-| GET | `/_quaestor/assets/*` |
-| GET | `/admin/builder` (dev only) |
+| POST         | `/admin/upload`                                 |
+| GET          | `/_quaestor/uploads/{file}`                     |
+| GET          | `/_quaestor/assets/*`                           |
+| GET          | `/admin/builder` (dev only)                     |
 
 ## Diagnostics
 

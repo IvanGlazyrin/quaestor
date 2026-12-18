@@ -79,7 +79,9 @@ export function normalizeField(inputName: string, input: unknown): [string | nul
     tabSuffix: raw.tabSuffix === true || suffix === "@tab",
     tab: stringValue(raw.tab) || (suffix === "@tab" ? name : ""),
     vendor: raw.vendor === true || suffix === "@vendor",
-    customSuffix: stringValue(raw.customSuffix) || (suffix && !["@update", "@create", "@tab", "@vendor"].includes(suffix) ? suffix.slice(1) : ""),
+    customSuffix:
+      stringValue(raw.customSuffix) ||
+      (suffix && !["@update", "@create", "@tab", "@vendor"].includes(suffix) ? suffix.slice(1) : ""),
     placeholder: stringValue(raw.placeholder),
     hint: stringValue(raw.hint),
     comment: stringValue(raw.comment),
@@ -291,7 +293,8 @@ function normalizeWidgetType(type: string, raw: Record<string, unknown>): FieldS
 function normalizeSpan(input: unknown): FieldSchema["span"] {
   const value = stringValue(input);
   // `auto` is a valid contract span; keep it lossless (UI maps auto/adaptive).
-  if (value === "left" || value === "right" || value === "full" || value === "adaptive" || value === "auto") return value;
+  if (value === "left" || value === "right" || value === "full" || value === "adaptive" || value === "auto")
+    return value;
   return undefined;
 }
 
@@ -302,7 +305,11 @@ function normalizeOptions(input: unknown): Array<SelectOption | string | number>
   return Object.entries(raw).map(([value, label]) => {
     if (label != null && typeof label === "object") {
       const opt = label as Record<string, unknown>;
-      return { value: (opt.value ?? value) as string | number, label: stringValue(opt.label) || String(value), disabled: opt.disabled === true };
+      return {
+        value: (opt.value ?? value) as string | number,
+        label: stringValue(opt.label) || String(value),
+        disabled: opt.disabled === true,
+      };
     }
     return { value: value as string, label: String(label ?? value) };
   }) as Array<SelectOption | string | number>;
@@ -340,7 +347,10 @@ export function rulesString(input: unknown): string {
 }
 
 function hasRule(rules: string, rule: string): boolean {
-  return rules.split("|").map((r) => r.trim().toLowerCase()).includes(rule);
+  return rules
+    .split("|")
+    .map((r) => r.trim().toLowerCase())
+    .includes(rule);
 }
 
 function asRecord(input: unknown): Record<string, unknown> {
@@ -372,4 +382,3 @@ function arrayOfNumbers(input: unknown): number[] | undefined {
   if (!Array.isArray(input)) return undefined;
   return input.map((x) => Number(x)).filter((x) => Number.isFinite(x));
 }
-

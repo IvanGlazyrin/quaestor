@@ -31,7 +31,12 @@ export function SidebarContent({
       <div className="quaestor-branding border-b px-4 py-3">{branding}</div>
       <ScrollArea className="quaestor-sidebar-scroll min-h-0 flex-1">
         <nav className="quaestor-navigation p-3" aria-label={t("nav.primary")}>
-          <NavigationGroups groups={groups} namespace={namespace} navigationProps={navigationProps} onNavigate={onNavigate} />
+          <NavigationGroups
+            groups={groups}
+            namespace={namespace}
+            navigationProps={navigationProps}
+            onNavigate={onNavigate}
+          />
           {groups.length === 0 && <p className="px-2 text-sm text-muted-foreground">{t("nav.noResources")}</p>}
         </nav>
       </ScrollArea>
@@ -56,7 +61,11 @@ function NavigationGroups({
       {groups.map((group, groupIndex) => {
         const groupLabel = navigationLabel(group.label);
         return (
-          <section className="navigation-group" key={`${groupLabel}|${groupIndex}`} aria-label={groupLabel || undefined}>
+          <section
+            className="navigation-group"
+            key={`${groupLabel}|${groupIndex}`}
+            aria-label={groupLabel || undefined}
+          >
             {(groupLabel || group.icon || group.iconUrl) && (
               <div className="navigation-group-label">
                 {(group.icon || group.iconUrl) && (
@@ -110,7 +119,13 @@ export function MobileNavigation({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetTrigger asChild>
-        <Button type="button" variant="ghost" size="icon" aria-label={t("nav.open")} className="quaestor-mobile-trigger md:hidden">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={t("nav.open")}
+          className="quaestor-mobile-trigger md:hidden"
+        >
           <Menu className="size-4" aria-hidden="true" />
         </Button>
       </SheetTrigger>

@@ -53,7 +53,9 @@ describe("useServerTable sorting", () => {
 
   it("shows the active sort direction and toggles it on click", () => {
     const onNavigate = vi.fn();
-    render(<Harness query={{ page: 1, perPage: 15, filters: {}, sort: "title", dir: "asc" }} onNavigate={onNavigate} />);
+    render(
+      <Harness query={{ page: 1, perPage: 15, filters: {}, sort: "title", dir: "asc" }} onNavigate={onNavigate} />,
+    );
 
     fireEvent.click(screen.getByRole("button", { name: /Title/ }));
 

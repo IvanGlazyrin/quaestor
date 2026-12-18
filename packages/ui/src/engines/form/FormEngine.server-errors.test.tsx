@@ -31,7 +31,14 @@ function summary(): Element | null {
 
 function renderTabbed(errors: Record<string, string | string[]>) {
   return render(
-    <FormEngine resource={tabbedResource} mode="create" submitUrl="/x" baseUrl="/x" errors={errors} onSubmit={() => {}} />,
+    <FormEngine
+      resource={tabbedResource}
+      mode="create"
+      submitUrl="/x"
+      baseUrl="/x"
+      errors={errors}
+      onSubmit={() => {}}
+    />,
   );
 }
 
@@ -60,9 +67,23 @@ describe("FormEngine server error summary", () => {
       resource: "todos",
       table: "todos",
       label: "Todos",
-      form: { fields: { title: { label: "Заголовок", type: "text" }, legacy: { label: "Legacy", type: "text", hiddenOnCreate: true } } },
+      form: {
+        fields: {
+          title: { label: "Заголовок", type: "text" },
+          legacy: { label: "Legacy", type: "text", hiddenOnCreate: true },
+        },
+      },
     };
-    render(<FormEngine resource={resource} mode="create" submitUrl="/x" baseUrl="/x" errors={{ legacy: "Поле устарело" }} onSubmit={() => {}} />);
+    render(
+      <FormEngine
+        resource={resource}
+        mode="create"
+        submitUrl="/x"
+        baseUrl="/x"
+        errors={{ legacy: "Поле устарело" }}
+        onSubmit={() => {}}
+      />,
+    );
 
     expect(summary()).not.toBeNull();
     expect(within(summary() as HTMLElement).getByText("Поле устарело")).toBeInTheDocument();
@@ -82,7 +103,14 @@ describe("FormEngine server error summary", () => {
       },
     };
     render(
-      <FormEngine resource={resource} mode="create" submitUrl="/x" baseUrl="/x" errors={{ advanced: "Advanced неверный" }} onSubmit={() => {}} />,
+      <FormEngine
+        resource={resource}
+        mode="create"
+        submitUrl="/x"
+        baseUrl="/x"
+        errors={{ advanced: "Advanced неверный" }}
+        onSubmit={() => {}}
+      />,
     );
 
     // dependsOn hides the field, so nothing could render its RHF error.
@@ -101,7 +129,16 @@ describe("FormEngine server error summary", () => {
     const { rerender } = renderTabbed({ message: ["Первая ошибка", "Вторая"] });
     expect(within(summary() as HTMLElement).getByText("Первая ошибка")).toBeInTheDocument();
 
-    rerender(<FormEngine resource={tabbedResource} mode="create" submitUrl="/x" baseUrl="/x" errors={{}} onSubmit={() => {}} />);
+    rerender(
+      <FormEngine
+        resource={tabbedResource}
+        mode="create"
+        submitUrl="/x"
+        baseUrl="/x"
+        errors={{}}
+        onSubmit={() => {}}
+      />,
+    );
     expect(summary()).toBeNull();
   });
 });

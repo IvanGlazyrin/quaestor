@@ -5,7 +5,12 @@ import { useT } from "@/lib/i18n";
 import type { Paginated, ResourceRecord } from "@quaestor/spec";
 
 export function ListPagination({
-  records, page, perPage, perPageOptions, onPage, onPerPage,
+  records,
+  page,
+  perPage,
+  perPageOptions,
+  onPage,
+  onPerPage,
 }: {
   records: Paginated<ResourceRecord>;
   page: number;
@@ -30,16 +35,24 @@ export function ListPagination({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {options.map((n) => <SelectItem key={n} value={String(n)}>{n}</SelectItem>)}
+                {options.map((n) => (
+                  <SelectItem key={n} value={String(n)}>
+                    {n}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </span>
         )}
       </div>
       <div className="flex items-center gap-2">
-        <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>{t("common.prev")}</Button>
+        <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+          {t("common.prev")}
+        </Button>
         <span className="text-sm">{t("common.page", { page, lastPage })}</span>
-        <Button variant="outline" size="sm" disabled={page >= lastPage} onClick={() => onPage(page + 1)}>{t("common.next")}</Button>
+        <Button variant="outline" size="sm" disabled={page >= lastPage} onClick={() => onPage(page + 1)}>
+          {t("common.next")}
+        </Button>
       </div>
     </div>
   );

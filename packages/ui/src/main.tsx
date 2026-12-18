@@ -36,7 +36,12 @@ const todos: ResourceSchema = {
 
 function MockApp() {
   return (
-    <AppLayout title="Quaestor" navigation={[{ label: "Todos", items: [{ resource: "todos", label: "Todos", icon: "check-square", url: "/admin/todos" }] }]}>
+    <AppLayout
+      title="Quaestor"
+      navigation={[
+        { label: "Todos", items: [{ resource: "todos", label: "Todos", icon: "check-square", url: "/admin/todos" }] },
+      ]}
+    >
       <h1 className="mb-4 text-2xl font-semibold">Mock FormEngine</h1>
       <FormEngine
         resource={todos}

@@ -21,7 +21,16 @@ import { FileUploadWidget } from "./fileupload-widget";
 import { RepeaterWidget } from "./repeater-widget";
 import { NestedFormWidget } from "./nested-form-widget";
 import { RichTextWidget, MarkdownWidget, CodeEditorWidget, ColorPickerWidget, TagListWidget } from "./extra-widgets";
-import { SectionWidget, PartialWidget, CheckboxListWidget, BalloonSelectorWidget, HintWidget, HtmlWidget, ButtonWidget, AttachWidget } from "./october-widgets";
+import {
+  SectionWidget,
+  PartialWidget,
+  CheckboxListWidget,
+  BalloonSelectorWidget,
+  HintWidget,
+  HtmlWidget,
+  ButtonWidget,
+  AttachWidget,
+} from "./october-widgets";
 
 let registered = false;
 

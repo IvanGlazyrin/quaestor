@@ -5,7 +5,6 @@ description: Every Quaestor adapter option - BaseURL, AssetURL, uploads,
   permissions, SQL dialect, schema loading and Builder configuration.
 ---
 
-
 # Configuration
 
 All adapter options are optional except `Loader` and `Repo` - and, outside
@@ -15,30 +14,30 @@ other defaults are sensible for local development.
 
 ## Adapter fields
 
-| Field | Default | Purpose |
-| --- | --- | --- |
-| `Loader` | required | `*SchemaLoader` reading `admin/resources` |
-| `Repo` | required | `Repository` implementation (SQL or custom) |
-| `Hooks` | `NewHooks()` | extension hooks |
-| `Perms` | allow all in local/development | permission checker `func(*http.Request, string) bool`; required outside local/development (`Validate()` errors, `RegisterRoutes` panics) |
-| `Dialect` | `DialectPostgres` | SQL dialect used by Builder migration generation; repository queries use the dialect passed to `NewSQLRepository` |
-| `BaseURL` | `/admin` | admin route prefix |
-| `AssetURL` | `/_quaestor/assets` | embedded UI asset base |
-| `UploadDir` | temp dir | uploaded file storage |
-| `UploadURL` | `/_quaestor/uploads` | upload serve base |
-| `UploadPermission` | - | permission key for upload writes (and for serving when set) |
-| `MaxUploadBytes` | 16 MB | upload size limit |
-| `Env` | - | `local`/`development` enables the Builder |
-| `Introspector` | - | enables the Builder database tab |
-| `ResourceDir` | `admin/resources` | where the Builder writes YAML |
-| `NavigationConfig` | - | `*NavigationConfig`: `layout`, `side`, `style`, `tree`, `collapsible` |
-| `Navigation` | - | static navigation tree (`[]NavigationGroup`) injected instead of the loader-built one |
-| `NavigationFunc` | - | per-request navigation builder `func(*http.Request) []NavigationGroup`; takes precedence over `Navigation` |
-| `Branding` | - | `*NavigationBranding`: `title`, `logoUrl`, `logoAlt`, `href`, `icon` |
-| `Permissions` | - | optional `func(*http.Request) []string` forwarded as the `permissions` shared prop |
-| `Logger` | `slog.Default()` | `*slog.Logger` for operational errors and dev-mode warnings |
-| `Locale` | - | UI locale forwarded as the `locale` shared prop (UI defaults to `ru`) |
-| `Translations` | - | flat UI translation overrides forwarded as `translations` |
+| Field              | Default                        | Purpose                                                                                                                                  |
+| ------------------ | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `Loader`           | required                       | `*SchemaLoader` reading `admin/resources`                                                                                                |
+| `Repo`             | required                       | `Repository` implementation (SQL or custom)                                                                                              |
+| `Hooks`            | `NewHooks()`                   | extension hooks                                                                                                                          |
+| `Perms`            | allow all in local/development | permission checker `func(*http.Request, string) bool`; required outside local/development (`Validate()` errors, `RegisterRoutes` panics) |
+| `Dialect`          | `DialectPostgres`              | SQL dialect used by Builder migration generation; repository queries use the dialect passed to `NewSQLRepository`                        |
+| `BaseURL`          | `/admin`                       | admin route prefix                                                                                                                       |
+| `AssetURL`         | `/_quaestor/assets`            | embedded UI asset base                                                                                                                   |
+| `UploadDir`        | temp dir                       | uploaded file storage                                                                                                                    |
+| `UploadURL`        | `/_quaestor/uploads`           | upload serve base                                                                                                                        |
+| `UploadPermission` | -                              | permission key for upload writes (and for serving when set)                                                                              |
+| `MaxUploadBytes`   | 16 MB                          | upload size limit                                                                                                                        |
+| `Env`              | -                              | `local`/`development` enables the Builder                                                                                                |
+| `Introspector`     | -                              | enables the Builder database tab                                                                                                         |
+| `ResourceDir`      | `admin/resources`              | where the Builder writes YAML                                                                                                            |
+| `NavigationConfig` | -                              | `*NavigationConfig`: `layout`, `side`, `style`, `tree`, `collapsible`                                                                    |
+| `Navigation`       | -                              | static navigation tree (`[]NavigationGroup`) injected instead of the loader-built one                                                    |
+| `NavigationFunc`   | -                              | per-request navigation builder `func(*http.Request) []NavigationGroup`; takes precedence over `Navigation`                               |
+| `Branding`         | -                              | `*NavigationBranding`: `title`, `logoUrl`, `logoAlt`, `href`, `icon`                                                                     |
+| `Permissions`      | -                              | optional `func(*http.Request) []string` forwarded as the `permissions` shared prop                                                       |
+| `Logger`           | `slog.Default()`               | `*slog.Logger` for operational errors and dev-mode warnings                                                                              |
+| `Locale`           | -                              | UI locale forwarded as the `locale` shared prop (UI defaults to `ru`)                                                                    |
+| `Translations`     | -                              | flat UI translation overrides forwarded as `translations`                                                                                |
 
 ### Navigation shared props
 

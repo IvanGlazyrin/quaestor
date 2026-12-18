@@ -168,11 +168,22 @@ describe("October CMS schema normalization", () => {
     expect(result.list?.noRecordsMessage).toBe("No records");
     expect(result.list?.recordUrl).toBe("todos/todo/update/:id");
     expect(result.list?.showCheckboxes).toBe(true);
-    expect(result.list?.defaultSort).toEqual({ field: "created_at", dir: "desc", column: "created_at", direction: "desc" });
+    expect(result.list?.defaultSort).toEqual({
+      field: "created_at",
+      dir: "desc",
+      column: "created_at",
+      direction: "desc",
+    });
 
     const fields = result.form?.fields ?? {};
     // `span: auto` is a valid contract span and is kept lossless (UI maps auto/adaptive).
-    expect(fields.name).toMatchObject({ type: "select", span: "auto", readOnly: false, readonly: false, required: true });
+    expect(fields.name).toMatchObject({
+      type: "select",
+      span: "auto",
+      readOnly: false,
+      readonly: false,
+      required: true,
+    });
     expect(fields.name?.rules).toContain("required");
     expect(fields.name?.options).toEqual([
       { value: "open", label: "Open" },
@@ -225,7 +236,10 @@ describe("October CMS schema normalization", () => {
       list: { defaultSort: { field: "created_at", dir: "asc", column: "updated_at", direction: "desc" } },
     });
     expect(result.list?.defaultSort).toMatchObject({
-      field: "created_at", dir: "asc", column: "created_at", direction: "asc",
+      field: "created_at",
+      dir: "asc",
+      column: "created_at",
+      direction: "asc",
     });
   });
 

@@ -30,7 +30,12 @@ list:
     - { name: status, label: Status, type: badge }
   filters:
     - { name: is_done, label: Only done, type: checkbox }
-    - { name: status, label: Status, type: select, options: [{ value: open, label: Open }, { value: done, label: Done }] }
+    - {
+        name: status,
+        label: Status,
+        type: select,
+        options: [{ value: open, label: Open }, { value: done, label: Done }],
+      }
     - { name: project_id, label: Project, type: relation, model: projects, labelField: name }
     - { name: created_at, label: Created, type: date }
   bulkActions: [delete]
@@ -60,15 +65,15 @@ list:
     - { name: photo, label: Photo, type: image }
 ```
 
-| Option | Meaning |
-| --- | --- |
-| `name` | column name; dot-path reads related data (`project.name`) |
-| `label` | header label (defaults to a humanized name) |
-| `type` | render hint |
-| `sortable` | allow sorting by this column |
-| `searchable` | include in the search box |
-| `renderer` | column renderer name - built-in (`badge`, `avatar`) or custom (see [Customization](/customization)) |
-| `invisible`, `cssClass`, `width`, `format` | October-compatible display options |
+| Option                                     | Meaning                                                                                             |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `name`                                     | column name; dot-path reads related data (`project.name`)                                           |
+| `label`                                    | header label (defaults to a humanized name)                                                         |
+| `type`                                     | render hint                                                                                         |
+| `sortable`                                 | allow sorting by this column                                                                        |
+| `searchable`                               | include in the search box                                                                           |
+| `renderer`                                 | column renderer name - built-in (`badge`, `avatar`) or custom (see [Customization](/customization)) |
+| `invisible`, `cssClass`, `width`, `format` | October-compatible display options                                                                  |
 
 ### Column types
 
@@ -109,7 +114,12 @@ list:
 list:
   filters:
     - { name: is_done, label: Only done, type: checkbox }
-    - { name: status, label: Status, type: select, options: [{ value: open, label: Open }, { value: done, label: Done }] }
+    - {
+        name: status,
+        label: Status,
+        type: select,
+        options: [{ value: open, label: Open }, { value: done, label: Done }],
+      }
     - { name: project_id, label: Project, type: relation, model: projects, labelField: name }
 ```
 

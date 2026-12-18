@@ -30,7 +30,19 @@ export interface FieldRendererProps {
 }
 
 export function FieldRenderer(props: FieldRendererProps) {
-  const { name, schema, control, error, disabled, uploadUrl, resourceName, relationOptions, onRelationSearch, renderRelationManager, bare } = props;
+  const {
+    name,
+    schema,
+    control,
+    error,
+    disabled,
+    uploadUrl,
+    resourceName,
+    relationOptions,
+    onRelationSearch,
+    renderRelationManager,
+    bare,
+  } = props;
   const t = useT();
 
   // Watch whole form to evaluate conditional visibility.

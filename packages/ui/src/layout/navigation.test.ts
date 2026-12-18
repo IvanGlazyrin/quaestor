@@ -33,9 +33,11 @@ describe("navigation configuration", () => {
       collapsible: true,
     });
     expect(normalizeNavigationConfig({})).toEqual(normalizeNavigationConfig());
-    expect(
-      normalizeNavigationConfig({ layout: "bogus", side: "bogus", style: "bogus" } as never),
-    ).toMatchObject({ layout: "sidebar", side: "left", style: "classic" });
+    expect(normalizeNavigationConfig({ layout: "bogus", side: "bogus", style: "bogus" } as never)).toMatchObject({
+      layout: "sidebar",
+      side: "left",
+      style: "classic",
+    });
   });
 
   it("preserves explicitly configured values, including false", () => {
@@ -56,14 +58,35 @@ describe("navigation configuration", () => {
         collapsible: true,
       });
     }
-    expect(normalizeNavigationConfig({ tree: false, collapsible: false })).toMatchObject({ tree: false, collapsible: false });
-    expect(normalizeNavigationConfig({ tree: true, collapsible: true })).toMatchObject({ tree: true, collapsible: true });
+    expect(normalizeNavigationConfig({ tree: false, collapsible: false })).toMatchObject({
+      tree: false,
+      collapsible: false,
+    });
+    expect(normalizeNavigationConfig({ tree: true, collapsible: true })).toMatchObject({
+      tree: true,
+      collapsible: true,
+    });
   });
 });
 
 describe("safe link URLs", () => {
   it("falls back for malformed + invalid + unsafe runtime values", () => {
-    for (const invalid of [null, undefined, "", "   ", 1, false, {}, [], "http://[", "http://%", "https://exa mple.com", "javascript:alert(1)", "vbscript:msgbox(1)", "data:text/html,<svg>"]) {
+    for (const invalid of [
+      null,
+      undefined,
+      "",
+      "   ",
+      1,
+      false,
+      {},
+      [],
+      "http://[",
+      "http://%",
+      "https://exa mple.com",
+      "javascript:alert(1)",
+      "vbscript:msgbox(1)",
+      "data:text/html,<svg>",
+    ]) {
       expect(safeLinkHref(invalid)).toBe("/");
     }
     expect(safeLinkHref("http://[")).toBe("/");
@@ -93,14 +116,35 @@ describe("safe link URLs", () => {
     for (const internal of ["/admin/todos", "admin/todos", "?page=2", "#section", "", "/"]) {
       expect(isInternalHref(internal)).toBe(true);
     }
-    for (const external of ["https://example.com/a", "//cdn.example.com/a", "mailto:user@example.com", "tel:+123", "ftp://example.com", "/\\evil.com", "\\evil.com", "\\/evil.com", "\\\\evil.com"]) {
+    for (const external of [
+      "https://example.com/a",
+      "//cdn.example.com/a",
+      "mailto:user@example.com",
+      "tel:+123",
+      "ftp://example.com",
+      "/\\evil.com",
+      "\\evil.com",
+      "\\/evil.com",
+      "\\\\evil.com",
+    ]) {
       expect(isInternalHref(external)).toBe(false);
     }
     expect(isInternalHref("/admin\\todos")).toBe(true);
   });
 
   it("rejects malformed image URLs while keeping valid assets", () => {
-    for (const invalid of [null, undefined, "", "   ", "<svg onload=alert(1)>", "java\nscript:alert(1)", "javascript:alert(1)", "http://[", "/\\evil.com", "\\evil.com"]) {
+    for (const invalid of [
+      null,
+      undefined,
+      "",
+      "   ",
+      "<svg onload=alert(1)>",
+      "java\nscript:alert(1)",
+      "javascript:alert(1)",
+      "http://[",
+      "/\\evil.com",
+      "\\evil.com",
+    ]) {
       expect(safeAssetUrl(invalid)).toBe("");
     }
     expect(safeAssetUrl("/logo.svg")).toBe("/logo.svg");
@@ -160,11 +204,17 @@ describe("recursive permissions", () => {
   it("distinguishes missing permission info from an explicitly empty set", () => {
     const groups: NavigationGroup[] = [{ label: "G", items: [nested("a"), nested()] }];
     // No info: keep everything, including gated items.
-    expect(filterNavigationGroups(groups, undefined)[0]?.items.map((item) => item.permission)).toEqual(["a", undefined]);
+    expect(filterNavigationGroups(groups, undefined)[0]?.items.map((item) => item.permission)).toEqual([
+      "a",
+      undefined,
+    ]);
     // Explicitly none: permission-gated items disappear, ungated ones stay.
     expect(filterNavigationGroups(groups, new Set())[0]?.items.map((item) => item.permission)).toEqual([undefined]);
     // Granted: only the matching key survives.
-    expect(filterNavigationGroups(groups, new Set(["a"]))[0]?.items.map((item) => item.permission)).toEqual(["a", undefined]);
+    expect(filterNavigationGroups(groups, new Set(["a"]))[0]?.items.map((item) => item.permission)).toEqual([
+      "a",
+      undefined,
+    ]);
   });
 
   it("collects every declared permission so renderers can treat 'no info' as show-all", () => {
@@ -218,7 +268,10 @@ describe("recursive permissions", () => {
     expect(filtered[0]?.items[0]?.children).toEqual([]);
     expect(filtered[1]).toBeUndefined();
 
-    const empty = filterNavigationGroups([{ label: "G", items: [nested(), ...[]], icon: "check-square", iconUrl: "/i.svg", order: 2 }], new Set());
+    const empty = filterNavigationGroups(
+      [{ label: "G", items: [nested(), ...[]], icon: "check-square", iconUrl: "/i.svg", order: 2 }],
+      new Set(),
+    );
     expect(empty[0]).toMatchObject({ icon: "check-square", iconUrl: "/i.svg", order: 2 });
   });
 

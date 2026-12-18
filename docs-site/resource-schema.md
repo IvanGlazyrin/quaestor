@@ -6,7 +6,6 @@ description: Complete reference for admin/resources YAML - top-level keys, list
   and form schemas, navigation and permissions.
 ---
 
-
 # Resource schema
 
 One file per resource: `admin/resources/{name}.yaml`. It is the single source
@@ -14,44 +13,44 @@ of truth - nothing about it is stored in the database.
 
 ## Top-level keys
 
-| Key | Required | Meaning |
-| --- | --- | --- |
-| `resource` | ✅ | unique resource key / URL segment (`^[a-z][a-z0-9_]*$`) |
-| `table` | ✅ | database table |
-| `label` | ✅ | human label |
-| `icon` | - | menu icon name |
-| `permissions` | - | `view`, `manage`, `modelView`, `modelCreate`, `modelUpdate`, `modelDelete` |
-| `navigation` | - | `group`, `order`, `hidden`, `url` |
-| `list` | - | list schema (see below) |
-| `form` | - | form schema (see below) |
-| `name` | - | alternate resource name (October) |
-| `modelClass` | - | model class name (October) |
-| `requiredPermissions` | - | October permission list |
-| `customMessages` | - | `notFound`, `flashSave`, `flashCreate`, `flashUpdate`, `flashDelete` |
-| `create` / `update` / `preview` | - | per-page overrides (`title`, `redirect`, `redirectClose`, `flashSave`, ...) |
-| `defaultRedirect` | - | redirect after save |
-| `design` | - | October form design (`displayMode`, `size`, `sidebarSize`, ...) |
+| Key                             | Required | Meaning                                                                     |
+| ------------------------------- | -------- | --------------------------------------------------------------------------- |
+| `resource`                      | ✅       | unique resource key / URL segment (`^[a-z][a-z0-9_]*$`)                     |
+| `table`                         | ✅       | database table                                                              |
+| `label`                         | ✅       | human label                                                                 |
+| `icon`                          | -        | menu icon name                                                              |
+| `permissions`                   | -        | `view`, `manage`, `modelView`, `modelCreate`, `modelUpdate`, `modelDelete`  |
+| `navigation`                    | -        | `group`, `order`, `hidden`, `url`                                           |
+| `list`                          | -        | list schema (see below)                                                     |
+| `form`                          | -        | form schema (see below)                                                     |
+| `name`                          | -        | alternate resource name (October)                                           |
+| `modelClass`                    | -        | model class name (October)                                                  |
+| `requiredPermissions`           | -        | October permission list                                                     |
+| `customMessages`                | -        | `notFound`, `flashSave`, `flashCreate`, `flashUpdate`, `flashDelete`        |
+| `create` / `update` / `preview` | -        | per-page overrides (`title`, `redirect`, `redirectClose`, `flashSave`, ...) |
+| `defaultRedirect`               | -        | redirect after save                                                         |
+| `design`                        | -        | October form design (`displayMode`, `size`, `sidebarSize`, ...)             |
 
 ## `list`
 
-| Key | Meaning |
-| --- | --- |
-| `columns` | `{ name, label, type, sortable, searchable, renderer, relation, invisible, cssClass, width, format, currency, options, valueFrom, select, clickable }` - `name` may be a dot-path (`project.name`) |
-| `filters` | `{ name, label, type, model, labelField, valueField, options, emptyOption, scope, default, modelClass, filters }` - sequence or October map; `group` nests `filters` |
-| `searchable` | columns searched by the search box |
-| `defaultSort` | `{ field, dir }` (or October `{ column, direction }`) |
-| `perPage` | rows per page (or October `recordsPerPage`); server cap is 500 |
-| `bulkActions` | extra toolbar actions |
-| `importable`, `exportable` | enable CSV import/export in the list toolbar |
-| `recordsPerPage`, `perPageOptions`, `noRecordsMessage`, `recordUrl`, `recordOnClick`, `showCheckboxes`, `showSorting`, `showSetup`, `showPageNumbers`, `toolbar`, `filter` | October-compatible list options |
+| Key                                                                                                                                                                        | Meaning                                                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `columns`                                                                                                                                                                  | `{ name, label, type, sortable, searchable, renderer, relation, invisible, cssClass, width, format, currency, options, valueFrom, select, clickable }` - `name` may be a dot-path (`project.name`) |
+| `filters`                                                                                                                                                                  | `{ name, label, type, model, labelField, valueField, options, emptyOption, scope, default, modelClass, filters }` - sequence or October map; `group` nests `filters`                               |
+| `searchable`                                                                                                                                                               | columns searched by the search box                                                                                                                                                                 |
+| `defaultSort`                                                                                                                                                              | `{ field, dir }` (or October `{ column, direction }`)                                                                                                                                              |
+| `perPage`                                                                                                                                                                  | rows per page (or October `recordsPerPage`); server cap is 500                                                                                                                                     |
+| `bulkActions`                                                                                                                                                              | extra toolbar actions                                                                                                                                                                              |
+| `importable`, `exportable`                                                                                                                                                 | enable CSV import/export in the list toolbar                                                                                                                                                       |
+| `recordsPerPage`, `perPageOptions`, `noRecordsMessage`, `recordUrl`, `recordOnClick`, `showCheckboxes`, `showSorting`, `showSetup`, `showPageNumbers`, `toolbar`, `filter` | October-compatible list options                                                                                                                                                                    |
 
 ## `form`
 
-| Key | Meaning |
-| --- | --- |
-| `fields` | map of field name → field schema |
-| `tabs` | map of tab title → field map |
-| `secondaryTabs` | right-sidebar tabs |
+| Key             | Meaning                          |
+| --------------- | -------------------------------- |
+| `fields`        | map of field name → field schema |
+| `tabs`          | map of tab title → field map     |
+| `secondaryTabs` | right-sidebar tabs               |
 
 Field schema options are documented on the [Widgets](/widgets) page. A
 `section` field with `collapsible: true` groups the following fields into a

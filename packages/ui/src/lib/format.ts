@@ -38,7 +38,13 @@ export function dateFnsLocale(locale?: string): Locale {
   return locale?.toLowerCase().startsWith("en") ? enUS : ru;
 }
 
-export function formatCellValue(value: unknown, type?: string, format?: string, currency?: string, locale?: string): string {
+export function formatCellValue(
+  value: unknown,
+  type?: string,
+  format?: string,
+  currency?: string,
+  locale?: string,
+): string {
   if (value == null || value === "") return "—";
   switch (type) {
     case "boolean":
@@ -113,10 +119,25 @@ function toDate(value: unknown): Date | null {
  */
 export function phpDateToDateFns(pattern: string): string {
   const map: Record<string, string> = {
-    d: "dd", j: "d", D: "EEE", l: "EEEE", N: "i", S: "do",
-    F: "MMMM", M: "MMM", m: "MM", n: "M",
-    Y: "yyyy", y: "yy",
-    H: "HH", G: "H", h: "hh", g: "h", i: "mm", s: "ss", A: "a",
+    d: "dd",
+    j: "d",
+    D: "EEE",
+    l: "EEEE",
+    N: "i",
+    S: "do",
+    F: "MMMM",
+    M: "MMM",
+    m: "MM",
+    n: "M",
+    Y: "yyyy",
+    y: "yy",
+    H: "HH",
+    G: "H",
+    h: "hh",
+    g: "h",
+    i: "mm",
+    s: "ss",
+    A: "a",
     U: "t",
   };
   let out = "";

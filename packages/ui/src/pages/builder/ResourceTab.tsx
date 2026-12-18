@@ -62,7 +62,11 @@ export function ResourceTab({ api, widgetTypes, res, setRes, onSave, saving, sav
 
   async function generateModel() {
     try {
-      const r = await fetch(`${api}/model`, { method: "POST", headers: jsonMutationHeaders(), body: JSON.stringify(res) });
+      const r = await fetch(`${api}/model`, {
+        method: "POST",
+        headers: jsonMutationHeaders(),
+        body: JSON.stringify(res),
+      });
       if (!r.ok) throw new Error(await r.text());
       const j = await r.json();
       setModelStub(j.model ?? "");
@@ -75,12 +79,26 @@ export function ResourceTab({ api, widgetTypes, res, setRes, onSave, saving, sav
   const editor = (
     <div className="space-y-4">
       <Card>
-        <CardHeader><CardTitle>Ресурс</CardTitle></CardHeader>
+        <CardHeader>
+          <CardTitle>Ресурс</CardTitle>
+        </CardHeader>
         <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div><Label>resource</Label><Input value={res.resource} onChange={(e) => setRes({ ...res, resource: e.target.value })} /></div>
-          <div><Label>table</Label><Input value={res.table} onChange={(e) => setRes({ ...res, table: e.target.value })} /></div>
-          <div><Label>label</Label><Input value={res.label} onChange={(e) => setRes({ ...res, label: e.target.value })} /></div>
-          <div><Label>icon</Label><Input value={res.icon ?? ""} onChange={(e) => setRes({ ...res, icon: e.target.value })} /></div>
+          <div>
+            <Label>resource</Label>
+            <Input value={res.resource} onChange={(e) => setRes({ ...res, resource: e.target.value })} />
+          </div>
+          <div>
+            <Label>table</Label>
+            <Input value={res.table} onChange={(e) => setRes({ ...res, table: e.target.value })} />
+          </div>
+          <div>
+            <Label>label</Label>
+            <Input value={res.label} onChange={(e) => setRes({ ...res, label: e.target.value })} />
+          </div>
+          <div>
+            <Label>icon</Label>
+            <Input value={res.icon ?? ""} onChange={(e) => setRes({ ...res, icon: e.target.value })} />
+          </div>
         </CardContent>
       </Card>
 
@@ -90,7 +108,15 @@ export function ResourceTab({ api, widgetTypes, res, setRes, onSave, saving, sav
           <Button
             size="sm"
             variant="outline"
-            onClick={() => setRes({ ...res, list: { ...res.list, columns: [...columns, { name: "new_col", label: "New", type: "text", sortable: false }] } })}
+            onClick={() =>
+              setRes({
+                ...res,
+                list: {
+                  ...res.list,
+                  columns: [...columns, { name: "new_col", label: "New", type: "text", sortable: false }],
+                },
+              })
+            }
           >
             + Колонка
           </Button>
@@ -98,10 +124,42 @@ export function ResourceTab({ api, widgetTypes, res, setRes, onSave, saving, sav
         <CardContent className="space-y-1">
           {columns.map((c, i) => (
             <div key={i} className="flex items-center gap-2">
-              <Input className="h-8" value={c.name} onChange={(e) => setRes({ ...res, list: { ...res.list, columns: replace(columns, i, { ...c, name: e.target.value }) } })} />
-              <Input className="h-8" value={c.label ?? ""} onChange={(e) => setRes({ ...res, list: { ...res.list, columns: replace(columns, i, { ...c, label: e.target.value }) } })} />
-              <Checkbox checked={!!c.sortable} onCheckedChange={(v) => setRes({ ...res, list: { ...res.list, columns: replace(columns, i, { ...c, sortable: v === true }) } })} />
-              <Button size="sm" variant="ghost" onClick={() => setRes({ ...res, list: { ...res.list, columns: columns.filter((_, j) => j !== i) } })}>✕</Button>
+              <Input
+                className="h-8"
+                value={c.name}
+                onChange={(e) =>
+                  setRes({
+                    ...res,
+                    list: { ...res.list, columns: replace(columns, i, { ...c, name: e.target.value }) },
+                  })
+                }
+              />
+              <Input
+                className="h-8"
+                value={c.label ?? ""}
+                onChange={(e) =>
+                  setRes({
+                    ...res,
+                    list: { ...res.list, columns: replace(columns, i, { ...c, label: e.target.value }) },
+                  })
+                }
+              />
+              <Checkbox
+                checked={!!c.sortable}
+                onCheckedChange={(v) =>
+                  setRes({
+                    ...res,
+                    list: { ...res.list, columns: replace(columns, i, { ...c, sortable: v === true }) },
+                  })
+                }
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setRes({ ...res, list: { ...res.list, columns: columns.filter((_, j) => j !== i) } })}
+              >
+                ✕
+              </Button>
             </div>
           ))}
           {columns.length === 0 && <p className="text-sm text-muted-foreground">Нет колонок.</p>}
@@ -114,7 +172,12 @@ export function ResourceTab({ api, widgetTypes, res, setRes, onSave, saving, sav
           <Button
             size="sm"
             variant="outline"
-            onClick={() => setRes({ ...res, list: { ...res.list, filters: [...filters, { name: "is_active", label: "Активен", type: "checkbox" }] } })}
+            onClick={() =>
+              setRes({
+                ...res,
+                list: { ...res.list, filters: [...filters, { name: "is_active", label: "Активен", type: "checkbox" }] },
+              })
+            }
           >
             + Фильтр
           </Button>
@@ -122,15 +185,51 @@ export function ResourceTab({ api, widgetTypes, res, setRes, onSave, saving, sav
         <CardContent className="space-y-1">
           {filters.map((f, i) => (
             <div key={i} className="flex items-center gap-2">
-              <Input className="h-8" value={f.name} onChange={(e) => setRes({ ...res, list: { ...res.list, filters: replace(filters, i, { ...f, name: e.target.value }) } })} />
-              <Input className="h-8" value={f.label ?? ""} placeholder="label" onChange={(e) => setRes({ ...res, list: { ...res.list, filters: replace(filters, i, { ...f, label: e.target.value }) } })} />
-              <Select value={f.type} onValueChange={(v) => setRes({ ...res, list: { ...res.list, filters: replace(filters, i, { ...f, type: v }) } })}>
-                <SelectTrigger className="h-8 w-28"><SelectValue /></SelectTrigger>
+              <Input
+                className="h-8"
+                value={f.name}
+                onChange={(e) =>
+                  setRes({
+                    ...res,
+                    list: { ...res.list, filters: replace(filters, i, { ...f, name: e.target.value }) },
+                  })
+                }
+              />
+              <Input
+                className="h-8"
+                value={f.label ?? ""}
+                placeholder="label"
+                onChange={(e) =>
+                  setRes({
+                    ...res,
+                    list: { ...res.list, filters: replace(filters, i, { ...f, label: e.target.value }) },
+                  })
+                }
+              />
+              <Select
+                value={f.type}
+                onValueChange={(v) =>
+                  setRes({ ...res, list: { ...res.list, filters: replace(filters, i, { ...f, type: v }) } })
+                }
+              >
+                <SelectTrigger className="h-8 w-28">
+                  <SelectValue />
+                </SelectTrigger>
                 <SelectContent>
-                  {FILTER_TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+                  {FILTER_TYPES.map((t) => (
+                    <SelectItem key={t} value={t}>
+                      {t}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
-              <Button size="sm" variant="ghost" onClick={() => setRes({ ...res, list: { ...res.list, filters: filters.filter((_, j) => j !== i) } })}>✕</Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setRes({ ...res, list: { ...res.list, filters: filters.filter((_, j) => j !== i) } })}
+              >
+                ✕
+              </Button>
             </div>
           ))}
           {filters.length === 0 && <p className="text-sm text-muted-foreground">Нет фильтров.</p>}
@@ -147,7 +246,9 @@ export function ResourceTab({ api, widgetTypes, res, setRes, onSave, saving, sav
               value={newFieldName}
               onChange={(e) => setNewFieldName(e.target.value)}
             />
-            <Button size="sm" variant="outline" onClick={addField}>+ Поле</Button>
+            <Button size="sm" variant="outline" onClick={addField}>
+              + Поле
+            </Button>
           </div>
         </CardHeader>
         <CardContent className="space-y-2">
@@ -158,33 +259,67 @@ export function ResourceTab({ api, widgetTypes, res, setRes, onSave, saving, sav
                 className="h-8 min-w-28 flex-1"
                 value={f.label ?? ""}
                 placeholder="label"
-                onChange={(e) => setRes({ ...res, form: { ...res.form, fields: { ...formFields, [name]: { ...f, label: e.target.value } } } })}
+                onChange={(e) =>
+                  setRes({
+                    ...res,
+                    form: { ...res.form, fields: { ...formFields, [name]: { ...f, label: e.target.value } } },
+                  })
+                }
               />
               <Select
                 value={f.type}
-                onValueChange={(v) => setRes({ ...res, form: { ...res.form, fields: { ...formFields, [name]: { ...f, type: v } } } })}
+                onValueChange={(v) =>
+                  setRes({ ...res, form: { ...res.form, fields: { ...formFields, [name]: { ...f, type: v } } } })
+                }
               >
-                <SelectTrigger className="h-8 w-28"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="h-8 w-28">
+                  <SelectValue />
+                </SelectTrigger>
                 <SelectContent>
-                  {widgetTypes.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+                  {widgetTypes.map((t) => (
+                    <SelectItem key={t} value={t}>
+                      {t}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
               <Select
                 value={f.span ?? "full"}
-                onValueChange={(v) => setRes({ ...res, form: { ...res.form, fields: { ...formFields, [name]: { ...f, span: v as FieldSpan } } } })}
+                onValueChange={(v) =>
+                  setRes({
+                    ...res,
+                    form: { ...res.form, fields: { ...formFields, [name]: { ...f, span: v as FieldSpan } } },
+                  })
+                }
               >
-                <SelectTrigger className="h-8 w-24"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="h-8 w-24">
+                  <SelectValue />
+                </SelectTrigger>
                 <SelectContent>
-                  {SPANS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                  {SPANS.map((s) => (
+                    <SelectItem key={s} value={s}>
+                      {s}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
               <Input
                 className="h-8 w-28"
                 value={f.rules ?? ""}
                 placeholder="rules"
-                onChange={(e) => setRes({ ...res, form: { ...res.form, fields: { ...formFields, [name]: { ...f, rules: e.target.value || undefined } } } })}
+                onChange={(e) =>
+                  setRes({
+                    ...res,
+                    form: {
+                      ...res.form,
+                      fields: { ...formFields, [name]: { ...f, rules: e.target.value || undefined } },
+                    },
+                  })
+                }
               />
-              <Button size="sm" variant="ghost" onClick={() => removeField(name)} aria-label={`Удалить ${name}`}>✕</Button>
+              <Button size="sm" variant="ghost" onClick={() => removeField(name)} aria-label={`Удалить ${name}`}>
+                ✕
+              </Button>
             </div>
           ))}
           {Object.keys(formFields).length === 0 && <p className="text-sm text-muted-foreground">Нет полей.</p>}
@@ -192,8 +327,12 @@ export function ResourceTab({ api, widgetTypes, res, setRes, onSave, saving, sav
       </Card>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button onClick={onSave} disabled={saving}>{saving ? "Сохранение…" : "Сохранить YAML"}</Button>
-        <Button variant="outline" onClick={generateModel}>Сгенерировать модель</Button>
+        <Button onClick={onSave} disabled={saving}>
+          {saving ? "Сохранение…" : "Сохранить YAML"}
+        </Button>
+        <Button variant="outline" onClick={generateModel}>
+          Сгенерировать модель
+        </Button>
         {savedCrudUrl && (
           <Button variant="secondary" asChild>
             <a href={savedCrudUrl}>Открыть CRUD</a>
@@ -203,8 +342,12 @@ export function ResourceTab({ api, widgetTypes, res, setRes, onSave, saving, sav
 
       {modelStub && (
         <Card>
-          <CardHeader><CardTitle>Модель (stub)</CardTitle></CardHeader>
-          <CardContent><pre className="max-h-48 overflow-auto rounded bg-muted p-2 text-xs">{modelStub}</pre></CardContent>
+          <CardHeader>
+            <CardTitle>Модель (stub)</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <pre className="max-h-48 overflow-auto rounded bg-muted p-2 text-xs">{modelStub}</pre>
+          </CardContent>
         </Card>
       )}
     </div>
@@ -212,13 +355,34 @@ export function ResourceTab({ api, widgetTypes, res, setRes, onSave, saving, sav
 
   const preview = (
     <div className="space-y-4">
-      <Card><CardHeader><CardTitle>Превью списка</CardTitle></CardHeader><CardContent>
-        <ListEngine mock resource={res} records={{ data: [sampleRecord(res)], total: 1, perPage: 15, currentPage: 1, lastPage: 1, from: 1, to: 1 }}
-          query={{ page: 1, perPage: 15, filters: {} }} baseUrl={"/admin/" + res.resource} />
-      </CardContent></Card>
-      <Card><CardHeader><CardTitle>Превью формы</CardTitle></CardHeader><CardContent>
-        <FormEngine resource={res} mode="create" submitUrl="#" baseUrl={"/admin/" + res.resource} onSubmit={() => {}} />
-      </CardContent></Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Превью списка</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ListEngine
+            mock
+            resource={res}
+            records={{ data: [sampleRecord(res)], total: 1, perPage: 15, currentPage: 1, lastPage: 1, from: 1, to: 1 }}
+            query={{ page: 1, perPage: 15, filters: {} }}
+            baseUrl={"/admin/" + res.resource}
+          />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Превью формы</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <FormEngine
+            resource={res}
+            mode="create"
+            submitUrl="#"
+            baseUrl={"/admin/" + res.resource}
+            onSubmit={() => {}}
+          />
+        </CardContent>
+      </Card>
     </div>
   );
 
@@ -226,9 +390,13 @@ export function ResourceTab({ api, widgetTypes, res, setRes, onSave, saving, sav
   if (wide) {
     return (
       <ResizablePanelGroup orientation="horizontal" className="gap-4">
-        <ResizablePanel defaultSize="50%" minSize="30%">{editor}</ResizablePanel>
+        <ResizablePanel defaultSize="50%" minSize="30%">
+          {editor}
+        </ResizablePanel>
         <ResizableHandle withHandle />
-        <ResizablePanel defaultSize="50%" minSize="30%">{preview}</ResizablePanel>
+        <ResizablePanel defaultSize="50%" minSize="30%">
+          {preview}
+        </ResizablePanel>
       </ResizablePanelGroup>
     );
   }

@@ -5,7 +5,6 @@ description: October CMS compatibility - update/create/tab/vendor field
   suffixes, aliases and normalization rules.
 ---
 
-
 # October CMS compatibility
 
 Quaestor reads October CMS `fields.yaml` / `columns.yaml` conventions and
@@ -14,13 +13,13 @@ is decoded, so both October-style and canonical keys work.
 
 ## Field-name suffixes
 
-| Suffix | Effect |
-| --- | --- |
+| Suffix        | Effect                                                         |
+| ------------- | -------------------------------------------------------------- |
 | `name@update` | field is shown on update only (`hiddenOnCreate`, `updateOnly`) |
 | `name@create` | field is shown on create only (`hiddenOnUpdate`, `createOnly`) |
-| `name@tab` | field is grouped into a tab (`tab`, `tabSuffix`) |
-| `name@vendor` | field belongs to a vendor partial (`vendor`) |
-| `name@custom` | arbitrary suffix preserved as `customSuffix` |
+| `name@tab`    | field is grouped into a tab (`tab`, `tabSuffix`)               |
+| `name@vendor` | field belongs to a vendor partial (`vendor`)                   |
+| `name@custom` | arbitrary suffix preserved as `customSuffix`                   |
 
 ```yaml
 form:
@@ -35,25 +34,25 @@ flags are added) instead of one silently overwriting the other.
 
 ## Field aliases
 
-| October | Quaestor |
-| --- | --- |
-| `dropdown` | `select` |
-| `datepicker` + `mode: time/datetime` | `time` / `datetime` |
-| `span: auto` | kept as `auto` - the UI renders `auto` and `adaptive` identically |
-| `readOnly` / `readonly` | both set on the normalized field |
-| `required: true` | `required` rule added to `rules` |
-| `nameFrom` | `labelField` |
-| `cssClass: hidden` | `hidden: true` |
-| `form.fields` | `form` map |
-| `type: partial` | path preserved as `path` |
+| October                              | Quaestor                                                          |
+| ------------------------------------ | ----------------------------------------------------------------- |
+| `dropdown`                           | `select`                                                          |
+| `datepicker` + `mode: time/datetime` | `time` / `datetime`                                               |
+| `span: auto`                         | kept as `auto` - the UI renders `auto` and `adaptive` identically |
+| `readOnly` / `readonly`              | both set on the normalized field                                  |
+| `required: true`                     | `required` rule added to `rules`                                  |
+| `nameFrom`                           | `labelField`                                                      |
+| `cssClass: hidden`                   | `hidden: true`                                                    |
+| `form.fields`                        | `form` map                                                        |
+| `type: partial`                      | path preserved as `path`                                          |
 
 ## List aliases
 
-| October | Quaestor |
-| --- | --- |
-| `recordsPerPage` | `perPage` |
-| `defaultSort.column` | `defaultSort.field` |
-| `defaultSort.direction` | `defaultSort.dir` |
+| October                 | Quaestor               |
+| ----------------------- | ---------------------- |
+| `recordsPerPage`        | `perPage`              |
+| `defaultSort.column`    | `defaultSort.field`    |
+| `defaultSort.direction` | `defaultSort.dir`      |
 | `filters[].options` map | normalized option list |
 
 ## Options

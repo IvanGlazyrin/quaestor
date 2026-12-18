@@ -5,15 +5,14 @@ description: File uploads in Quaestor - endpoints, storage configuration,
   permissions and XSS-safe serving.
 ---
 
-
 # Uploads & security
 
 ## Endpoints
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| POST | `/admin/upload` | multipart upload, field `file` |
-| GET | `/_quaestor/uploads/{file}` | serve an uploaded file (default `UploadURL`) |
+| Method | Path                        | Purpose                                      |
+| ------ | --------------------------- | -------------------------------------------- |
+| POST   | `/admin/upload`             | multipart upload, field `file`               |
+| GET    | `/_quaestor/uploads/{file}` | serve an uploaded file (default `UploadURL`) |
 
 ```bash
 curl -F "file=@photo.png" http://localhost:8000/admin/upload
@@ -33,12 +32,12 @@ The stored file name is randomized; the absolute server path is never returned.
 
 ## Configuration
 
-| Adapter field | Default | Meaning |
-| --- | --- | --- |
-| `UploadDir` | `os.TempDir()/quaestor-uploads` | storage directory |
-| `UploadURL` | `/_quaestor/uploads` | public base URL |
-| `UploadPermission` | - | permission key for upload writes (and for serving when set) |
-| `MaxUploadBytes` | 16 MB | request size limit |
+| Adapter field      | Default                         | Meaning                                                     |
+| ------------------ | ------------------------------- | ----------------------------------------------------------- |
+| `UploadDir`        | `os.TempDir()/quaestor-uploads` | storage directory                                           |
+| `UploadURL`        | `/_quaestor/uploads`            | public base URL                                             |
+| `UploadPermission` | -                               | permission key for upload writes (and for serving when set) |
+| `MaxUploadBytes`   | 16 MB                           | request size limit                                          |
 
 If `UploadURL` is an absolute URL (CDN/domain), the local serve route is not
 registered - the files are served elsewhere.
@@ -86,11 +85,18 @@ therefore accept these requests without extra UI work.
 
 ## File fields
 
-`fileupload` widgets post to `/admin/upload?resource=<resource>` (when the
-resource is known) and store the returned URL:
+`fileupload` widgets post to `/admin/upload?resource=<resource>&field=<name>`
+(when the resource is known; the field is only passed for top-level names) and
+store the returned URL:
 
 ```yaml
 form:
   fields:
     photo: { label: Photo, type: fileupload, mode: image, accept: "image/*", maxSize: 5120 }
 ```
+
+The adapter enforces `accept`/`maxSize` server-side when `field` is present:
+`maxSize` is in kilobytes (`413` when exceeded) and `accept` tokens are matched
+against the sniffed content. The sniffer cannot identify every valid media type
+(SVG sniffs as XML, AVIF/HEIC as octet-stream), so list those as extensions
+(`.svg`, `.avif`, `.heic`) rather than relying on `image/*`.

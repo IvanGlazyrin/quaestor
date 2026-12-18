@@ -1,7 +1,11 @@
 /** useServerTable — TanStack table wired for server-side sorting/pagination/filtering. */
 import { useMemo, useState } from "react";
 import {
-  useReactTable, getCoreRowModel, type ColumnDef, type SortingState, type RowSelectionState,
+  useReactTable,
+  getCoreRowModel,
+  type ColumnDef,
+  type SortingState,
+  type RowSelectionState,
 } from "@tanstack/react-table";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
@@ -42,7 +46,13 @@ export function useServerTable(args: {
             aria-label={t("common.selectAll")}
           />
         ),
-        cell: ({ row }) => <Checkbox checked={row.getIsSelected()} onCheckedChange={(v) => row.toggleSelected(!!v)} aria-label={t("common.selectRow")} />,
+        cell: ({ row }) => (
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(v) => row.toggleSelected(!!v)}
+            aria-label={t("common.selectRow")}
+          />
+        ),
         enableSorting: false,
       });
     }
@@ -53,7 +63,9 @@ export function useServerTable(args: {
         header: () => sortableHeader(col, query.sort === col.name ? query.dir : undefined, onSort, showSorting),
         enableSorting: showSorting && Boolean(col.sortable),
         size: parseWidth(col.width),
-        cell: ({ getValue, row }) => <span className={col.cssClass}>{renderCell(getValue(), col, row.original, locale)}</span>,
+        cell: ({ getValue, row }) => (
+          <span className={col.cssClass}>{renderCell(getValue(), col, row.original, locale)}</span>
+        ),
       });
     }
     return defs;
@@ -84,13 +96,24 @@ function parseWidth(width?: string): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-function sortableHeader(col: ColumnSchema, sorted: SortDir | undefined, onSort: (f: string) => void, showSorting = true): React.ReactNode {
+function sortableHeader(
+  col: ColumnSchema,
+  sorted: SortDir | undefined,
+  onSort: (f: string) => void,
+  showSorting = true,
+): React.ReactNode {
   const label = col.label ?? humanize(col.name);
   if (!showSorting || !col.sortable) return label;
   return (
     <Button variant="ghost" size="sm" className="-ml-3 h-8" onClick={() => onSort(col.name)}>
       {label}
-      {sorted === "asc" ? <ArrowUp className="ml-1 size-3" /> : sorted === "desc" ? <ArrowDown className="ml-1 size-3" /> : <ArrowUpDown className="ml-1 size-3 opacity-50" />}
+      {sorted === "asc" ? (
+        <ArrowUp className="ml-1 size-3" />
+      ) : sorted === "desc" ? (
+        <ArrowDown className="ml-1 size-3" />
+      ) : (
+        <ArrowUpDown className="ml-1 size-3 opacity-50" />
+      )}
     </Button>
   );
 }

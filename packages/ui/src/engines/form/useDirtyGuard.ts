@@ -56,5 +56,12 @@ export function useDirtyGuard(dirty: boolean): DirtyGuard {
     };
   }, [dirty, t]);
 
-  return useMemo(() => ({ bypassNext: () => { bypass.current = true; } }), []);
+  return useMemo(
+    () => ({
+      bypassNext: () => {
+        bypass.current = true;
+      },
+    }),
+    [],
+  );
 }

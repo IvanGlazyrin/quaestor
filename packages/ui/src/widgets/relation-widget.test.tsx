@@ -40,9 +40,7 @@ describe("RelationWidget clear affordance", () => {
   });
 
   it("hides the clear affordance while empty", () => {
-    render(
-      <RelationWidget name="owner" value="" onChange={() => {}} schema={{ type: "relation" }} options={[]} />,
-    );
+    render(<RelationWidget name="owner" value="" onChange={() => {}} schema={{ type: "relation" }} options={[]} />);
     expect(screen.queryByRole("button", { name: "Удалить" })).not.toBeInTheDocument();
   });
 });

@@ -16,8 +16,12 @@ const resource: ResourceSchema = {
         label: "Tags",
         type: "relation",
         relationManager: {
-          kind: "belongsToMany", relatedTable: "tags", labelField: "name",
-          pivotTable: "todo_tag", pivotForeignKey: "todo_id", pivotRelatedKey: "tag_id",
+          kind: "belongsToMany",
+          relatedTable: "tags",
+          labelField: "name",
+          pivotTable: "todo_tag",
+          pivotForeignKey: "todo_id",
+          pivotRelatedKey: "tag_id",
         },
       },
     },
@@ -62,11 +66,16 @@ describe("RelationManager wiring", () => {
     fireEvent.change(screen.getByPlaceholderText("Название"), { target: { value: "New tag" } });
     fireEvent.click(screen.getByRole("button", { name: /Создать/ }));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/tags", expect.objectContaining({
-      method: "POST",
-      headers: expect.objectContaining({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ data: { name: "New tag" } }),
-    })));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/admin/todos/7/tags",
+        expect.objectContaining({
+          method: "POST",
+          headers: expect.objectContaining({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ data: { name: "New tag" } }),
+        }),
+      ),
+    );
     expect(await screen.findByText("New tag")).toBeInTheDocument();
   });
 
@@ -100,29 +109,57 @@ describe("RelationManager wiring", () => {
     vi.stubGlobal("fetch", fetchMock);
     const onData = vi.fn();
 
-    const { result } = renderHook(() => useRelationActions({
-      baseUrl: "/admin/todos", recordId: "7", relation: "tags", enabled: true, onData,
-    }));
+    const { result } = renderHook(() =>
+      useRelationActions({
+        baseUrl: "/admin/todos",
+        recordId: "7",
+        relation: "tags",
+        enabled: true,
+        onData,
+      }),
+    );
 
-    await act(async () => { await result.current.onAttach!("2"); });
-    expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/tags", expect.objectContaining({
-      method: "POST", body: JSON.stringify({ attach: ["2"], pivot: {} }),
-    }));
+    await act(async () => {
+      await result.current.onAttach!("2");
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/admin/todos/7/tags",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ attach: ["2"], pivot: {} }),
+      }),
+    );
 
-    await act(async () => { await result.current.onAttach!("4", { role: "lead" }); });
-    expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/tags", expect.objectContaining({
-      method: "POST", body: JSON.stringify({ attach: ["4"], pivot: { role: "lead" } }),
-    }));
+    await act(async () => {
+      await result.current.onAttach!("4", { role: "lead" });
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/admin/todos/7/tags",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ attach: ["4"], pivot: { role: "lead" } }),
+      }),
+    );
 
-    await act(async () => { await result.current.onUpdatePivot!("2", { role: "lead" }); });
-    expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/tags/2", expect.objectContaining({
-      method: "PUT", body: JSON.stringify({ pivot: { role: "lead" } }),
-    }));
+    await act(async () => {
+      await result.current.onUpdatePivot!("2", { role: "lead" });
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/admin/todos/7/tags/2",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({ pivot: { role: "lead" } }),
+      }),
+    );
 
-    await act(async () => { await result.current.onDetach!("2"); });
+    await act(async () => {
+      await result.current.onDetach!("2");
+    });
     expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/tags/2", expect.objectContaining({ method: "DELETE" }));
 
-    await act(async () => { await result.current.onDelete!(3); });
+    await act(async () => {
+      await result.current.onDelete!(3);
+    });
     expect(fetchMock).toHaveBeenCalledWith("/admin/todos/7/tags/3", expect.objectContaining({ method: "DELETE" }));
     expect(onData).toHaveBeenCalledTimes(5);
   });
@@ -130,13 +167,23 @@ describe("RelationManager wiring", () => {
   it("sends the XSRF + XHR headers on relation mutations when the cookie exists", async () => {
     document.cookie = "XSRF-TOKEN=relation%2Btoken; path=/";
     try {
-      const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => jsonResponse({ attached: [], available: [] }));
+      const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+        jsonResponse({ attached: [], available: [] }),
+      );
       vi.stubGlobal("fetch", fetchMock);
-      const { result } = renderHook(() => useRelationActions({
-        baseUrl: "/admin/todos", recordId: "7", relation: "tags", enabled: true, onData: vi.fn(),
-      }));
+      const { result } = renderHook(() =>
+        useRelationActions({
+          baseUrl: "/admin/todos",
+          recordId: "7",
+          relation: "tags",
+          enabled: true,
+          onData: vi.fn(),
+        }),
+      );
 
-      await act(async () => { await result.current.onAttach!("2"); });
+      await act(async () => {
+        await result.current.onAttach!("2");
+      });
 
       const init = fetchMock.mock.calls[0][1] as RequestInit;
       expect(init.headers).toMatchObject({
@@ -150,14 +197,23 @@ describe("RelationManager wiring", () => {
   });
 
   it("returns no actions when relation management is disabled", () => {
-    const { result } = renderHook(() => useRelationActions({
-      baseUrl: "/admin/todos", recordId: "", relation: "tags", enabled: false, onData: vi.fn(),
-    }));
+    const { result } = renderHook(() =>
+      useRelationActions({
+        baseUrl: "/admin/todos",
+        recordId: "",
+        relation: "tags",
+        enabled: false,
+        onData: vi.fn(),
+      }),
+    );
     expect(result.current).toEqual({});
   });
 
   it("re-seeds relation data when relationManagers changes on a partial reload", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ attached: [], available: [] })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse({ attached: [], available: [] })),
+    );
     const formProps = (data: RelationManagerData) => ({
       resource,
       record: { id: 7, name: "Todo" },

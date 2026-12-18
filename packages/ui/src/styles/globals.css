@@ -6,136 +6,136 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-    --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
-    --color-sidebar-ring: var(--sidebar-ring);
-    --color-sidebar-border: var(--sidebar-border);
-    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-    --color-sidebar-accent: var(--sidebar-accent);
-    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-    --color-sidebar-primary: var(--sidebar-primary);
-    --color-sidebar-foreground: var(--sidebar-foreground);
-    --color-sidebar: var(--sidebar);
-    --color-chart-5: var(--chart-5);
-    --color-chart-4: var(--chart-4);
-    --color-chart-3: var(--chart-3);
-    --color-chart-2: var(--chart-2);
-    --color-chart-1: var(--chart-1);
-    --color-ring: var(--ring);
-    --color-input: var(--input);
-    --color-border: var(--border);
-    --color-destructive: var(--destructive);
-    --color-accent-foreground: var(--accent-foreground);
-    --color-accent: var(--accent);
-    --color-muted-foreground: var(--muted-foreground);
-    --color-muted: var(--muted);
-    --color-secondary-foreground: var(--secondary-foreground);
-    --color-secondary: var(--secondary);
-    --color-primary-foreground: var(--primary-foreground);
-    --color-primary: var(--primary);
-    --color-popover-foreground: var(--popover-foreground);
-    --color-popover: var(--popover);
-    --color-card-foreground: var(--card-foreground);
-    --color-card: var(--card);
-    --color-foreground: var(--foreground);
-    --color-background: var(--background);
-    --radius-sm: calc(var(--radius) * 0.6);
-    --radius-md: calc(var(--radius) * 0.8);
-    --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) * 1.4);
-    --radius-2xl: calc(var(--radius) * 1.8);
-    --radius-3xl: calc(var(--radius) * 2.2);
-    --radius-4xl: calc(var(--radius) * 2.6);
+  --font-heading: var(--font-sans);
+  --font-sans: "Geist Variable", sans-serif;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
 }
 
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    }
+  }
   body {
     @apply bg-background text-foreground;
-    }
+  }
   html {
     @apply font-sans;
-    }
+  }
 }
 
 /* Quaestor configurable navigation ---------------------------------------- */
 .quaestor-shell,
 .quaestor-mobile-navigation,
 .quaestor-top-popover {
-    --quaestor-sidebar-width: 16rem;
-    --quaestor-nav-row-height: 2.25rem;
-    --quaestor-nav-indent: 0.75rem;
+  --quaestor-sidebar-width: 16rem;
+  --quaestor-nav-row-height: 2.25rem;
+  --quaestor-nav-indent: 0.75rem;
 }
 
 .quaestor-shell .quaestor-navigation-tree,
@@ -144,54 +144,57 @@
 .quaestor-mobile-navigation .navigation-children,
 .quaestor-top-popover .quaestor-navigation-tree,
 .quaestor-top-popover .navigation-children {
-    margin: 0;
-    padding: 0;
-    list-style: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .quaestor-shell .navigation-children,
 .quaestor-mobile-navigation .navigation-children {
-    margin: 0.2rem 0 0.2rem var(--quaestor-nav-indent);
-    padding-left: 0.35rem;
-    border-left: 1px solid var(--sidebar-border);
+  margin: 0.2rem 0 0.2rem var(--quaestor-nav-indent);
+  padding-left: 0.35rem;
+  border-left: 1px solid var(--sidebar-border);
 }
 
 .quaestor-shell .navigation-row,
 .quaestor-mobile-navigation .navigation-row,
 .quaestor-top-popover .navigation-row {
-    display: flex;
-    min-height: var(--quaestor-nav-row-height);
-    align-items: center;
-    gap: 0.35rem;
-    border-radius: calc(var(--radius) * 0.8);
-    padding: 0.125rem 0.25rem;
-    color: var(--sidebar-foreground);
+  display: flex;
+  min-height: var(--quaestor-nav-row-height);
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: calc(var(--radius) * 0.8);
+  padding: 0.125rem 0.25rem;
+  color: var(--sidebar-foreground);
 }
 
 .quaestor-shell .navigation-link,
 .quaestor-mobile-navigation .navigation-link,
 .quaestor-top-popover .navigation-link {
-    display: flex;
-    min-width: 0;
-    flex: 1 1 auto;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: calc(var(--quaestor-nav-row-height) - 0.25rem);
-    border-radius: calc(var(--radius) * 0.8);
-    padding: 0.3rem 0.45rem;
-    color: inherit;
-    font-size: 0.875rem;
-    font-weight: 450;
-    line-height: 1.25rem;
-    text-decoration: none;
-    outline: none;
-    transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: calc(var(--quaestor-nav-row-height) - 0.25rem);
+  border-radius: calc(var(--radius) * 0.8);
+  padding: 0.3rem 0.45rem;
+  color: inherit;
+  font-size: 0.875rem;
+  font-weight: 450;
+  line-height: 1.25rem;
+  text-decoration: none;
+  outline: none;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    box-shadow 120ms ease;
 }
 
 .quaestor-shell .navigation-link > span,
 .quaestor-mobile-navigation .navigation-link > span,
 .quaestor-top-popover .navigation-link > span {
-    min-width: 0;
+  min-width: 0;
 }
 
 .quaestor-shell .navigation-link > svg,
@@ -200,15 +203,15 @@
 .quaestor-shell .navigation-link > img,
 .quaestor-mobile-navigation .navigation-link > img,
 .quaestor-top-popover .navigation-link > img {
-    flex: 0 0 auto;
-    color: var(--muted-foreground);
+  flex: 0 0 auto;
+  color: var(--muted-foreground);
 }
 
 .quaestor-shell .navigation-link:hover,
 .quaestor-mobile-navigation .navigation-link:hover,
 .quaestor-top-popover .navigation-link:hover {
-    background: var(--sidebar-accent);
-    color: var(--sidebar-accent-foreground);
+  background: var(--sidebar-accent);
+  color: var(--sidebar-accent-foreground);
 }
 
 .quaestor-shell .navigation-link:focus-visible,
@@ -221,9 +224,9 @@
 .quaestor-shell .quaestor-brand:focus-visible,
 .quaestor-mobile-navigation .quaestor-brand:focus-visible,
 .quaestor-top-popover :focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 25%, transparent);
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 25%, transparent);
 }
 
 .quaestor-shell .navigation-link.is-current,
@@ -232,15 +235,15 @@
 .quaestor-shell .navigation-link[aria-current="page"],
 .quaestor-mobile-navigation .navigation-link[aria-current="page"],
 .quaestor-top-popover .navigation-link[aria-current="page"] {
-    background: var(--sidebar-accent);
-    color: var(--sidebar-accent-foreground);
-    font-weight: 600;
+  background: var(--sidebar-accent);
+  color: var(--sidebar-accent-foreground);
+  font-weight: 600;
 }
 
 .quaestor-shell .navigation-link.has-active,
 .quaestor-mobile-navigation .navigation-link.has-active,
 .quaestor-top-popover .navigation-link.has-active {
-    color: var(--sidebar-accent-foreground);
+  color: var(--sidebar-accent-foreground);
 }
 
 .quaestor-shell .navigation-link.has-active > svg,
@@ -249,291 +252,295 @@
 .quaestor-shell .navigation-link.is-current > svg,
 .quaestor-mobile-navigation .navigation-link.is-current > svg,
 .quaestor-top-popover .navigation-link.is-current > svg {
-    color: currentColor;
+  color: currentColor;
 }
 
 .quaestor-shell .navigation-toggle,
 .quaestor-mobile-navigation .navigation-toggle,
 .quaestor-top-popover .navigation-toggle {
-    display: inline-flex;
-    width: 1.75rem;
-    height: 1.75rem;
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid transparent;
-    border-radius: calc(var(--radius) * 0.7);
-    background: transparent;
-    color: var(--muted-foreground);
-    cursor: pointer;
-    transition: background-color 120ms ease, color 120ms ease;
+  display: inline-flex;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius) * 0.7);
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
 }
 
 .quaestor-shell .navigation-toggle:hover,
 .quaestor-mobile-navigation .navigation-toggle:hover,
 .quaestor-top-popover .navigation-toggle:hover {
-    background: var(--sidebar-accent);
-    color: var(--sidebar-accent-foreground);
+  background: var(--sidebar-accent);
+  color: var(--sidebar-accent-foreground);
 }
 
 .quaestor-shell .navigation-toggle svg,
 .quaestor-mobile-navigation .navigation-toggle svg,
 .quaestor-top-popover .navigation-toggle svg {
-    transition: transform 120ms ease;
+  transition: transform 120ms ease;
 }
 
 .quaestor-shell .navigation-toggle.is-open svg,
 .quaestor-mobile-navigation .navigation-toggle.is-open svg,
 .quaestor-top-popover .navigation-toggle.is-open svg {
-    transform: rotate(90deg);
+  transform: rotate(90deg);
 }
 
 .quaestor-shell .navigation-group,
 .quaestor-mobile-navigation .navigation-group {
-    min-width: 0;
+  min-width: 0;
 }
 
 .quaestor-shell .navigation-group + .navigation-group,
 .quaestor-mobile-navigation .navigation-group + .navigation-group {
-    padding-top: 0.35rem;
-    border-top: 1px solid var(--sidebar-border);
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--sidebar-border);
 }
 
 .quaestor-shell .navigation-group-label,
 .quaestor-mobile-navigation .navigation-group-label {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    min-height: 1.5rem;
-    padding: 0.35rem 0.45rem 0.3rem;
-    color: var(--muted-foreground);
-    font-size: 0.6875rem;
-    font-weight: 650;
-    letter-spacing: 0.055em;
-    text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 1.5rem;
+  padding: 0.35rem 0.45rem 0.3rem;
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+  font-weight: 650;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
 }
 
 .quaestor-shell .navigation-group-title,
 .quaestor-mobile-navigation .navigation-group-title {
-    min-width: 0;
-    flex: 1 1 auto;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .quaestor-shell .navigation-group-icon,
 .quaestor-mobile-navigation .navigation-group-icon {
-    color: var(--muted-foreground);
+  color: var(--muted-foreground);
 }
 
 .quaestor-shell .quaestor-brand,
 .quaestor-mobile-navigation .quaestor-brand {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    gap: 0.65rem;
-    border-radius: calc(var(--radius) * 0.8);
-    color: var(--sidebar-foreground);
-    font-size: 0.9375rem;
-    font-weight: 650;
-    letter-spacing: -0.01em;
-    text-decoration: none;
-    outline: none;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.65rem;
+  border-radius: calc(var(--radius) * 0.8);
+  color: var(--sidebar-foreground);
+  font-size: 0.9375rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  outline: none;
 }
 
 .quaestor-shell .quaestor-brand-title,
 .quaestor-mobile-navigation .quaestor-brand-title {
-    min-width: 0;
-    flex: 1 1 auto;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .quaestor-shell .quaestor-brand-logo,
 .quaestor-mobile-navigation .quaestor-brand-logo {
-    width: 1.75rem;
-    height: 1.75rem;
-    flex: 0 0 auto;
-    border-radius: calc(var(--radius) * 0.65);
-    object-fit: contain;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: 0 0 auto;
+  border-radius: calc(var(--radius) * 0.65);
+  object-fit: contain;
 }
 
 .quaestor-shell .quaestor-brand-icon,
 .quaestor-mobile-navigation .quaestor-brand-icon {
-    color: var(--sidebar-primary);
+  color: var(--sidebar-primary);
 }
 
 .quaestor-shell[data-navigation-layout="sidebar"][data-navigation-side="left"] aside {
-    border-right-color: var(--sidebar-border);
+  border-right-color: var(--sidebar-border);
 }
 
 .quaestor-shell[data-navigation-layout="sidebar"][data-navigation-side="right"] aside {
-    border-left-color: var(--sidebar-border);
-    order: 99;
+  border-left-color: var(--sidebar-border);
+  order: 99;
 }
 
 @media (min-width: 768px) {
-    .quaestor-shell[data-navigation-layout="sidebar"][data-navigation-side="right"] aside {
-        order: 99;
-    }
+  .quaestor-shell[data-navigation-layout="sidebar"][data-navigation-side="right"] aside {
+    order: 99;
+  }
 }
 
 .quaestor-shell[data-navigation-style="modern"] aside,
 .quaestor-mobile-navigation {
-    background: var(--sidebar);
-    color: var(--sidebar-foreground);
+  background: var(--sidebar);
+  color: var(--sidebar-foreground);
 }
 
 .quaestor-shell[data-navigation-style="modern"] .navigation-link {
-    padding-top: 0.4rem;
-    padding-bottom: 0.4rem;
+  padding-top: 0.4rem;
+  padding-bottom: 0.4rem;
 }
 
 .quaestor-shell[data-navigation-style="modern"] .navigation-link.is-current,
 .quaestor-mobile-navigation .navigation-link.is-current,
 .quaestor-shell[data-navigation-style="modern"] .navigation-link[aria-current="page"],
 .quaestor-mobile-navigation .navigation-link[aria-current="page"] {
-    background: var(--sidebar-accent);
-    box-shadow: inset 3px 0 0 var(--sidebar-primary);
+  background: var(--sidebar-accent);
+  box-shadow: inset 3px 0 0 var(--sidebar-primary);
 }
 
-.quaestor-shell[data-navigation-layout="sidebar"][data-navigation-side="right"][data-navigation-style="modern"] .navigation-link.is-current,
-.quaestor-shell[data-navigation-layout="sidebar"][data-navigation-side="right"][data-navigation-style="modern"] .navigation-link[aria-current="page"] {
-    box-shadow: inset -3px 0 0 var(--sidebar-primary);
+.quaestor-shell[data-navigation-layout="sidebar"][data-navigation-side="right"][data-navigation-style="modern"]
+  .navigation-link.is-current,
+.quaestor-shell[data-navigation-layout="sidebar"][data-navigation-side="right"][data-navigation-style="modern"]
+  .navigation-link[aria-current="page"] {
+  box-shadow: inset -3px 0 0 var(--sidebar-primary);
 }
 
 .quaestor-shell[data-navigation-style="modern"] .navigation-link.has-active {
-    background: color-mix(in oklab, var(--sidebar-accent) 65%, transparent);
+  background: color-mix(in oklab, var(--sidebar-accent) 65%, transparent);
 }
 
 .quaestor-shell[data-navigation-style="modern"] .navigation-group-label,
 .quaestor-shell[data-navigation-style="modern"] .navigation-group-icon {
-    color: var(--muted-foreground);
+  color: var(--muted-foreground);
 }
 
 .quaestor-shell[data-navigation-style="modern"] aside .quaestor-branding {
-    background: color-mix(in oklab, var(--sidebar) 92%, var(--sidebar-primary));
+  background: color-mix(in oklab, var(--sidebar) 92%, var(--sidebar-primary));
 }
 
 .quaestor-shell[data-navigation-style="modern"] aside .quaestor-brand-logo,
 .quaestor-mobile-navigation .quaestor-brand-logo {
-    border: 1px solid var(--sidebar-border);
+  border: 1px solid var(--sidebar-border);
 }
 
 /* Reserve room for the absolutely positioned Sheet close button over branding. */
 .quaestor-mobile-navigation .quaestor-branding {
-    padding-right: 3rem;
+  padding-right: 3rem;
 }
 
 .quaestor-shell[data-navigation-style="compact"] {
-    --quaestor-nav-row-height: 1.85rem;
-    --quaestor-nav-indent: 0.55rem;
+  --quaestor-nav-row-height: 1.85rem;
+  --quaestor-nav-indent: 0.55rem;
 }
 
 .quaestor-shell[data-navigation-style="compact"] .navigation-link {
-    padding-top: 0.2rem;
-    padding-bottom: 0.2rem;
-    font-size: 0.8125rem;
+  padding-top: 0.2rem;
+  padding-bottom: 0.2rem;
+  font-size: 0.8125rem;
 }
 
 .quaestor-shell[data-navigation-style="compact"] .navigation-group-label {
-    min-height: 1.25rem;
-    padding-top: 0.25rem;
-    padding-bottom: 0.2rem;
+  min-height: 1.25rem;
+  padding-top: 0.25rem;
+  padding-bottom: 0.2rem;
 }
 
 .quaestor-shell[data-navigation-style="compact"] .navigation-group + .navigation-group {
-    padding-top: 0.25rem;
+  padding-top: 0.25rem;
 }
 
 .quaestor-shell[data-navigation-style="compact"] .quaestor-branding {
-    padding-top: 0.55rem;
-    padding-bottom: 0.55rem;
+  padding-top: 0.55rem;
+  padding-bottom: 0.55rem;
 }
 
 .quaestor-shell .quaestor-mobile-trigger {
-    flex: 0 0 auto;
+  flex: 0 0 auto;
 }
 
 .quaestor-top-popover .navigation-children {
-    margin: 0.2rem 0 0.25rem var(--quaestor-nav-indent);
-    border-left-color: var(--border);
+  margin: 0.2rem 0 0.25rem var(--quaestor-nav-indent);
+  border-left-color: var(--border);
 }
 
 .quaestor-top-popover .navigation-link,
 .quaestor-top-popover .navigation-row {
-    color: var(--popover-foreground);
+  color: var(--popover-foreground);
 }
 
 .quaestor-top-popover .navigation-link:hover,
 .quaestor-top-popover .navigation-link.is-current,
 .quaestor-top-popover .navigation-link[aria-current="page"] {
-    background: var(--accent);
-    color: var(--accent-foreground);
+  background: var(--accent);
+  color: var(--accent-foreground);
 }
 
 .quaestor-top-popover .navigation-link.is-current,
 .quaestor-top-popover .navigation-link[aria-current="page"] {
-    font-weight: 600;
+  font-weight: 600;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .quaestor-shell .navigation-link,
-    .quaestor-shell .navigation-toggle,
-    .quaestor-shell .navigation-toggle svg,
-    .quaestor-shell .navigation-top-group,
-    .quaestor-shell .quaestor-mobile-trigger,
-    .quaestor-mobile-navigation,
-    .quaestor-mobile-navigation *,
-    .quaestor-top-popover,
-    .quaestor-top-popover *,
-    [data-slot="sheet-overlay"] {
-        animation: none !important;
-        transition: none !important;
-        scroll-behavior: auto !important;
-    }
+  .quaestor-shell .navigation-link,
+  .quaestor-shell .navigation-toggle,
+  .quaestor-shell .navigation-toggle svg,
+  .quaestor-shell .navigation-top-group,
+  .quaestor-shell .quaestor-mobile-trigger,
+  .quaestor-mobile-navigation,
+  .quaestor-mobile-navigation *,
+  .quaestor-top-popover,
+  .quaestor-top-popover *,
+  [data-slot="sheet-overlay"] {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @media (forced-colors: active) {
-    .quaestor-shell .navigation-link.is-current,
-    .quaestor-shell .navigation-link[aria-current="page"],
-    .quaestor-shell .navigation-link.has-active,
-    .quaestor-shell .navigation-top-group[aria-expanded="true"],
-    .quaestor-mobile-navigation .navigation-link.is-current,
-    .quaestor-mobile-navigation .navigation-link[aria-current="page"],
-    .quaestor-mobile-navigation .navigation-link.has-active,
-    .quaestor-mobile-navigation .navigation-group-label,
-    .quaestor-top-popover .navigation-link.is-current,
-    .quaestor-top-popover .navigation-link[aria-current="page"],
-    .quaestor-top-popover .navigation-link.has-active,
-    .quaestor-top-popover .navigation-group-label {
-        outline: 2px solid CanvasText;
-        outline-offset: -2px;
-    }
+  .quaestor-shell .navigation-link.is-current,
+  .quaestor-shell .navigation-link[aria-current="page"],
+  .quaestor-shell .navigation-link.has-active,
+  .quaestor-shell .navigation-top-group[aria-expanded="true"],
+  .quaestor-mobile-navigation .navigation-link.is-current,
+  .quaestor-mobile-navigation .navigation-link[aria-current="page"],
+  .quaestor-mobile-navigation .navigation-link.has-active,
+  .quaestor-mobile-navigation .navigation-group-label,
+  .quaestor-top-popover .navigation-link.is-current,
+  .quaestor-top-popover .navigation-link[aria-current="page"],
+  .quaestor-top-popover .navigation-link.has-active,
+  .quaestor-top-popover .navigation-group-label {
+    outline: 2px solid CanvasText;
+    outline-offset: -2px;
+  }
 
-    .quaestor-shell .navigation-link:focus-visible,
-    .quaestor-shell .navigation-toggle:focus-visible,
-    .quaestor-shell .navigation-top-group:focus-visible,
-    .quaestor-shell .quaestor-brand:focus-visible,
-    .quaestor-shell .quaestor-mobile-trigger:focus-visible,
-    .quaestor-mobile-navigation .navigation-link:focus-visible,
-    .quaestor-mobile-navigation .navigation-toggle:focus-visible,
-    .quaestor-mobile-navigation .quaestor-brand:focus-visible,
-    .quaestor-top-popover :focus-visible {
-        outline: 3px solid Highlight;
-        outline-offset: 2px;
-    }
+  .quaestor-shell .navigation-link:focus-visible,
+  .quaestor-shell .navigation-toggle:focus-visible,
+  .quaestor-shell .navigation-top-group:focus-visible,
+  .quaestor-shell .quaestor-brand:focus-visible,
+  .quaestor-shell .quaestor-mobile-trigger:focus-visible,
+  .quaestor-mobile-navigation .navigation-link:focus-visible,
+  .quaestor-mobile-navigation .navigation-toggle:focus-visible,
+  .quaestor-mobile-navigation .quaestor-brand:focus-visible,
+  .quaestor-top-popover :focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 @media (pointer: coarse) {
-    .quaestor-shell .navigation-link,
-    .quaestor-mobile-navigation .navigation-link,
-    .quaestor-top-popover .navigation-link,
-    .quaestor-shell .navigation-toggle,
-    .quaestor-mobile-navigation .navigation-toggle,
-    .quaestor-top-popover .navigation-toggle,
-    .quaestor-shell .navigation-top-group,
-    .quaestor-shell .quaestor-mobile-trigger,
-    .quaestor-shell .quaestor-brand,
-    .quaestor-mobile-navigation .quaestor-brand,
-    .quaestor-mobile-navigation button:has(> .sr-only) {
-        min-height: 2.75rem;
-        min-width: 2.75rem;
-    }
+  .quaestor-shell .navigation-link,
+  .quaestor-mobile-navigation .navigation-link,
+  .quaestor-top-popover .navigation-link,
+  .quaestor-shell .navigation-toggle,
+  .quaestor-mobile-navigation .navigation-toggle,
+  .quaestor-top-popover .navigation-toggle,
+  .quaestor-shell .navigation-top-group,
+  .quaestor-shell .quaestor-mobile-trigger,
+  .quaestor-shell .quaestor-brand,
+  .quaestor-mobile-navigation .quaestor-brand,
+  .quaestor-mobile-navigation button:has(> .sr-only) {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
 }

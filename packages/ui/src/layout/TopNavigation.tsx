@@ -31,7 +31,10 @@ export function TopNavigation({
   return (
     <header className="quaestor-top sticky top-0 z-40 flex h-16 items-center gap-4 border-b bg-background/95 px-4 backdrop-blur md:px-6">
       <NavigationBrandingView branding={branding} title={title} />
-      <nav className="quaestor-top-nav hidden min-w-0 flex-1 items-center justify-start gap-1 overflow-x-auto md:flex" aria-label={t("nav.primary")}>
+      <nav
+        className="quaestor-top-nav hidden min-w-0 flex-1 items-center justify-start gap-1 overflow-x-auto md:flex"
+        aria-label={t("nav.primary")}
+      >
         {groups.map((group, groupIndex) =>
           group.items?.length ? (
             <TopNavigationGroup
@@ -67,7 +70,9 @@ function TopNavigationGroup({
   const t = useT();
   const [open, setOpen] = useState(false);
   const items = group.items ?? [];
-  const active = items.some((item) => itemContainsCurrent(item, navigationProps.currentUrl, navigationProps.permissions));
+  const active = items.some((item) =>
+    itemContainsCurrent(item, navigationProps.currentUrl, navigationProps.permissions),
+  );
   const onlyItem = items[0];
   const groupLabel = navigationLabel(group.label);
   const onlyItemLabel = navigationLabel(onlyItem?.label);
@@ -96,7 +101,9 @@ function TopNavigationGroup({
         )}
         ariaCurrent={current ? "page" : undefined}
       >
-        {(onlyItem.icon || onlyItem.iconUrl) && <NavigationIcon name={onlyItem.icon} url={onlyItem.iconUrl} className="navigation-group-icon" />}
+        {(onlyItem.icon || onlyItem.iconUrl) && (
+          <NavigationIcon name={onlyItem.icon} url={onlyItem.iconUrl} className="navigation-group-icon" />
+        )}
         <span className="max-w-36 truncate">{onlyItemLabel}</span>
       </NavigationLink>
     );
@@ -113,7 +120,9 @@ function TopNavigationGroup({
           )}
           aria-label={groupLabel || undefined}
         >
-          {(group.icon || group.iconUrl) && <NavigationIcon name={group.icon} url={group.iconUrl} className="navigation-group-icon" />}
+          {(group.icon || group.iconUrl) && (
+            <NavigationIcon name={group.icon} url={group.iconUrl} className="navigation-group-icon" />
+          )}
           <span className="max-w-36 truncate">{groupLabel || onlyItemLabel}</span>
           <ChevronDown className="size-3.5 opacity-60" aria-hidden="true" />
         </button>

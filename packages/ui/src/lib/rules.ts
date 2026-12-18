@@ -145,11 +145,11 @@ function checkRule(value: unknown, rule: ParsedRule, label: string, t: TFunction
       return !params.includes(str) ? null : t("validation.notIn", { label });
     case "regex": {
       const re = compileRegex(params[0]);
-      return re ? re.test(str) ? null : t("validation.regex", { label }) : null;
+      return re ? (re.test(str) ? null : t("validation.regex", { label })) : null;
     }
     case "not_regex": {
       const re = compileRegex(params[0]);
-      return re ? !re.test(str) ? null : t("validation.notRegex", { label }) : null;
+      return re ? (!re.test(str) ? null : t("validation.notRegex", { label })) : null;
     }
     default:
       // Unknown rule: don't block (backend will re-validate).

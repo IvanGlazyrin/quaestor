@@ -50,6 +50,7 @@ Quaestor is a universal admin panel and YAML CRUD generator built around
 declarative resource schemas. A backend adapter reads
 `admin/resources/*.yaml`, validates it against `spec/resource.schema.json`,
 generates whitelisted SQL and renders the same React UI through Inertia props
+
 - the frontend stays completely language-agnostic.
 
 - **Spec** (`spec/`) - the shared TypeScript contract and JSON Schema.

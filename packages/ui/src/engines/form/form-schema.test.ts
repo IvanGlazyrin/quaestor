@@ -54,9 +54,7 @@ describe("makeResolver i18n", () => {
   };
   const run = async (values: Record<string, unknown>) => {
     const resolver = makeResolver(form, "create", en);
-    return (
-      await (resolver as unknown as (v: unknown) => Promise<{ errors: Record<string, unknown> }>)(values)
-    ).errors;
+    return (await (resolver as unknown as (v: unknown) => Promise<{ errors: Record<string, unknown> }>)(values)).errors;
   };
 
   it("translates repeater min/max messages", async () => {

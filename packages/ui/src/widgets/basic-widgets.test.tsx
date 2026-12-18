@@ -44,12 +44,7 @@ describe("SelectWidget clear affordance", () => {
   it("shows a clear button once a value is set and clears it", () => {
     const onChange = vi.fn();
     render(
-      <SelectWidget
-        name="status"
-        value="a"
-        onChange={onChange}
-        schema={{ type: "select", options: { a: "Alpha" } }}
-      />,
+      <SelectWidget name="status" value="a" onChange={onChange} schema={{ type: "select", options: { a: "Alpha" } }} />,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Удалить" }));

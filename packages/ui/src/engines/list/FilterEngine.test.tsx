@@ -114,7 +114,13 @@ describe("FilterEngine", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
 
     onChange.mockClear();
-    rerender(<FilterEngine filters={[{ name: "active", label: "Активен", type: "checkbox" }]} value={{}} onChange={onChange} />);
+    rerender(
+      <FilterEngine
+        filters={[{ name: "active", label: "Активен", type: "checkbox" }]}
+        value={{}}
+        onChange={onChange}
+      />,
+    );
     fireEvent.click(screen.getByRole("checkbox"));
     expect(onChange).toHaveBeenCalledWith({ active: true });
     expect(onChange).toHaveBeenCalledTimes(1);
@@ -143,7 +149,9 @@ describe("FilterEngine", () => {
 
   it("displays array, string and object daterange shapes", () => {
     const rangeFilters: FilterSchema[] = [{ name: "period", label: "Период", type: "daterange" }];
-    const { rerender } = render(<FilterEngine filters={rangeFilters} value={{ period: ["2024-01-01", "2024-01-31"] }} onChange={() => {}} />);
+    const { rerender } = render(
+      <FilterEngine filters={rangeFilters} value={{ period: ["2024-01-01", "2024-01-31"] }} onChange={() => {}} />,
+    );
     expect(screen.getByLabelText("Период: с")).toHaveValue("2024-01-01");
     expect(screen.getByLabelText("Период: по")).toHaveValue("2024-01-31");
 
@@ -151,7 +159,13 @@ describe("FilterEngine", () => {
     expect(screen.getByLabelText("Период: с")).toHaveValue("2024-02-01");
     expect(screen.getByLabelText("Период: по")).toHaveValue("2024-02-29");
 
-    rerender(<FilterEngine filters={rangeFilters} value={{ period: { from: "2024-03-01", to: "2024-03-31" } }} onChange={() => {}} />);
+    rerender(
+      <FilterEngine
+        filters={rangeFilters}
+        value={{ period: { from: "2024-03-01", to: "2024-03-31" } }}
+        onChange={() => {}}
+      />,
+    );
     expect(screen.getByLabelText("Период: с")).toHaveValue("2024-03-01");
     expect(screen.getByLabelText("Период: по")).toHaveValue("2024-03-31");
   });

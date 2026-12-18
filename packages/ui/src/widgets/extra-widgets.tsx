@@ -61,25 +61,60 @@ export function RichTextWidget({ value, onChange, onBlur, disabled, readonly, na
   return (
     <div className="space-y-1" data-name={name}>
       <div className="flex flex-wrap gap-0.5 rounded-md border p-1" role="toolbar">
-        <ToolButton editor={editor} label={t("editor.bold")} active={editor.isActive("bold")} run={(e) => e.chain().focus().toggleBold().run()}>
+        <ToolButton
+          editor={editor}
+          label={t("editor.bold")}
+          active={editor.isActive("bold")}
+          run={(e) => e.chain().focus().toggleBold().run()}
+        >
           <Bold className="size-4" />
         </ToolButton>
-        <ToolButton editor={editor} label={t("editor.italic")} active={editor.isActive("italic")} run={(e) => e.chain().focus().toggleItalic().run()}>
+        <ToolButton
+          editor={editor}
+          label={t("editor.italic")}
+          active={editor.isActive("italic")}
+          run={(e) => e.chain().focus().toggleItalic().run()}
+        >
           <Italic className="size-4" />
         </ToolButton>
-        <ToolButton editor={editor} label={t("editor.strike")} active={editor.isActive("strike")} run={(e) => e.chain().focus().toggleStrike().run()}>
+        <ToolButton
+          editor={editor}
+          label={t("editor.strike")}
+          active={editor.isActive("strike")}
+          run={(e) => e.chain().focus().toggleStrike().run()}
+        >
           <Strikethrough className="size-4" />
         </ToolButton>
-        <ToolButton editor={editor} label={t("editor.bulletList")} active={editor.isActive("bulletList")} run={(e) => e.chain().focus().toggleBulletList().run()}>
+        <ToolButton
+          editor={editor}
+          label={t("editor.bulletList")}
+          active={editor.isActive("bulletList")}
+          run={(e) => e.chain().focus().toggleBulletList().run()}
+        >
           <List className="size-4" />
         </ToolButton>
-        <ToolButton editor={editor} label={t("editor.orderedList")} active={editor.isActive("orderedList")} run={(e) => e.chain().focus().toggleOrderedList().run()}>
+        <ToolButton
+          editor={editor}
+          label={t("editor.orderedList")}
+          active={editor.isActive("orderedList")}
+          run={(e) => e.chain().focus().toggleOrderedList().run()}
+        >
           <ListOrdered className="size-4" />
         </ToolButton>
-        <ToolButton editor={editor} label={t("editor.blockquote")} active={editor.isActive("blockquote")} run={(e) => e.chain().focus().toggleBlockquote().run()}>
+        <ToolButton
+          editor={editor}
+          label={t("editor.blockquote")}
+          active={editor.isActive("blockquote")}
+          run={(e) => e.chain().focus().toggleBlockquote().run()}
+        >
           <Quote className="size-4" />
         </ToolButton>
-        <ToolButton editor={editor} label={t("editor.codeBlock")} active={editor.isActive("codeBlock")} run={(e) => e.chain().focus().toggleCodeBlock().run()}>
+        <ToolButton
+          editor={editor}
+          label={t("editor.codeBlock")}
+          active={editor.isActive("codeBlock")}
+          run={(e) => e.chain().focus().toggleCodeBlock().run()}
+        >
           <Code className="size-4" />
         </ToolButton>
         <ToolButton editor={editor} label={t("editor.undo")} run={(e) => e.chain().focus().undo().run()}>
@@ -98,7 +133,11 @@ export function RichTextWidget({ value, onChange, onBlur, disabled, readonly, na
 }
 
 function ToolButton({
-  editor, label, active, run, children,
+  editor,
+  label,
+  active,
+  run,
+  children,
 }: {
   editor: Editor;
   label: string;
@@ -135,14 +174,18 @@ export function CodeEditorWidget(props: WidgetProps<string>) {
   return <CodeEditorBase {...props} language={props.schema.language} />;
 }
 
-function CodeEditorBase({ value, onChange, onBlur, schema, disabled, readonly, name, language }: WidgetProps<string> & { language?: string }) {
+function CodeEditorBase({
+  value,
+  onChange,
+  onBlur,
+  schema,
+  disabled,
+  readonly,
+  name,
+  language,
+}: WidgetProps<string> & { language?: string }) {
   return (
-    <div
-      className="overflow-hidden rounded-md border text-xs"
-      data-name={name}
-      data-codeeditor="true"
-      onBlur={onBlur}
-    >
+    <div className="overflow-hidden rounded-md border text-xs" data-name={name} data-codeeditor="true" onBlur={onBlur}>
       <CodeMirror
         value={value ?? ""}
         height="220px"
@@ -177,8 +220,19 @@ function languageExtensions(language?: string): Extension[] {
 
 /** Color picker. */
 export function ColorPickerWidget({ value, onChange, onBlur, disabled, readonly, name }: WidgetProps<string>) {
-  return <Input id={name} name={name} type="color" value={value || "#000000"} disabled={disabled}
-    readOnly={readonly} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} className="h-9 w-16 p-1" />;
+  return (
+    <Input
+      id={name}
+      name={name}
+      type="color"
+      value={value || "#000000"}
+      disabled={disabled}
+      readOnly={readonly}
+      onChange={(e) => onChange(e.target.value)}
+      onBlur={onBlur}
+      className="h-9 w-16 p-1"
+    />
+  );
 }
 
 /** Tag list: array of strings. */
@@ -198,15 +252,35 @@ export function TagListWidget({ value, onChange, disabled, readonly, name, schem
         {tags.map((tag) => (
           <Badge key={tag} variant="secondary" className="gap-1">
             {tag}
-            {!disabled && !readonly && <button type="button" onClick={() => onChange(tags.filter((x) => x !== tag))} aria-label={t("common.remove")}>×</button>}
+            {!disabled && !readonly && (
+              <button
+                type="button"
+                onClick={() => onChange(tags.filter((x) => x !== tag))}
+                aria-label={t("common.remove")}
+              >
+                ×
+              </button>
+            )}
           </Badge>
         ))}
       </div>
       {!disabled && !readonly && (
         <div className="flex gap-1">
-          <Input value={draft} placeholder={schema.placeholder ?? t("common.tagPlaceholder")} onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} className="h-8" />
-          <Button type="button" size="sm" variant="outline" onClick={add}>+</Button>
+          <Input
+            value={draft}
+            placeholder={schema.placeholder ?? t("common.tagPlaceholder")}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                add();
+              }
+            }}
+            className="h-8"
+          />
+          <Button type="button" size="sm" variant="outline" onClick={add}>
+            +
+          </Button>
         </div>
       )}
     </div>

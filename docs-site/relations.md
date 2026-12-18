@@ -6,7 +6,6 @@ description: Relation managers for hasMany, belongsToMany, belongsTo, morphMany
   and morphToMany, plus relation synchronization on form save.
 ---
 
-
 # Relations
 
 Quaestor has two related mechanisms:
@@ -69,13 +68,13 @@ form:
 
 Implemented by the Go adapter:
 
-| Kind | Required metadata | Behavior |
-| --- | --- | --- |
-| `hasMany` | `relatedTable`, `foreignKey` | list / create / update / delete children |
-| `belongsTo` | `relatedTable`, `foreignKey` | list / attach / detach / create |
-| `morphMany` | `relatedTable`, `foreignKey`, `morphName` | like hasMany scoped by `<morphName>_type` |
-| `belongsToMany` | `relatedTable`, `pivotTable`, `pivotForeignKey`, `pivotRelatedKey` | attach / detach / sync / pivot update |
-| `morphToMany` | same as belongsToMany + `morphName` | pivot scoped by morph type |
+| Kind            | Required metadata                                                  | Behavior                                  |
+| --------------- | ------------------------------------------------------------------ | ----------------------------------------- |
+| `hasMany`       | `relatedTable`, `foreignKey`                                       | list / create / update / delete children  |
+| `belongsTo`     | `relatedTable`, `foreignKey`                                       | list / attach / detach / create           |
+| `morphMany`     | `relatedTable`, `foreignKey`, `morphName`                          | like hasMany scoped by `<morphName>_type` |
+| `belongsToMany` | `relatedTable`, `pivotTable`, `pivotForeignKey`, `pivotRelatedKey` | attach / detach / sync / pivot update     |
+| `morphToMany`   | same as belongsToMany + `morphName`                                | pivot scoped by morph type                |
 
 All table and column names are validated as identifiers, and all values are
 bound SQL parameters. For morph relations, the `<morphName>_type` column
@@ -89,12 +88,12 @@ written by that field. Entries without a name are skipped.
 
 ### HTTP endpoints
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| GET | `/admin/{resource}/{id}/{relation}` | attached records + attachable options |
-| POST | `/admin/{resource}/{id}/{relation}` | attach (`{ "attach": ["1", "2"], "pivot": {...} }`) or create (`{ "data": {...} }`) |
-| PUT | `/admin/{resource}/{id}/{relation}/{relatedId}` | update a related record and/or pivot columns (`{ "pivot": {...} }`) |
-| DELETE | `/admin/{resource}/{id}/{relation}/{relatedId}` | detach (pivot) or delete (hasMany) |
+| Method | Path                                            | Purpose                                                                             |
+| ------ | ----------------------------------------------- | ----------------------------------------------------------------------------------- |
+| GET    | `/admin/{resource}/{id}/{relation}`             | attached records + attachable options                                               |
+| POST   | `/admin/{resource}/{id}/{relation}`             | attach (`{ "attach": ["1", "2"], "pivot": {...} }`) or create (`{ "data": {...} }`) |
+| PUT    | `/admin/{resource}/{id}/{relation}/{relatedId}` | update a related record and/or pivot columns (`{ "pivot": {...} }`)                 |
+| DELETE | `/admin/{resource}/{id}/{relation}/{relatedId}` | detach (pivot) or delete (hasMany)                                                  |
 
 The GET response is `{ "attached": [...], "available": [{ "value": 1, "label": "..." }] }`.
 For pivot relations each attached record carries its pivot columns under

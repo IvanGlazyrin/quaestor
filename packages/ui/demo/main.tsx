@@ -11,18 +11,44 @@ import { RepeaterWidget } from "../src/widgets/repeater-widget";
 import { NestedFormWidget } from "../src/widgets/nested-form-widget";
 
 import {
-  TextWidget, EmailWidget, PasswordWidget, TextareaWidget, NumberWidget,
-  SwitchWidget, CheckboxWidget, SelectWidget, RadioWidget, HiddenWidget,
+  TextWidget,
+  EmailWidget,
+  PasswordWidget,
+  TextareaWidget,
+  NumberWidget,
+  SwitchWidget,
+  CheckboxWidget,
+  SelectWidget,
+  RadioWidget,
+  HiddenWidget,
 } from "../src/widgets/basic-widgets";
 import { RelationWidget } from "../src/widgets/relation-widget";
 import { widgetRegistry, type WidgetProps } from "../src/widgets/widget-registry";
 import { DateWidget, DateTimeWidget, TimeWidget, DateRangeWidget } from "../src/widgets/date-widgets";
-import { AutocompleteWidget, ProgressWidget, SliderWidget, OtpWidget, SegmentedWidget } from "../src/widgets/shadcn-widgets";
 import {
-  SectionWidget, CheckboxListWidget, BalloonSelectorWidget,
-  HintWidget, HtmlWidget, ButtonWidget, PartialWidget, AttachWidget,
+  AutocompleteWidget,
+  ProgressWidget,
+  SliderWidget,
+  OtpWidget,
+  SegmentedWidget,
+} from "../src/widgets/shadcn-widgets";
+import {
+  SectionWidget,
+  CheckboxListWidget,
+  BalloonSelectorWidget,
+  HintWidget,
+  HtmlWidget,
+  ButtonWidget,
+  PartialWidget,
+  AttachWidget,
 } from "../src/widgets/october-widgets";
-import { RichTextWidget, MarkdownWidget, CodeEditorWidget, ColorPickerWidget, TagListWidget } from "../src/widgets/extra-widgets";
+import {
+  RichTextWidget,
+  MarkdownWidget,
+  CodeEditorWidget,
+  ColorPickerWidget,
+  TagListWidget,
+} from "../src/widgets/extra-widgets";
 import type { SelectOption } from "@quaestor/spec";
 
 // Nested widgets (repeater/nestedform) render their children through the registry.
@@ -135,7 +161,12 @@ function Gallery() {
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card title="text" value={text}>
-          <TextWidget name="text" value={text} onChange={setText} schema={{ type: "text", placeholder: "Type something" }} />
+          <TextWidget
+            name="text"
+            value={text}
+            onChange={setText}
+            schema={{ type: "text", placeholder: "Type something" }}
+          />
         </Card>
         <Card title="email" value={email}>
           <EmailWidget name="email" value={email} onChange={setEmail} schema={{ type: "email" }} />
@@ -147,7 +178,12 @@ function Gallery() {
           <TextareaWidget name="bio" value={bio} onChange={setBio} schema={{ type: "textarea" }} />
         </Card>
         <Card title="number" value={count}>
-          <NumberWidget name="count" value={count} onChange={(v) => setCount(Number(v))} schema={{ type: "number", min: 0, max: 10, step: 1 }} />
+          <NumberWidget
+            name="count"
+            value={count}
+            onChange={(v) => setCount(Number(v))}
+            schema={{ type: "number", min: 0, max: 10, step: 1 }}
+          />
         </Card>
         <Card title="switch" value={enabled}>
           <SwitchWidget name="enabled" value={enabled} onChange={setEnabled} schema={{ type: "switch" }} />
@@ -156,19 +192,48 @@ function Gallery() {
           <CheckboxWidget name="accept" value={accept} onChange={setAccept} schema={{ type: "checkbox" }} />
         </Card>
         <Card title="select" value={status}>
-          <SelectWidget name="status" value={status} onChange={(v) => setStatus(String(v))} schema={{ type: "select" }} options={options} />
+          <SelectWidget
+            name="status"
+            value={status}
+            onChange={(v) => setStatus(String(v))}
+            schema={{ type: "select" }}
+            options={options}
+          />
         </Card>
         <Card title="radio" value={priority}>
-          <RadioWidget name="priority" value={priority} onChange={(v) => setPriority(String(v))} schema={{ type: "radio" }} options={options} />
+          <RadioWidget
+            name="priority"
+            value={priority}
+            onChange={(v) => setPriority(String(v))}
+            schema={{ type: "radio" }}
+            options={options}
+          />
         </Card>
         <Card title="checkboxlist" value={roles}>
-          <CheckboxListWidget name="roles" value={roles} onChange={setRoles} schema={{ type: "checkboxlist" }} options={options} />
+          <CheckboxListWidget
+            name="roles"
+            value={roles}
+            onChange={setRoles}
+            schema={{ type: "checkboxlist" }}
+            options={options}
+          />
         </Card>
         <Card title="balloon-selector" value={balloons}>
-          <BalloonSelectorWidget name="balloons" value={balloons} onChange={setBalloons} schema={{ type: "balloon-selector" }} options={options} />
+          <BalloonSelectorWidget
+            name="balloons"
+            value={balloons}
+            onChange={setBalloons}
+            schema={{ type: "balloon-selector" }}
+            options={options}
+          />
         </Card>
         <Card title="taglist" value={tags}>
-          <TagListWidget name="tags" value={tags} onChange={setTags} schema={{ type: "taglist", placeholder: "Add a tag" }} />
+          <TagListWidget
+            name="tags"
+            value={tags}
+            onChange={setTags}
+            schema={{ type: "taglist", placeholder: "Add a tag" }}
+          />
         </Card>
         <Card title="date" value={date}>
           <DateWidget name="date" value={date} onChange={setDate} schema={{ type: "date" }} />
@@ -180,22 +245,49 @@ function Gallery() {
           <TimeWidget name="time" value={time} onChange={setTime} schema={{ type: "time" }} />
         </Card>
         <Card title="daterange" value={dateRange}>
-          <DateRangeWidget name="dateRange" value={dateRange} onChange={(v) => setDateRange(String(v ?? ""))} schema={{ type: "daterange" }} />
+          <DateRangeWidget
+            name="dateRange"
+            value={dateRange}
+            onChange={(v) => setDateRange(String(v ?? ""))}
+            schema={{ type: "daterange" }}
+          />
         </Card>
         <Card title="autocomplete" value={autocomplete}>
-          <AutocompleteWidget name="autocomplete" value={autocomplete} onChange={(v) => setAutocomplete(String(v))} schema={{ type: "autocomplete", placeholder: "Pick a language" }} options={languageOptions} />
+          <AutocompleteWidget
+            name="autocomplete"
+            value={autocomplete}
+            onChange={(v) => setAutocomplete(String(v))}
+            schema={{ type: "autocomplete", placeholder: "Pick a language" }}
+            options={languageOptions}
+          />
         </Card>
         <Card title="slider" value={slider}>
-          <SliderWidget name="slider" value={slider} onChange={(v) => setSlider(Number(v))} schema={{ type: "slider", min: 0, max: 100, step: 5 }} />
+          <SliderWidget
+            name="slider"
+            value={slider}
+            onChange={(v) => setSlider(Number(v))}
+            schema={{ type: "slider", min: 0, max: 100, step: 5 }}
+          />
         </Card>
         <Card title="progress" value={progress}>
-          <ProgressWidget name="progress" value={progress} onChange={(v) => setProgress(Number(v))} schema={{ type: "progress", label: "Completion" }} />
+          <ProgressWidget
+            name="progress"
+            value={progress}
+            onChange={(v) => setProgress(Number(v))}
+            schema={{ type: "progress", label: "Completion" }}
+          />
         </Card>
         <Card title="otp" value={otp}>
           <OtpWidget name="otp" value={otp} onChange={setOtp} schema={{ type: "otp", props: { length: 6 } }} />
         </Card>
         <Card title="segmented" value={segment}>
-          <SegmentedWidget name="segment" value={segment} onChange={(v) => setSegment(String(v))} schema={{ type: "segmented" }} options={segmentOptions} />
+          <SegmentedWidget
+            name="segment"
+            value={segment}
+            onChange={(v) => setSegment(String(v))}
+            schema={{ type: "segmented" }}
+            options={segmentOptions}
+          />
         </Card>
         <Card title="colorpicker" value={color}>
           <ColorPickerWidget name="color" value={color} onChange={setColor} schema={{ type: "colorpicker" }} />
@@ -207,16 +299,40 @@ function Gallery() {
           <MarkdownWidget name="notes" value={notes} onChange={setNotes} schema={{ type: "markdown" }} />
         </Card>
         <Card title="codeeditor" value={code}>
-          <CodeEditorWidget name="code" value={code} onChange={setCode} schema={{ type: "codeeditor", language: "yaml" }} />
+          <CodeEditorWidget
+            name="code"
+            value={code}
+            onChange={setCode}
+            schema={{ type: "codeeditor", language: "yaml" }}
+          />
         </Card>
         <Card title="checkboxlist (disabled)" value={checked}>
-          <CheckboxListWidget name="checked" value={checked} onChange={setChecked} disabled schema={{ type: "checkboxlist" }} options={options} />
+          <CheckboxListWidget
+            name="checked"
+            value={checked}
+            onChange={setChecked}
+            disabled
+            schema={{ type: "checkboxlist" }}
+            options={options}
+          />
         </Card>
         <Card title="text (readonly + error)" value={text}>
-          <TextWidget name="ro" value="read only" onChange={() => {}} readonly error="This field has an error" schema={{ type: "text" }} />
+          <TextWidget
+            name="ro"
+            value="read only"
+            onChange={() => {}}
+            readonly
+            error="This field has an error"
+            schema={{ type: "text" }}
+          />
         </Card>
         <Card title="button" value="click me">
-          <ButtonWidget name="btn" value={undefined} onChange={() => {}} schema={{ type: "button", label: "Click me" }} />
+          <ButtonWidget
+            name="btn"
+            value={undefined}
+            onChange={() => {}}
+            schema={{ type: "button", label: "Click me" }}
+          />
         </Card>
         <Card title="repeater" value={items}>
           <Controller
@@ -246,20 +362,43 @@ function Gallery() {
             value={owner}
             onChange={(v) => setOwner(String(v ?? ""))}
             schema={{ type: "relation", labelField: "name" }}
-            options={[{ value: 1, label: "Alice" }, { value: 2, label: "Bob" }]}
+            options={[
+              { value: 1, label: "Alice" },
+              { value: 2, label: "Bob" },
+            ]}
           />
         </Card>
         <Card title="custom -> rating" value={rating}>
-          <RatingWidget name="rating" value={rating} onChange={setRating} schema={{ type: "custom", widget: "rating" }} />
+          <RatingWidget
+            name="rating"
+            value={rating}
+            onChange={setRating}
+            schema={{ type: "custom", widget: "rating" }}
+          />
         </Card>
         <Card title="attach" value={attachedFile}>
-          <AttachWidget name="attachment" value={attachedFile} onChange={(v) => setAttachedFile(String(v ?? ""))} schema={{ type: "attach", accept: ".pdf,.png" }} />
+          <AttachWidget
+            name="attachment"
+            value={attachedFile}
+            onChange={(v) => setAttachedFile(String(v ?? ""))}
+            schema={{ type: "attach", accept: ".pdf,.png" }}
+          />
         </Card>
         <Card title="partial" value="$/acme/_docs.htm">
-          <PartialWidget name="docs" value="" onChange={() => {}} schema={{ type: "partial", path: "$/acme/_docs.htm" }} />
+          <PartialWidget
+            name="docs"
+            value=""
+            onChange={() => {}}
+            schema={{ type: "partial", path: "$/acme/_docs.htm" }}
+          />
         </Card>
         <Card title="markup" value="html alias, shown as text">
-          <HtmlWidget name="legal" value={undefined} onChange={() => {}} schema={{ type: "markup", html: "<em>Markup block</em>" }} />
+          <HtmlWidget
+            name="legal"
+            value={undefined}
+            onChange={() => {}}
+            schema={{ type: "markup", html: "<em>Markup block</em>" }}
+          />
         </Card>
         <Card title="hidden (no UI, value only)" value={token}>
           <HiddenWidget name="token" value={token} onChange={() => {}} schema={{ type: "hidden" }} />
@@ -274,7 +413,10 @@ function Gallery() {
                 control={rhf.control as unknown as Control}
                 value={field.value}
                 onChange={field.onChange}
-                schema={{ type: "nestedform", form: { city: { type: "text", label: "City" }, zip: { type: "text", label: "ZIP" } } }}
+                schema={{
+                  type: "nestedform",
+                  form: { city: { type: "text", label: "City" }, zip: { type: "text", label: "ZIP" } },
+                }}
               />
             )}
           />
@@ -282,9 +424,27 @@ function Gallery() {
       </div>
 
       <div className="space-y-4">
-        <SectionWidget name="section" value={undefined} onChange={() => {}} schema={{ type: "section", label: "Section heading", comment: "A non-data field" }} />
-        <HintWidget name="hint" value={undefined} onChange={() => {}} schema={{ type: "hint", hint: "A hint widget renders read-only help text." }} />
-        <HtmlWidget name="html" value={undefined} onChange={() => {}} schema={{ type: "html", html: "<strong>HTML as text</strong>: the html widget escapes its value for safety, it is never rendered." }} />
+        <SectionWidget
+          name="section"
+          value={undefined}
+          onChange={() => {}}
+          schema={{ type: "section", label: "Section heading", comment: "A non-data field" }}
+        />
+        <HintWidget
+          name="hint"
+          value={undefined}
+          onChange={() => {}}
+          schema={{ type: "hint", hint: "A hint widget renders read-only help text." }}
+        />
+        <HtmlWidget
+          name="html"
+          value={undefined}
+          onChange={() => {}}
+          schema={{
+            type: "html",
+            html: "<strong>HTML as text</strong>: the html widget escapes its value for safety, it is never rendered.",
+          }}
+        />
       </div>
     </div>
   );
