@@ -1,0 +1,13 @@
+# Build outputs and generated bundles
+**/dist
+docs-site/public
+docs-site/.vitepress/dist
+
+# Generated / embedded assets
+**/*_generated_*
+
+# Lockfile: managed by npm
+package-lock.json
+
+# Local scratch
+.superpowers

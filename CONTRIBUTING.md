@@ -30,6 +30,7 @@ npm run docs:dev   # documentation site (builds the widget demo first)
 Run from the repository root before a wave is committed:
 
 - `npm run typecheck` - TS strict across all workspaces
+- `npm run lint` - ESLint (flat config, `eslint.config.mjs`) over the repo
 - `npm test` - vitest (UI); new behavior needs new tests (TDD: the test fails
   before the fix)
 - `npm run build:ui` - vite build
@@ -41,6 +42,25 @@ Run from the repository root before a wave is committed:
 
 `npm run build` builds every workspace; `npm run build:ui` builds
 `@quaestor/ui` - the root `prebuild:ui` hook rebuilds `@quaestor/spec` first.
+
+## Lint and formatting
+
+- `npm run lint` / `npm run lint:fix` - ESLint with typescript-eslint
+  recommended rules plus the classic react-hooks rules for `packages/ui`.
+  Generated output (`dist`, embedded UI bundles, `*_generated_*`) is ignored.
+- `npm run format` / `npm run format:check` - Prettier (`.prettierrc`,
+  `printWidth: 120`).
+
+The repository predates Prettier and is not fully formatted yet, so
+`format:check` is **not** a CI gate. New and changed files must be formatted
+before committing:
+
+```powershell
+npx.cmd prettier --write path/to/changed-file.ts
+```
+
+Do not mass-reformat unrelated files in a feature change - it hides the real
+diff. A full-repository reformat is planned as a separate change.
 
 ## Agent workflow
 
