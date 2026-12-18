@@ -32,7 +32,7 @@ describe("FileUploadWidget upload endpoint", () => {
     fireEvent.change(input, { target: { files: [file] } });
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(fetchMock.mock.calls[0][0]).toBe("/admin/upload?resource=todos");
+    expect(fetchMock.mock.calls[0][0]).toBe("/admin/upload?resource=todos&field=attachment");
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("/uploads/a.txt"));
   });
 
@@ -56,7 +56,7 @@ describe("FileUploadWidget upload endpoint", () => {
     fireEvent.change(input, { target: { files: [new File(["x"], "b.bin")] } });
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(fetchMock.mock.calls[0][0]).toBe("/custom/upload?resource=other");
+    expect(fetchMock.mock.calls[0][0]).toBe("/custom/upload?resource=other&field=attachment");
     const init = fetchMock.mock.calls[0][1] as RequestInit;
     expect((init.body as FormData).get("disk")).toBe("s3");
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("stored.txt"));
@@ -87,7 +87,10 @@ describe("FileUploadWidget upload endpoint", () => {
   });
 
   it("shows an error when the server rejects the upload", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ error: "no" }, 403)));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse({ error: "no" }, 403)),
+    );
     const onChange = vi.fn();
     const { container } = render(
       <FileUploadWidget name="attachment" value={undefined} onChange={onChange} schema={{ type: "fileupload" }} />,

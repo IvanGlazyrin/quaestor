@@ -97,7 +97,7 @@ describe("AttachWidget uploads", () => {
     });
 
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("/uploads/a.pdf"));
-    expect(fetchMock.mock.calls[0][0]).toBe("/admin/upload?resource=todos");
+    expect(fetchMock.mock.calls[0][0]).toBe("/admin/upload?resource=todos&field=attachment");
   });
 
   it("warns that the file is not uploaded when no endpoint is configured", () => {

@@ -39,7 +39,7 @@ export function FileUploadWidget(props: WidgetProps) {
     setUploading(true);
     try {
       const base = schema.uploadUrl ?? uploadUrl ?? DEFAULT_UPLOAD_URL;
-      const url = withResource(base, resourceName);
+      const url = withResource(base, resourceName, props.name);
       const uploaded: string[] = [];
       for (const file of list) {
         const path = await uploadOne(url, file, schema.disk);
@@ -52,7 +52,9 @@ export function FileUploadWidget(props: WidgetProps) {
       }
     } catch (e) {
       const message = e instanceof Error ? e.message : "";
-      toast.error(message === "no-path" ? t("upload.noPath") : message ? `${t("upload.error")} (${message})` : t("upload.error"));
+      toast.error(
+        message === "no-path" ? t("upload.noPath") : message ? `${t("upload.error")} (${message})` : t("upload.error"),
+      );
     } finally {
       setUploading(false);
       if (inputRef.current) inputRef.current.value = "";

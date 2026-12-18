@@ -17,7 +17,17 @@ export async function uploadOne(url: string, file: File, disk?: string): Promise
 }
 
 /** Add ?resource= so the backend can enforce the resource's manage permission. */
-export function withResource(url: string, resource?: string): string {
-  if (!resource || /[?&]resource=/.test(url)) return url;
-  return `${url}${url.includes("?") ? "&" : "?"}resource=${encodeURIComponent(resource)}`;
+export function withResource(url: string, resource?: string, field?: string): string {
+  let next = url;
+  if (resource && !/[?&]resource=/.test(next)) {
+    next += `${next.includes("?") ? "&" : "?"}resource=${encodeURIComponent(resource)}`;
+  }
+  // The adapter resolves field-level accept/maxSize only for top-level form
+  // fields; nested paths (repeater rows, pivot fields) are not resolvable and
+  // would be rejected with 400, so they keep the global limits.
+  const validField = field && /^[A-Za-z_][A-Za-z0-9_]*$/.test(field);
+  if (validField && /[?&]resource=/.test(next) && !/[?&]field=/.test(next)) {
+    next += `${next.includes("?") ? "&" : "?"}field=${encodeURIComponent(field)}`;
+  }
+  return next;
 }

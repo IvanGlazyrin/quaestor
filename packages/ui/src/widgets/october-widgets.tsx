@@ -21,13 +21,25 @@ export function PartialWidget({ value, name, schema }: WidgetProps) {
   const registered = typeof schema.html === "string" ? schema.html : "";
   return (
     <div data-partial={stringValue(schema.path)} data-name={name} className="rounded border p-3 text-sm">
-      {registered ? <span>{registered}</span> : <span className="text-muted-foreground">Partial: {stringValue(schema.path) || schema.widget || name}</span>}
+      {registered ? (
+        <span>{registered}</span>
+      ) : (
+        <span className="text-muted-foreground">Partial: {stringValue(schema.path) || schema.widget || name}</span>
+      )}
       <input type="hidden" name={name} value={value == null ? "" : String(value)} readOnly />
     </div>
   );
 }
 
-export function CheckboxListWidget({ value, onChange, schema, disabled, readonly, name, options }: WidgetProps<string[]>) {
+export function CheckboxListWidget({
+  value,
+  onChange,
+  schema,
+  disabled,
+  readonly,
+  name,
+  options,
+}: WidgetProps<string[]>) {
   const selected = Array.isArray(value) ? value.map(String) : value ? [String(value)] : [];
   const opts = options ?? schemaOptions(schema);
   return (
@@ -57,7 +69,11 @@ export function BalloonSelectorWidget(props: WidgetProps<string[]>) {
 }
 
 export function HintWidget({ schema }: WidgetProps) {
-  return <div className="rounded border p-3 text-sm text-muted-foreground">{schema.hint ?? schema.comment ?? schema.label}</div>;
+  return (
+    <div className="rounded border p-3 text-sm text-muted-foreground">
+      {schema.hint ?? schema.comment ?? schema.label}
+    </div>
+  );
 }
 
 export function HtmlWidget({ value, schema }: WidgetProps) {
@@ -74,10 +90,23 @@ export function ButtonWidget({ schema, disabled }: WidgetProps) {
       </Button>
     );
   }
-  return <Button type="button" disabled={disabled}>{label}</Button>;
+  return (
+    <Button type="button" disabled={disabled}>
+      {label}
+    </Button>
+  );
 }
 
-export function AttachWidget({ value, onChange, schema, disabled, readonly, name, uploadUrl, resourceName }: WidgetProps) {
+export function AttachWidget({
+  value,
+  onChange,
+  schema,
+  disabled,
+  readonly,
+  name,
+  uploadUrl,
+  resourceName,
+}: WidgetProps) {
   const [pending, setPending] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
@@ -97,7 +126,7 @@ export function AttachWidget({ value, onChange, schema, disabled, readonly, name
     }
     setUploading(true);
     try {
-      const url = withResource(endpoint ?? DEFAULT_UPLOAD_URL, resourceName);
+      const url = withResource(endpoint ?? DEFAULT_UPLOAD_URL, resourceName, name);
       onChange(await uploadOne(url, file, schema.disk));
     } catch (e) {
       const message = e instanceof Error ? e.message : "";
