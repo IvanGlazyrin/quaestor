@@ -17,6 +17,12 @@ type InertiaPage struct {
 
 const inertiaVersion = "1"
 
+// ContractVersion is the shared-props contract version spoken by this adapter.
+// It MUST equal CONTRACT_VERSION in spec/inertia-contract.ts (and the Rust/PHP
+// adapters when they implement it): the UI refuses to boot when the Inertia
+// shared prop `contractVersion` is missing or different.
+const ContractVersion = 1
+
 // IsInertia reports whether the request is an Inertia XHR.
 func IsInertia(r *http.Request) bool {
 	return r.Header.Get("X-Inertia") == "true" || r.Header.Get("X-Requested-With") == "XMLHttpRequest"

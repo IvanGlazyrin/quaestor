@@ -183,6 +183,42 @@ func TestSharedPropsNavigationConfigAndBranding(t *testing.T) {
 	}
 }
 
+// The UI refuses to boot unless the adapter advertises the same Inertia
+// contract version (spec/inertia-contract.ts CONTRACT_VERSION).
+func TestSharedPropsContractVersion(t *testing.T) {
+	loader := NewSchemaLoader(t.TempDir(), false)
+	if err := loader.Load(); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &Adapter{Loader: loader}
+	props := adapter.sharedProps(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/admin", nil))
+	if got := props["contractVersion"]; got != 1 {
+		t.Fatalf("contractVersion = %#v, want 1", got)
+	}
+}
+
+// The version must survive into the actual Inertia JSON response, not just
+// the in-memory shared props map.
+func TestInertiaResponseCarriesContractVersion(t *testing.T) {
+	loader := NewSchemaLoader(t.TempDir(), false)
+	if err := loader.Load(); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &Adapter{Loader: loader}
+	r := httptest.NewRequest(http.MethodGet, "/admin/todos", nil)
+	r.Header.Set("X-Inertia", "true")
+	w := httptest.NewRecorder()
+	render(w, r, "ResourceIndex", adapter.sharedProps(w, r), "")
+
+	var page InertiaPage
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+		t.Fatalf("inertia response is not valid JSON: %v (%s)", err, w.Body.String())
+	}
+	if got := page.Props["contractVersion"]; got != float64(1) {
+		t.Fatalf("inertia props contractVersion = %#v, want 1", got)
+	}
+}
+
 func TestSortNavigationCycleSafe(t *testing.T) {
 	// Self-cycle.
 	self := make([]NavigationItem, 1)

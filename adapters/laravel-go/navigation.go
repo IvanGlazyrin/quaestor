@@ -64,10 +64,11 @@ func (a *Adapter) sharedProps(w http.ResponseWriter, r *http.Request) map[string
 		currentURL = r.URL.Path
 	}
 	props := map[string]any{
-		"navigation": a.navigation(r),
-		"currentUrl": currentURL,
-		"adminUrl":   a.baseURL(),
-		"uploadUrl":  a.baseURL() + "/upload",
+		"contractVersion": ContractVersion,
+		"navigation":      a.navigation(r),
+		"currentUrl":      currentURL,
+		"adminUrl":        a.baseURL(),
+		"uploadUrl":       a.baseURL() + "/upload",
 	}
 	if a.NavigationConfig != nil {
 		props["navigationConfig"] = a.NavigationConfig

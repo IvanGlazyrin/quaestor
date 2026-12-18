@@ -9,7 +9,16 @@ use Inertia\Inertia;
 /** Universal schema-driven CRUD controller. No per-resource controllers needed. */
 class AdminController
 {
+    /** Inertia contract version shared with the UI (spec/inertia-contract.ts). */
+    private const CONTRACT_VERSION = 1;
+
     public function __construct(private SchemaLoader $loader) {}
+
+    /** Attach the contract version to every Inertia page payload. */
+    private function shared(array $props): array
+    {
+        return ['contractVersion' => self::CONTRACT_VERSION] + $props;
+    }
 
     private function resource(string $resource): array
     {
@@ -54,7 +63,7 @@ class AdminController
         $perPage = $q['perPage'];
         $recordsArr = array_map(fn ($x) => (array) $x, $records);
 
-        return Inertia::render('ResourceIndex', [
+        return Inertia::render('ResourceIndex', $this->shared([
             'resource' => $res,
             'records' => [
                 'data' => $recordsArr,
@@ -72,13 +81,13 @@ class AdminController
             'canCreate' => $this->canDo($res, 'create'),
             'canUpdate' => $this->canDo($res, 'update'),
             'canDelete' => $this->canDo($res, 'delete'),
-        ]);
+        ]));
     }
 
     public function create(Request $r, string $resource)
     {
         $res = $this->resource($resource);
-        return Inertia::render('ResourceForm', $this->formProps($r, $res, null, 'create', '/admin/' . $res['resource'], 'post'));
+        return Inertia::render('ResourceForm', $this->shared($this->formProps($r, $res, null, 'create', '/admin/' . $res['resource'], 'post')));
     }
 
     public function edit(Request $r, string $resource, string $id)
@@ -86,7 +95,7 @@ class AdminController
         $res = $this->resource($resource);
         $table = $res['table']; // validated identifier
         $record = (array) (DB::selectOne("SELECT * FROM \"$table\" WHERE id = ? LIMIT 1", [$id]) ?? []);
-        return Inertia::render('ResourceForm', $this->formProps($r, $res, $record, 'edit', '/admin/' . $res['resource'] . '/' . $id, 'put'));
+        return Inertia::render('ResourceForm', $this->shared($this->formProps($r, $res, $record, 'edit', '/admin/' . $res['resource'] . '/' . $id, 'put')));
     }
 
     public function store(Request $r, string $resource)

@@ -684,7 +684,24 @@ export type ResourceRecord = Record<string, unknown>;
 /* Inertia props                                                       */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Wire contract version between backend adapters and this UI build.
+ *
+ * Bump it whenever the Inertia shared/page props change in a way an older
+ * peer cannot understand. Every adapter MUST send the same value as
+ * `SharedProps.contractVersion`; the UI compares it at boot and refuses to
+ * render the admin panel on a missing or mismatched value (RISK_REGISTER R21).
+ */
+export const CONTRACT_VERSION = 1;
+
 export interface SharedProps {
+  /**
+   * Adapter/UI contract version. The UI compares it with
+   * {@link CONTRACT_VERSION} at boot and shows an explicit error screen when
+   * it is missing or different. Optional in the type because older adapters
+   * omit it entirely; the runtime gate treats that as an error.
+   */
+  contractVersion?: number;
   /** Authenticated user, if any. */
   auth?: { user?: ResourceRecord | null } | null;
   /** Flash messages from the backend. */
