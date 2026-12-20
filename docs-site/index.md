@@ -1,7 +1,8 @@
 ---
 layout: home
 titleTemplate: false
-description: "Quaestor - a Laravel / October CMS-style schema-driven admin panel for Laravel PHP, Laravel Go and Laravel Rust backends. One YAML resource gives a full CRUD UI + API with React, shadcn/ui and Inertia.js."
+title: Quaestor - Schema-driven admin for Laravel PHP, Go and Rust
+description: "Schema-driven admin panel for Laravel PHP, Go and Rust in the style of October CMS: one YAML resource gives a full CRUD UI + API with React and Inertia.js."
 
 hero:
   name: Quaestor

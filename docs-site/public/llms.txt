@@ -1,0 +1,22 @@
+# Quaestor
+
+> Schema-driven admin panel for Laravel PHP, Laravel Go and Laravel Rust in the style of October CMS. One YAML resource file produces a full CRUD UI + API with a React + shadcn/ui frontend and an Inertia.js contract.
+
+## Docs
+
+- Getting started: https://ivanglazyrin.github.io/quaestor/getting-started.html
+- Resource schema: https://ivanglazyrin.github.io/quaestor/resource-schema.html
+- Widgets: https://ivanglazyrin.github.io/quaestor/widgets.html
+- Relations: https://ivanglazyrin.github.io/quaestor/relations.html
+- Validation: https://ivanglazyrin.github.io/quaestor/validation.html
+- Uploads: https://ivanglazyrin.github.io/quaestor/uploads.html
+- Permissions: https://ivanglazyrin.github.io/quaestor/permissions.html
+- Adapters - Go: https://ivanglazyrin.github.io/quaestor/adapters-go.html
+- Adapters - PHP: https://ivanglazyrin.github.io/quaestor/adapters-php.html
+- Adapters - Rust: https://ivanglazyrin.github.io/quaestor/adapters-rust.html
+- October compatibility: https://ivanglazyrin.github.io/quaestor/october-compatibility.html
+- Examples: https://ivanglazyrin.github.io/quaestor/examples.html
+
+## Source
+
+- GitHub: https://github.com/IvanGlazyrin/quaestor

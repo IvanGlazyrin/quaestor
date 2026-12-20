@@ -42,6 +42,10 @@ const STRUCTURED_DATA = {
   operatingSystem: "Web",
   description: DESCRIPTION,
   url: SITE,
+  image: `${SITE}og.png`,
+  softwareVersion: "0.1.0",
+  sameAs: ["https://github.com/IvanGlazyrin/quaestor"],
+  publisher: { "@type": "Organization", name: "Quaestor" },
   license: "https://opensource.org/licenses/MIT",
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
 };
@@ -53,7 +57,7 @@ export default defineConfig({
   lang: "en",
   base: BASE,
   head: [
-    ["meta", { name: "robots", content: "index, follow" }],
+    ["meta", { name: "google-site-verification", content: "lucHZTuy3ij7UqYK0JsXB6itVkC43D-Nd7q3vzD5qPs" }],
     ["meta", { name: "author", content: "Quaestor" }],
     ["meta", { property: "og:type", content: "website" }],
     ["meta", { property: "og:site_name", content: "Quaestor" }],
@@ -61,15 +65,18 @@ export default defineConfig({
     ["meta", { property: "og:image", content: `${SITE}og.png` }],
     ["meta", { property: "og:image:width", content: "1200" }],
     ["meta", { property: "og:image:height", content: "630" }],
+    ["meta", { property: "og:image:alt", content: "Quaestor - schema-driven admin panel" }],
     ["meta", { name: "twitter:card", content: "summary_large_image" }],
     ["meta", { name: "twitter:image", content: `${SITE}og.png` }],
+    ["meta", { name: "twitter:image:alt", content: "Quaestor - schema-driven admin panel" }],
     ["link", { rel: "icon", type: "image/svg+xml", href: `${BASE}logo.svg` }],
-    ["script", { type: "application/ld+json" }, JSON.stringify(STRUCTURED_DATA)],
   ],
   sitemap: { hostname: SITE },
   transformHead({ pageData, title, description }): HeadConfig[] {
     // .html matches sitemap.xml and the real static files (cleanUrls is off).
     const path = (pageData.relativePath ?? "").replace(/index\.md$/, "").replace(/\.md$/, ".html");
+    // The 404 page is noindex: no canonical, no structured data, no social tags.
+    if (path === "404.html") return [];
     const url = SITE + path;
     const keywords = pageData.frontmatter?.keywords;
     return [
@@ -80,6 +87,7 @@ export default defineConfig({
       ["meta", { property: "og:url", content: url }],
       ["meta", { name: "twitter:title", content: title }],
       ["meta", { name: "twitter:description", content: description }],
+      ["script", { type: "application/ld+json" }, JSON.stringify(STRUCTURED_DATA)],
     ];
   },
   transformHtml(code, id): string | void {
