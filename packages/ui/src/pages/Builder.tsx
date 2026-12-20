@@ -12,7 +12,7 @@ import { AppLayout } from "@/layout/AppLayout";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { jsonHeaders } from "@/lib/http";
+import { jsonMutationHeaders } from "@/lib/http";
 import { widgetRegistry } from "@/widgets/widget-registry";
 import type { BuilderProps, FieldSchema, ResourceSchema, TableInfo } from "@quaestor/spec";
 import { DatabaseTab } from "./builder/DatabaseTab";
@@ -37,7 +37,11 @@ export default function Builder(props: BuilderProps) {
   async function saveResource() {
     setSaving(true);
     try {
-      const r = await fetch(`${api}/resource`, { method: "POST", headers: jsonHeaders, body: JSON.stringify(res) });
+      const r = await fetch(`${api}/resource`, {
+        method: "POST",
+        headers: jsonMutationHeaders(),
+        body: JSON.stringify(res),
+      });
       if (!r.ok) throw new Error(await r.text());
       const j = await r.json();
       setSavedCrudUrl(j.crudUrl ?? `/admin/${res.resource}`);

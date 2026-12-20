@@ -341,7 +341,7 @@ func (a *Adapter) ResourceStore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base := a.baseURL() + "/" + res.Resource
-	SetFlash(w, "success", a.message(res, "flashCreate", res.Label+": создано."))
+	SetFlash(w, "success", a.flashText(res, "flashCreate", res.Label+": создано.", res.Label+": created."))
 	Redirect(w, r, a.redirectURL(res, res.Create, savedID, data, r, "redirect", base))
 }
 
@@ -367,7 +367,7 @@ func (a *Adapter) ResourceUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base := a.baseURL() + "/" + res.Resource
-	SetFlash(w, "success", a.message(res, "flashUpdate", res.Label+": сохранено."))
+	SetFlash(w, "success", a.flashText(res, "flashUpdate", res.Label+": сохранено.", res.Label+": saved."))
 	Redirect(w, r, a.redirectURL(res, res.Update, savedID, data, r, "redirect", base))
 }
 
@@ -383,7 +383,7 @@ func (a *Adapter) ResourceDestroy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base := a.baseURL() + "/" + res.Resource
-	SetFlash(w, "success", a.message(res, "flashDelete", res.Label+": удалено."))
+	SetFlash(w, "success", a.flashText(res, "flashDelete", res.Label+": удалено.", res.Label+": deleted."))
 	Redirect(w, r, base)
 }
 
@@ -412,7 +412,7 @@ func (a *Adapter) ResourceBulkDelete(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	base := a.baseURL() + "/" + res.Resource
-	SetFlash(w, "success", "Удалено выбранное.")
+	SetFlash(w, "success", a.flashText(res, "flashDelete", "Удалено выбранное.", "Selected records deleted."))
 	Redirect(w, r, base)
 }
 
@@ -572,6 +572,12 @@ func readBody(r *http.Request) map[string]any {
 		_ = json.Unmarshal(body, &out)
 	}
 	return out
+}
+
+// flashText resolves an October `customMessages` override or the locale-aware
+// default text (Russian for the default/ru locale, English for en).
+func (a *Adapter) flashText(res *Resource, key, ru, en string) string {
+	return a.message(res, key, a.localized(ru, en))
 }
 
 // message returns a customMessage or default (October `customMessages`).

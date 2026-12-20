@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import Builder from "./Builder";
 import type { TableInfo } from "@quaestor/spec";
@@ -18,6 +18,14 @@ const sampleTable: TableInfo = {
 describe("Builder page", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    for (const part of document.cookie.split(";")) {
+      const name = part.split("=")[0]?.trim();
+      if (name) document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+    }
   });
 
   it("renders Database / Resource / Navigation tabs", () => {
@@ -86,6 +94,51 @@ describe("Builder page", () => {
 
     // "Открыть CRUD" link appears after save
     expect(await screen.findByRole("link", { name: "Открыть CRUD" })).toHaveAttribute("href", "/admin/sensors");
+  });
+
+  it("sends the XSRF token with Builder mutations", async () => {
+    document.cookie = "XSRF-TOKEN=token%3D1; path=/";
+    const fetchMock = vi.fn(
+      async (_url: string, _init?: RequestInit) => ({ ok: true, json: async () => ({}) }) as Response,
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<Builder environment="local" tables={[]} />);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /Navigation & Permissions/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /Navigation & Permissions/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить YAML" }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/admin/builder/resource",
+        expect.objectContaining({
+          method: "POST",
+          headers: expect.objectContaining({
+            "Content-Type": "application/json",
+            "X-Requested-With": "XMLHttpRequest",
+            "X-XSRF-TOKEN": "token=1",
+          }),
+        }),
+      );
+    });
+  });
+
+  it("reads /builder/tables without XSRF/XHR headers", async () => {
+    document.cookie = "XSRF-TOKEN=token%3D1; path=/";
+    const fetchMock = vi.fn(
+      async (_url: string, _init?: RequestInit) =>
+        ({ ok: true, json: async () => ({ tables: [{ name: "sensors", columns: [] }] }) }) as Response,
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<Builder environment="local" tables={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Обновить таблицы" }));
+
+    expect(await screen.findByRole("button", { name: "sensors" })).toBeInTheDocument();
+    const tablesCall = fetchMock.mock.calls.find(([url]) => url === "/admin/builder/tables");
+    expect(tablesCall).toBeDefined();
+    // A read-only GET carries no request init at all - hence no XSRF/XHR headers.
+    expect(tablesCall).toHaveLength(1);
   });
 
   it("creates a new table via /admin/builder/table", async () => {
