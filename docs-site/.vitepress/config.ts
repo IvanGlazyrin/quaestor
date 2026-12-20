@@ -5,17 +5,22 @@ const BASE = (process.env.BASE_PATH ?? "/quaestor").replace(/\/$/, "") + "/";
 const SITE = `https://ivanglazyrin.github.io${BASE}`;
 
 const DESCRIPTION =
-  "Quaestor is a schema-driven admin panel for Go (reference), PHP (partial) and Rust (skeleton) backends in the style of October CMS: one YAML resource file produces a full CRUD UI + API with a React + shadcn/ui frontend and Inertia.js contract.";
+  "Quaestor is a Laravel / October CMS-style schema-driven admin panel for PHP, Go (reference) and Rust (skeleton) backends: one YAML resource file produces a full CRUD UI + API with a React + shadcn/ui frontend and an Inertia.js contract.";
 
 const KEYWORDS = [
   "Quaestor",
   "schema-driven admin panel",
   "admin panel",
   "October CMS",
+  "October CMS alternative",
+  "Laravel admin panel",
   "Laravel for Go",
   "go.laravel.com",
   "Laravel Go admin",
+  "Laravel PHP admin",
+  "Laravel Rust admin",
   "Inertia.js",
+  "Inertia admin panel",
   "React admin panel",
   "shadcn/ui",
   "CRUD generator",

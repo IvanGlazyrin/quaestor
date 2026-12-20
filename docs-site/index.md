@@ -1,12 +1,12 @@
 ---
 layout: home
 titleTemplate: false
-description: "Quaestor - a schema-driven admin panel for Go, PHP and Rust backends in the style of October CMS. One YAML resource gives a full CRUD UI + API with React, shadcn/ui and Inertia.js."
+description: "Quaestor - a Laravel / October CMS-style schema-driven admin panel for PHP, Go and Rust backends. One YAML resource gives a full CRUD UI + API with React, shadcn/ui and Inertia.js."
 
 hero:
   name: Quaestor
   text: Schema-driven admin panel
-  tagline: One YAML file per resource produces a full CRUD UI + API in the style of October CMS. Contract-first spec, React UI core, Go reference adapter.
+  tagline: Laravel / October CMS-style admin from one YAML file per resource - full CRUD UI + API. The React + Inertia.js UI stays the same while the backend switches between Laravel (PHP), Go and Rust adapters.
   image:
     src: /logo.svg
     alt: Quaestor
@@ -40,9 +40,14 @@ features:
   - icon: 🎨
     title: shadcn/ui
     details: Every base control comes from shadcn/ui, so the panel fits your design system out of the box.
+  - icon: 🧱
+    title: Laravel / October-style DX
+    details: Resource YAML, fields, filters, relations and widget aliases follow October CMS (Laravel) conventions - the same developer experience is available for Go and Rust backends.
 ---
 
 <HomeShowcase />
+
+<BackendFlow />
 
 ## What is Quaestor?
 
@@ -57,8 +62,8 @@ generates whitelisted SQL and renders the same React UI through Inertia props
 - **UI core** (`packages/ui/`, `@quaestor/ui`) - React + shadcn/ui + Inertia,
   importable as a library entry inside the workspace (the package is private,
   not published) and embeddable as a static bundle for backends.
-- **Adapters** (`adapters/`) - Go (reference), PHP and Rust implementations of
-  the same contract.
+- **Adapters** (`adapters/`) - Go (reference), PHP (Laravel, partial) and Rust
+  (skeleton, experimental) implementations of the same contract.
 
 Ready to build your first admin? Start with [Getting started](/getting-started),
 then dive into the [Widgets](/widgets) reference.

@@ -99,6 +99,23 @@
     radial-gradient(circle at 85% 10%, rgba(107, 127, 75, 0.08), transparent 40%),
     repeating-linear-gradient(45deg, rgba(180, 67, 45, 0.05) 0 1px, transparent 1px 16px),
     repeating-linear-gradient(-45deg, rgba(180, 67, 45, 0.05) 0 1px, transparent 1px 16px);
+  position: relative;
+}
+
+/* Soften the hero -> features edge: fade the lattice out and add breathing room. */
+.VPHero::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 96px;
+  background: linear-gradient(to bottom, transparent, var(--vp-c-bg));
+  pointer-events: none;
+}
+
+.VPFeatures {
+  padding-top: 40px;
 }
 
 .VPHero .name,
