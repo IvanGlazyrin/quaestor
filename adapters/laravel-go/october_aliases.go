@@ -294,10 +294,10 @@ func normalizeRawField(name string, in any) map[string]any {
 // The walk follows the typed Resource schema (like unknownResourceKeys), so
 // only real option positions are rewritten: an arbitrary mapping under e.g.
 // `props.options` keeps its mapping shape, matching the TS canon, which only
-// normalizes options on fields, filters and columns. A plain alias is followed
-// in place, so an anchor shared between an options position and a pass-through
-// map is rewritten for both uses; merge values are cloned instead (see
-// walkOptionMerge).
+// normalizes options on fields, filters and columns. Alias targets are cloned
+// before rewriting (optionMutableTarget), so an anchor shared between an options
+// position and a pass-through map keeps its original shape in the latter;
+// merge values are cloned as well (see walkOptionMerge).
 func preserveOptionOrder(root *yaml.Node) {
 	walkOptionOrder(root, reflect.TypeOf(Resource{}), map[optionVisit]bool{})
 }
@@ -334,8 +334,9 @@ func walkOptionOrder(node *yaml.Node, t reflect.Type, seen map[optionVisit]bool)
 		walkOptionOrder(node.Alias, t, seen)
 	case yaml.SequenceNode:
 		if t != nil && (t.Kind() == reflect.Slice || t.Kind() == reflect.Array) {
-			for _, child := range node.Content {
-				walkOptionOrder(child, t.Elem(), seen)
+			for i, child := range node.Content {
+				node.Content[i] = optionMutableTarget(child)
+				walkOptionOrder(node.Content[i], t.Elem(), seen)
 			}
 		}
 	case yaml.MappingNode:
@@ -351,7 +352,8 @@ func walkOptionOrder(node *yaml.Node, t reflect.Type, seen map[optionVisit]bool)
 					continue
 				}
 				if t == fieldSchemaType && key.Value == "form" {
-					walkFieldForm(value, seen)
+					node.Content[i+1] = optionMutableTarget(value)
+					walkFieldForm(node.Content[i+1], seen)
 					continue
 				}
 				childType, ok := known[key.Value]
@@ -363,6 +365,8 @@ func walkOptionOrder(node *yaml.Node, t reflect.Type, seen map[optionVisit]bool)
 				if !ok {
 					continue
 				}
+				value = optionMutableTarget(value)
+				node.Content[i+1] = value
 				if key.Value == "options" && childType == optionSliceType {
 					if seq := optionSequence(value); seq != nil {
 						node.Content[i+1] = seq
@@ -377,6 +381,7 @@ func walkOptionOrder(node *yaml.Node, t reflect.Type, seen map[optionVisit]bool)
 					node.Content[i+1] = walkOptionMerge(node.Content[i+1], t, seen)
 					continue
 				}
+				node.Content[i+1] = optionMutableTarget(node.Content[i+1])
 				walkOptionOrder(node.Content[i+1], t.Elem(), seen)
 			}
 		case t.Kind() == reflect.Slice || t.Kind() == reflect.Array:
@@ -384,6 +389,7 @@ func walkOptionOrder(node *yaml.Node, t reflect.Type, seen map[optionVisit]bool)
 			// (e.g. `filters:` keyed by filter name); the raw normalizer expands
 			// them, so walk each value as the element type.
 			for i := 0; i+1 < len(node.Content); i += 2 {
+				node.Content[i+1] = optionMutableTarget(node.Content[i+1])
 				walkOptionOrder(node.Content[i+1], t.Elem(), seen)
 			}
 		}
@@ -429,6 +435,35 @@ func walkOptionMerge(node *yaml.Node, t reflect.Type, seen map[optionVisit]bool)
 	}
 	walkOptionOrder(clone, t, seen)
 	return clone
+}
+
+// optionMutableTarget returns a node safe to rewrite in place. A plain alias is
+// replaced by a clone of its target and an anchor definition by a clone that
+// keeps the anchor name, so other uses of the anchor decode the original,
+// untouched node. Merge values are cloned in walkOptionMerge.
+func optionMutableTarget(node *yaml.Node) *yaml.Node {
+	if node == nil {
+		return node
+	}
+	if node.Kind == yaml.AliasNode {
+		if node.Alias == nil || yamlNodeHasCycle(node.Alias) {
+			return node
+		}
+		return cloneYAMLNode(node.Alias, map[*yaml.Node]*yaml.Node{})
+	}
+	if node.Anchor != "" {
+		if yamlNodeHasCycle(node) {
+			// Leave a recursive anchor untouched: yaml.v3 rejects it with a
+			// clean error while decoding, and cloning would create a direct
+			// self-reference that crashes the marshaller.
+			return node
+		}
+		clone := cloneYAMLNode(node, map[*yaml.Node]*yaml.Node{})
+		// Any alias not rewritten by the walk still resolves at decode time.
+		clone.Anchor = node.Anchor
+		return clone
+	}
+	return node
 }
 
 // cloneYAMLNode deep-copies a node tree and expands aliases into copies of

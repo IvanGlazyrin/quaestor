@@ -1121,3 +1121,39 @@ func TestSaveFormNormalizesOctoberSuffixes(t *testing.T) {
 		t.Fatalf("suffix not normalized: %+v", repo.updated)
 	}
 }
+
+func TestOptionsAliasTargetIsCloned(t *testing.T) {
+	dir := t.TempDir()
+	writeDXResource(t, dir, "shared.yaml", `
+resource: shared
+table: shared
+label: Shared
+form:
+  fields:
+    status: &shared_field
+      type: dropdown
+      options: { zeta: Z, alpha: A }
+    widget:
+      type: text
+      props: *shared_field
+`)
+	l := NewSchemaLoader(dir, false)
+	if err := l.Load(); err != nil {
+		t.Fatal(err)
+	}
+	res, ok := l.Get("shared")
+	if !ok {
+		t.Fatal("resource not loaded")
+	}
+	fields := res.Form.Fields
+	if got := fields["status"].Options; len(got) != 2 || got[0].Value != "zeta" || got[1].Value != "alpha" {
+		t.Fatalf("options order lost: %+v", got)
+	}
+	props, ok := fields["widget"].Props["options"].(map[string]any)
+	if !ok {
+		t.Fatalf("shared anchor rewritten through a plain alias: %#v", fields["widget"].Props)
+	}
+	if len(props) != 2 {
+		t.Fatalf("unexpected props.options: %#v", props)
+	}
+}
