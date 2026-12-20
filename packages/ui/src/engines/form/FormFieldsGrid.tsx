@@ -1,8 +1,8 @@
 /** FormFieldsGrid — 2-col grid rendering a set of fields (SOLID: presentational). */
 import { useEffect, useState } from "react";
-import { useFormState, useWatch } from "react-hook-form";
+import { useFormState } from "react-hook-form";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-import { FieldRenderer } from "./field-renderer";
+import { FieldRenderer, useFieldValues } from "./field-renderer";
 import { isCollapsibleSection, sectionStartsCollapsed } from "./form-schema";
 import { getterFrom, isFieldVisible } from "@/lib/conditional";
 import { getPath } from "@/lib/format";
@@ -88,7 +88,7 @@ function CollapsibleSection({
 }) {
   const { control } = fieldProps(name);
   // Sections honour dependsOn/trigger like regular fields do inside FieldRenderer.
-  const values = (useWatch({ control }) ?? {}) as Record<string, unknown>;
+  const values = useFieldValues(control, name, schema);
   // A collapsed section unmounts its fields but the resolver still validates
   // them, so submitting would silently do nothing: reopen on any error inside.
   const { errors } = useFormState({ control });

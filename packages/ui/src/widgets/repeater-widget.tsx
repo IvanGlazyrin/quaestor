@@ -8,13 +8,12 @@ import { useFieldArray, useFormState, type Control } from "react-hook-form";
 import { Plus, Trash2, GripVertical, ChevronUp, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { FieldRenderer } from "@/engines/form/field-renderer";
 import { defaultFieldValue } from "@/engines/form/form-schema";
-import { getPath } from "@/lib/format";
 import { normalizeNested } from "@/lib/nested-form";
 import { useT } from "@/lib/i18n";
 import type { FieldSchema } from "@quaestor/spec";
 import type { WidgetProps } from "./widget-registry";
+import { NestedFieldList } from "./nested-field-list";
 
 export function RepeaterWidget({
   name,
@@ -65,21 +64,18 @@ export function RepeaterWidget({
           onDragEnd={() => setDragIndex(null)}
         >
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {nested.map(([fieldName, fieldSchema]) => (
-              <FieldRenderer
-                key={fieldName}
-                name={`${name}.${index}.${fieldName}`}
-                schema={fieldSchema}
-                control={ctrl}
-                disabled={disabled || readonly}
-                uploadUrl={uploadUrl}
-                resourceName={resourceName}
-                relationOptions={options}
-                onRelationSearch={onRelationSearch}
-                renderRelationManager={renderRelationManager}
-                rhfError={getPath(errors as Record<string, unknown>, `${name}.${index}.${fieldName}`)}
-              />
-            ))}
+            <NestedFieldList
+              basePath={`${name}.${index}`}
+              fields={nested}
+              control={ctrl}
+              disabled={disabled || readonly}
+              uploadUrl={uploadUrl}
+              resourceName={resourceName}
+              relationOptions={options}
+              onRelationSearch={onRelationSearch}
+              renderRelationManager={renderRelationManager}
+              errors={errors}
+            />
           </div>
           <div className="mt-2 flex items-center justify-end gap-1">
             {sortable && <GripVertical className="mr-auto size-4 cursor-grab text-muted-foreground" aria-hidden />}

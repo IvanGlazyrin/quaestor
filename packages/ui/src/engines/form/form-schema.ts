@@ -96,6 +96,39 @@ export function sectionStartsCollapsed(schema: FieldSchema): boolean {
   return typeof props === "object" && props !== null && props.collapsed === true;
 }
 
+/**
+ * Form paths that drive a field's visibility/enablement: `dependsOn` and
+ * `trigger.field`, with `field[]` reduced to `field` (same as the evaluators in
+ * `@/lib/conditional`). Inside a repeater row a name may resolve to a sibling
+ * first and to the global path second, so both paths are returned. Used to
+ * scope value subscriptions to exactly what the field reads.
+ */
+export function fieldDependencyPaths(name: string, schema: FieldSchema): string[] {
+  const paths = new Set<string>();
+  const parentPath = name.split(".").slice(0, -1).join(".");
+  const add = (raw: string) => {
+    const dep = raw.replace(/\[.*$/, "").trim();
+    if (!dep) return;
+    for (const candidate of dependencyCandidates(parentPath, dep)) paths.add(candidate);
+  };
+  if (schema.dependsOn != null) {
+    for (const dep of Array.isArray(schema.dependsOn) ? schema.dependsOn : [schema.dependsOn]) add(dep);
+  }
+  if (schema.trigger?.field) add(schema.trigger.field);
+  return [...paths];
+}
+
+/**
+ * Paths a dependency `dep` of a field under `parentPath` may resolve to, in
+ * read order: the row-sibling form first (when `dep` is relative), then the
+ * dependency as written. An already-absolute dependency is not prefixed again.
+ * Shared by the value getter and the subscription so the two cannot drift.
+ */
+export function dependencyCandidates(parentPath: string, dep: string): string[] {
+  if (!parentPath || dep === parentPath || dep.startsWith(`${parentPath}.`)) return [dep];
+  return [`${parentPath}.${dep}`, dep];
+}
+
 /** Whether a field renders (and validates) in the given form mode. */
 export function fieldVisibleForMode(schema: FieldSchema, mode: FormProps["mode"]): boolean {
   if (mode === "create" && (schema.hiddenOnCreate || schema.updateOnly)) return false;

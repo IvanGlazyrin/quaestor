@@ -47,6 +47,32 @@ function Harness({ prompt }: { prompt?: string }) {
   );
 }
 
+/** R15: repeater rows and nested forms share the same FieldRenderer wiring. */
+function ConditionalHarness() {
+  const rhf = useForm({ defaultValues: { items: [{ name: "", qty: 1 }] } });
+  return (
+    <Controller
+      control={rhf.control as unknown as Control}
+      name="items"
+      render={({ field }) => (
+        <RepeaterWidget
+          name="items"
+          control={rhf.control as unknown as Control}
+          value={field.value}
+          onChange={field.onChange}
+          schema={{
+            type: "repeater",
+            form: {
+              name: { type: "text", label: "Name" },
+              qty: { type: "number", label: "Qty", dependsOn: "name" },
+            },
+          }}
+        />
+      )}
+    />
+  );
+}
+
 describe("repeater and nestedform widgets", () => {
   it("renders nested rows and appends a new item", () => {
     const { container } = render(<Harness />);
@@ -71,5 +97,13 @@ describe("repeater and nestedform widgets", () => {
   it("falls back to the localized label when prompt is only whitespace", () => {
     render(<Harness prompt="  " />);
     expect(screen.getByRole("button", { name: /^Добавить$/ })).toBeInTheDocument();
+  });
+
+  it("renders a row field conditionally on its row sibling", async () => {
+    render(<ConditionalHarness />);
+    expect(screen.queryByLabelText(/Qty/)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Name/), { target: { value: "x" } });
+    expect(await screen.findByLabelText(/Qty/)).toBeInTheDocument();
   });
 });

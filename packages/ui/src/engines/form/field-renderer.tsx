@@ -1,9 +1,10 @@
 /** Renders a single schema field via React Hook Form + WidgetRegistry. */
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Controller, useWatch, type Control } from "react-hook-form";
 import { Field, FieldLabel, FieldDescription, FieldError } from "@/components/ui/field";
 import { widgetRegistry } from "@/widgets/widget-registry";
 import { isFieldVisible, isFieldEnabled, getterFrom } from "@/lib/conditional";
+import { dependencyCandidates, fieldDependencyPaths } from "./form-schema";
 import { humanize } from "@/lib/format";
 import { isRequired } from "@/lib/rules";
 import { schemaOptions } from "@/lib/options";
@@ -29,6 +30,23 @@ export interface FieldRendererProps {
   bare?: boolean;
 }
 
+/**
+ * Watch only the form paths a field's visibility/enablement depends on.
+ * `useWatch` without `name` subscribes to the whole form, so every keystroke
+ * re-rendered every field; with no dependencies there is nothing to watch.
+ */
+export function useFieldValues(control: Control, name: string, schema: FieldSchema): Record<string, unknown> {
+  const paths = useMemo(() => fieldDependencyPaths(name, schema), [name, schema]);
+  const watched = useWatch({ control, name: paths }) as unknown[];
+  return useMemo(() => {
+    const values: Record<string, unknown> = {};
+    paths.forEach((path, index) => {
+      values[path] = watched[index];
+    });
+    return values;
+  }, [paths, watched]);
+}
+
 export function FieldRenderer(props: FieldRendererProps) {
   const {
     name,
@@ -45,8 +63,8 @@ export function FieldRenderer(props: FieldRendererProps) {
   } = props;
   const t = useT();
 
-  // Watch whole form to evaluate conditional visibility.
-  const values = (useWatch({ control }) ?? {}) as Record<string, unknown>;
+  // Subscribe only to the paths this field's dependsOn/trigger reads.
+  const values = useFieldValues(control, name, schema);
   // Scope dependsOn/trigger resolution to sibling fields within the same repeater row when possible.
   const scopedGetter = makeScopedGetter(name, values);
   const visible = isFieldVisible(schema, scopedGetter);
@@ -187,13 +205,14 @@ function extractMessage(err: unknown): string | undefined {
 function makeScopedGetter(name: string, values: Record<string, unknown>) {
   const parts = name.split(".");
   const parentPath = parts.slice(0, -1).join(".");
+  const flat = getterFrom(values);
   return (n: string): unknown => {
-    const flat = getterFrom(values);
-    // try sibling within same parent first
-    if (parentPath) {
-      const sibling = flat(`${parentPath}.${n}`);
-      if (sibling !== undefined) return sibling;
+    // Same candidate order as the value subscription (dependencyCandidates):
+    // row sibling first, then the path as written.
+    for (const candidate of dependencyCandidates(parentPath, n)) {
+      const value = flat(candidate);
+      if (value !== undefined) return value;
     }
-    return flat(n);
+    return undefined;
   };
 }

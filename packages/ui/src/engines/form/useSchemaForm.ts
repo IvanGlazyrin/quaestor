@@ -7,7 +7,14 @@ import { useEffect, useMemo, useRef } from "react";
 import { useForm, useWatch, type Control, type UseFormReturn } from "react-hook-form";
 import { useForm as useInertiaForm } from "@inertiajs/react";
 import type { FormProps, FormSchema } from "@quaestor/spec";
-import { buildDefaults, fieldVisibleForMode, flattenFields, isContainerField, makeResolver } from "./form-schema";
+import {
+  buildDefaults,
+  fieldDependencyPaths,
+  fieldVisibleForMode,
+  flattenFields,
+  isContainerField,
+  makeResolver,
+} from "./form-schema";
 import { splitServerErrors, syncServerErrors, type ServerErrorEntry, type ServerErrors } from "./apply-server-errors";
 import { useDirtyGuard } from "./useDirtyGuard";
 import { getterFrom, isFieldVisible } from "@/lib/conditional";
@@ -73,12 +80,28 @@ export function useSchemaForm(args: UseSchemaFormArgs): SchemaForm {
   // keep it out of RHF and surface it in the form summary instead.
   // Visibility is dynamic: dependsOn/trigger may hide a field after mount, and
   // then nothing renders its RHF error either - so evaluate it with the values.
-  const watchedValues = useWatch({ control: rhf.control }) as Record<string, unknown> | undefined;
+  // Watch only the paths some field's dependsOn/trigger reads: a whole-form
+  // useWatch re-rendered FormEngine (and every FieldRenderer) on each keystroke.
+  const dependencyPaths = useMemo(() => {
+    const paths = new Set<string>();
+    for (const [name, schema] of flattenFields(form)) {
+      for (const path of fieldDependencyPaths(name, schema)) paths.add(path);
+    }
+    return [...paths];
+  }, [form]);
+  const watched = useWatch({ control: rhf.control, name: dependencyPaths }) as unknown[] | undefined;
+  const watchedValues = useMemo(() => {
+    const values: Record<string, unknown> = {};
+    dependencyPaths.forEach((path, index) => {
+      values[path] = watched?.[index];
+    });
+    return values;
+  }, [dependencyPaths, watched]);
   const renderedFields = useMemo(
     () =>
       flattenFields(form)
         .filter(([, schema]) => fieldVisibleForMode(schema, mode))
-        .filter(([, schema]) => isFieldVisible(schema, getterFrom(watchedValues ?? {})))
+        .filter(([, schema]) => isFieldVisible(schema, getterFrom(watchedValues)))
         .map(([name, schema]) => ({ name, container: isContainerField(schema) })),
     [form, mode, watchedValues],
   );

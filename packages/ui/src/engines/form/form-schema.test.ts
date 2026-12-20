@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FormSchema } from "@quaestor/spec";
-import { buildDefaults, defaultFieldValue, makeResolver } from "./form-schema";
+import { buildDefaults, defaultFieldValue, dependencyCandidates, fieldDependencyPaths, makeResolver } from "./form-schema";
 import { translate, type TranslationParams } from "@/lib/i18n";
 
 describe("defaultFieldValue", () => {
@@ -42,6 +42,57 @@ describe("buildDefaults", () => {
       address: {},
       preset: "hi",
     });
+  });
+});
+
+describe("dependencyCandidates", () => {
+  it("reads the row sibling first for a relative dependency", () => {
+    expect(dependencyCandidates("items.0", "name")).toEqual(["items.0.name", "name"]);
+  });
+
+  it("does not prefix an absolute dependency", () => {
+    expect(dependencyCandidates("items.0", "items.0.name")).toEqual(["items.0.name"]);
+    expect(dependencyCandidates("items.0", "items.0")).toEqual(["items.0"]);
+  });
+
+  it("returns the dependency as written outside a row", () => {
+    expect(dependencyCandidates("", "name")).toEqual(["name"]);
+  });
+});
+
+describe("fieldDependencyPaths", () => {
+  it("returns nothing when visibility does not depend on values", () => {
+    expect(fieldDependencyPaths("title", { type: "text" })).toEqual([]);
+    expect(fieldDependencyPaths("title", { type: "text", hidden: true })).toEqual([]);
+  });
+
+  it("collects dependsOn (string or array) and trigger.field, stripping []", () => {
+    expect(fieldDependencyPaths("title", { type: "text", dependsOn: "serial" })).toEqual(["serial"]);
+    expect(fieldDependencyPaths("title", { type: "text", dependsOn: ["a", "b[]"] })).toEqual(["a", "b"]);
+    expect(fieldDependencyPaths("title", { type: "text", trigger: { field: "flag", condition: "checked" } })).toEqual([
+      "flag",
+    ]);
+  });
+
+  it("adds the row-sibling path for nested names, keeping the global fallback", () => {
+    expect(fieldDependencyPaths("items.0.qty", { type: "number", dependsOn: "name" })).toEqual([
+      "items.0.name",
+      "name",
+    ]);
+  });
+
+  it("does not prefix an already absolute dependency twice", () => {
+    expect(
+      fieldDependencyPaths("items.0.qty", {
+        type: "number",
+        dependsOn: ["name", "items.0.name"],
+        trigger: { field: "name", condition: "notEmpty" },
+      }),
+    ).toEqual(["items.0.name", "name"]);
+  });
+
+  it("keeps a dependency on the parent path itself unprefixed", () => {
+    expect(fieldDependencyPaths("items.0.qty", { type: "number", dependsOn: "items.0" })).toEqual(["items.0"]);
   });
 });
 
