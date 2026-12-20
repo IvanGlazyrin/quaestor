@@ -17,11 +17,16 @@ implementation; this adapter covers a subset of it.
 | `AdminInstallCommand`     | `admin:install`: publish the UI tag and scaffold `admin/resources/todos.yaml`                                                              |
 | `QuaestorServiceProvider` | Package registration (config, routes, publish tag, asset route)                                                                            |
 
-Configuration lives in `config/quaestor.php`: `resources_path`, `base_url`
-(default `/admin`) and `uploads.disk` / `uploads.max_kb` / `uploads.mimes`.
+Configuration lives in `config/quaestor.php` and is publishable with
+`vendor:publish --tag=quaestor-config`: `resources_path`, `base_url` (default
+`/admin`), `middleware` (route group, default `['web']`) and `uploads.disk` /
+`uploads.disks` / `uploads.max_kb` / `uploads.mimes`.
 
 ## What is not implemented
 
+- **No authentication.** The admin routes run in the configurable
+  `middleware` group (default `web`); add `auth` (and your own permission
+  middleware) in production.
 - **No `ExtendForm` / `ExtendList` hooks.** The Go adapter has hooks; this
   adapter has none.
 - **No validation against `spec/resource.schema.json`.** `SchemaLoader` only
@@ -41,7 +46,8 @@ Configuration lives in `config/quaestor.php`: `resources_path`, `base_url`
 ## Routes
 
 `QuaestorServiceProvider` registers the routes itself (no per-resource
-controllers), all under `config('quaestor.base_url')` in the `web` group.
+controllers), all under `config('quaestor.base_url')` in the middleware group
+from `quaestor.middleware` (default `['web']`; add `auth` in production).
 Static URIs are registered **before** the `{resource}` wildcard - Laravel
 matches in registration order, so `POST upload` and `GET builder` would
 otherwise be swallowed by `POST {resource}` / `GET {resource}`. The wildcard
@@ -65,24 +71,40 @@ segment, or from `?resource=` for upload-style routes that have none.
   opted into that permission).
 - A declared key goes through Laravel's `Gate`; an unknown ability or a Gate
   that cannot answer is denied, never allowed.
+- `index` requires both `view` and the October `modelView` key, mirroring the
+  Go adapter's `RequireView(RequireModel("view"))`.
+- A resource's `requiredPermissions` list is enforced on every guarded action
+  before the action key.
+- Page props also carry `permissions`: the declared keys the Gate grants, so
+  the UI can hide per-item controls. These `can*` props are hints only.
 - Upload-style routes with no `?resource=` are denied (fail closed) when a
   Gate is configured; only an app without any checker keeps the open
   behavior. This mirrors the Go adapter's `authorizeUpload`.
-- Mutation routes stack the `manage` guard with the October `model*` key:
-  `store` requires `modelCreate`, `update` (PUT/PATCH) `modelUpdate`,
-  `destroy` and `bulk-delete` `modelDelete` - the same wrapping as the Go
-  adapter's `RequireManage(RequireModel(...))`. `canCreate` / `canUpdate` /
-  `canDelete` in the Inertia props only hide UI controls; the route is the
-  server-side guard.
+- Write routes stack the `manage` guard with the October `model*` key:
+  `create` and `store` require `modelCreate`, `edit` and `update`
+  (PUT/PATCH) `modelUpdate`, `destroy` and `bulk-delete` `modelDelete` - the
+  same wrapping as the Go adapter's `RequireManage(RequireModel(...))`.
+  `canCreate` / `canUpdate` / `canDelete` in the Inertia props only hide UI
+  controls; the route is the server-side guard.
 
 ## Uploads
 
 `POST {base}/upload` accepts a multipart `file` (and an optional `disk`) and
 validates it against `uploads.max_kb` and the `uploads.mimes` extension
-allowlist. The disk is checked against `filesystems.disks` when that config
-is present. The response contains `path` and `disk`; `url` is added only for
-public disks. Keep active types (SVG/HTML) off the allowlist when the disk is
-public.
+allowlist. When `uploads.disks` is set, the requested disk must be in that
+allowlist; otherwise it is checked against `filesystems.disks` (the previous
+behavior). Unknown disks are a 422. The response contains `path` and `disk`;
+`url` is added only for public disks. Keep active types (SVG/HTML) off the
+allowlist when the disk is public.
+
+## Inertia props
+
+Every page carries `contractVersion` as a page prop, and the provider also
+shares it globally with `Inertia::share` when Inertia is installed. Flash
+messages are read from the shared `flash` prop: the adapter redirects with
+`->with('success', ...)`, so the host app's `HandleInertiaRequests` middleware
+must share `flash` (`success` / `error`) from the session or save/delete
+messages never reach the UI.
 
 ## Install
 
@@ -92,6 +114,7 @@ public.
 
 ```bash
 composer install
+php artisan vendor:publish --tag=quaestor-config   # optional: own the config copy
 php artisan vendor:publish --tag=quaestor-assets
 php artisan admin:install
 ```
@@ -108,7 +131,12 @@ php -d zend.assertions=1 tests/QueryBuilderTest.php
 php -d zend.assertions=1 tests/RoutingTest.php
 php -d zend.assertions=1 tests/AssetServingTest.php
 php -d zend.assertions=1 tests/ContractTest.php
+php -d zend.assertions=1 tests/RuleVectorsTest.php
+php -d zend.assertions=1 tests/AdminControllerTest.php
+php -d zend.assertions=1 tests/AdminInstallCommandTest.php
+php -d zend.assertions=1 tests/ServiceProviderTest.php
 ```
 
-`symfony/yaml` is optional: `SchemaLoaderTest` skips the YAML parsing section
-when it is not installed.
+`symfony/yaml` is a required dependency (`SchemaLoader` parses YAML with it);
+`SchemaLoaderTest` only skips its YAML parsing section when `vendor/` is not
+installed.

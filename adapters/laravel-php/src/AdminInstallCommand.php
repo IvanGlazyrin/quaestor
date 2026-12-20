@@ -11,10 +11,19 @@ class AdminInstallCommand extends Command
 
     public function handle(): int
     {
-        // publish embedded UI locally
-        $this->call('vendor:publish', ['--tag' => 'quaestor-assets', '--force' => true]);
+        // Publish the embedded UI locally, but only when a bundle exists:
+        // vendor:publish would have nothing to copy otherwise.
+        $assets = __DIR__ . '/../ui/dist';
+        if (is_dir($assets)) {
+            $this->call('vendor:publish', ['--tag' => 'quaestor-assets', '--force' => true]);
+        } else {
+            $this->warn('UI assets not found at ' . $assets . '; skipping quaestor-assets publish.');
+        }
 
-        $dir = base_path('admin/resources');
+        $dir = config('quaestor.resources_path');
+        if (!is_string($dir) || $dir === '') {
+            $dir = function_exists('base_path') ? base_path('admin/resources') : getcwd() . '/admin/resources';
+        }
         if (!is_dir($dir)) {
             mkdir($dir, 0755, true);
         }

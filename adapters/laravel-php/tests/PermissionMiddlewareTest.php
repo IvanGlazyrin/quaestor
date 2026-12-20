@@ -4,6 +4,7 @@ if (file_exists(__DIR__ . '/../vendor/autoload.php')) {
     require_once __DIR__ . '/../vendor/autoload.php';
 }
 require_once __DIR__ . '/FrameworkShim.php';
+require_once __DIR__ . '/../src/Contract.php';
 require_once __DIR__ . '/../src/PermissionMiddleware.php';
 
 use Quaestor\LaravelPhp\PermissionMiddleware;
@@ -42,6 +43,31 @@ assert(PermissionMiddleware::allowsUnscoped(null, 'manage', false) === true);
 assert(PermissionMiddleware::allowsUnscoped(['permissions' => ['manage' => 'todos.manage']], 'manage', true) === false);
 assert(PermissionMiddleware::allowsUnscoped(['permissions' => []], 'manage', true) === true);
 assert(PermissionMiddleware::allowsUnscoped(['permissions' => ['manage' => '']], 'manage', true) === true);
+
+/*
+ * October `requiredPermissions` gate every action of the resource on top of
+ * the action key (the Go reference loops them in requirePermission).
+ */
+if (! method_exists(PermissionMiddleware::class, 'requiredAllows')) {
+    fwrite(STDERR, "RED: PermissionMiddleware::requiredAllows() is missing - requiredPermissions is not enforced\n");
+    exit(1);
+}
+assert(PermissionMiddleware::requiredAllows(null) === true);
+assert(PermissionMiddleware::requiredAllows(['requiredPermissions' => []]) === true);
+assert(PermissionMiddleware::requiredAllows(['requiredPermissions' => ['todos.feature']]) === false);
+\Illuminate\Support\Facades\Gate::$abilities = ['todos.feature'];
+assert(PermissionMiddleware::requiredAllows(['requiredPermissions' => ['todos.feature']]) === true);
+\Illuminate\Support\Facades\Gate::$abilities = [];
+
+// Declared permission keys granted by the Gate are what the UI receives as
+// the shared `permissions` prop.
+if (! method_exists(PermissionMiddleware::class, 'granted')) {
+    fwrite(STDERR, "RED: PermissionMiddleware::granted() is missing - the permissions prop cannot be built\n");
+    exit(1);
+}
+\Illuminate\Support\Facades\Gate::$abilities = ['todos.view'];
+assert(PermissionMiddleware::granted(['permissions' => ['view' => 'todos.view', 'manage' => 'todos.manage']]) === ['todos.view']);
+\Illuminate\Support\Facades\Gate::$abilities = [];
 
 /*
  * handle() wiring: the middleware must actually consult allowsUnscoped()
@@ -98,7 +124,10 @@ if (class_exists(\Illuminate\Container\Container::class)) {
 
     // A resolved resource with a declared key is denied when the Gate cannot
     // answer it; app(SchemaLoader::class) is served by a tiny loader stub.
-    $GLOBALS['quaestor_test_app'] = new class(['todos' => ['permissions' => ['view' => 'todos.view']]]) {
+    $GLOBALS['quaestor_test_app'] = new class(['todos' => [
+        'permissions' => ['view' => 'todos.view'],
+        'requiredPermissions' => ['todos.feature'],
+    ]]) {
         public function __construct(private array $resources)
         {
         }
@@ -130,6 +159,16 @@ if (class_exists(\Illuminate\Container\Container::class)) {
     };
     [$result, $called, $status] = $run($resource, 'view');
     assert($result === null && $called === false && $status === 403, 'declared resource key must be enforced');
+
+    // requiredPermissions is checked before the action key: a view grant alone
+    // is not enough while the required permission is missing.
+    \Illuminate\Support\Facades\Gate::$abilities = ['todos.view'];
+    [$result, $called, $status] = $run($resource, 'view');
+    assert($result === null && $called === false && $status === 403, 'requiredPermissions must be enforced');
+    \Illuminate\Support\Facades\Gate::$abilities = ['todos.view', 'todos.feature'];
+    [$result, $called, $status] = $run($resource, 'view');
+    assert($result === 'next' && $called === true && $status === null, 'granted requiredPermissions must pass');
+    \Illuminate\Support\Facades\Gate::$abilities = [];
     unset($GLOBALS['quaestor_test_app']);
 
     /*
@@ -175,6 +214,13 @@ if (class_exists(\Illuminate\Container\Container::class)) {
         assert(in_array(PermissionMiddleware::class . ':manage', $route->middleware, true), "$method $uri must keep the manage guard");
         assert(in_array(PermissionMiddleware::class . ':' . $model, $route->middleware, true), "$method $uri must enforce $model");
     }
+
+    // index enforces permissions.view AND the October modelView key, like the
+    // Go reference (RequireView(RequireModel("view"))).
+    $index = $routeFor('get', '{resource}');
+    assert($index !== null, 'index route must be registered');
+    assert(in_array(PermissionMiddleware::class . ':view', $index->middleware, true), 'index keeps the view guard');
+    assert(in_array(PermissionMiddleware::class . ':modelView', $index->middleware, true), 'index must enforce modelView');
 
     // Asset serving is public static files: no session/cookies/CSRF.
     $asset = $routeFor('get', '/_quaestor/assets/{path}');

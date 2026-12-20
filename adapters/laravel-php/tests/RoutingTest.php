@@ -44,6 +44,18 @@ assert($position('get', 'builder') < $position('get', '{resource}'), 'GET builde
 $prod = QuaestorServiceProvider::routes(false);
 assert(! in_array('builder', array_column($prod, 'uri'), true), 'builder must not be registered outside local/development');
 
+// index enforces permissions.view AND the October modelView key, like the Go
+// reference (RequireView(RequireModel("view"))).
+$index = null;
+foreach ($routes as $r) {
+    if ($r['method'] === 'get' && $r['uri'] === '{resource}') {
+        $index = $r;
+    }
+}
+assert($index !== null, 'index route must exist');
+assert(in_array('view', $index['permissions'], true), 'index keeps the view guard');
+assert(in_array('modelView', $index['permissions'], true), 'index must enforce modelView');
+
 // Every route is a real verb + action; the wildcard routes are CRUD routes.
 $verbs = ['get', 'post', 'put', 'patch', 'delete'];
 foreach ($routes as $r) {

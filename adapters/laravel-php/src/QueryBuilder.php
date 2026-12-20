@@ -5,9 +5,97 @@ namespace Quaestor\LaravelPhp;
 /** Whitelisted, parameterized query construction. No raw HTTP into SQL. */
 class QueryBuilder
 {
+    /** Upper bound for one list page (mirrors the Go adapter's maxPerPage). */
+    public const MAX_PER_PAGE = 500;
+
+    /**
+     * Upper bound for the page number. (page - 1) * MAX_PER_PAGE must stay a
+     * PHP int: an unbounded page overflows the OFFSET binding to a float and
+     * the SQL driver errors.
+     */
+    public const MAX_PAGE = 1_000_000;
+
     public static function isValidIdentifier(string $s): bool
     {
         return (bool) preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $s);
+    }
+
+    /**
+     * A query-string value as a scalar, or null when the request sent an
+     * array/object where a scalar belongs (Request::query can return arrays).
+     */
+    private static function scalar(mixed $value): mixed
+    {
+        return is_string($value) || is_int($value) || is_float($value) ? $value : null;
+    }
+
+    /** Strict integer from an untrusted scalar; $default for arrays/garbage. */
+    private static function intValue(mixed $value, int $default): int
+    {
+        $value = self::scalar($value);
+        if ($value === null || $value === '' || ! is_numeric($value)) {
+            return $default;
+        }
+        return (int) $value;
+    }
+
+    /**
+     * Normalize raw HTTP query params into the safe list query. Every value is
+     * cast to the expected scalar type, filters are whitelisted, perPage is
+     * capped at MAX_PER_PAGE and page is clamped to [1, MAX_PAGE] (mirrors Go
+     * ParseListQuery).
+     *
+     * @param array<string,mixed> $raw Request::query()
+     * @return array{page:int,perPage:int,sort:?string,dir:?string,search:string,filters:array<string,string>}
+     */
+    public static function parseListQuery(array $res, array $raw): array
+    {
+        $list = is_array($res['list'] ?? null) ? $res['list'] : [];
+
+        $page = self::intValue($raw['page'] ?? null, 0);
+        $page = max(1, min(self::MAX_PAGE, $page));
+
+        $defaultPerPage = self::intValue($list['perPage'] ?? null, 15);
+        $defaultPerPage = max(1, min(self::MAX_PER_PAGE, $defaultPerPage));
+        $perPage = self::intValue($raw['perPage'] ?? null, 0);
+        $perPage = $perPage > 0 ? $perPage : $defaultPerPage;
+        $perPage = max(1, min(self::MAX_PER_PAGE, $perPage));
+
+        $defaultSort = is_array($list['defaultSort'] ?? null) ? $list['defaultSort'] : [];
+        $sort = self::scalar($raw['sort'] ?? null);
+        $sort = is_string($sort) && $sort !== '' ? $sort : (is_string($defaultSort['field'] ?? null) ? $defaultSort['field'] : null);
+
+        $dir = self::scalar($raw['dir'] ?? null);
+        $dir = in_array($dir, ['asc', 'desc'], true) ? $dir : (in_array($defaultSort['dir'] ?? null, ['asc', 'desc'], true) ? $defaultSort['dir'] : 'asc');
+
+        $search = self::scalar($raw['search'] ?? null);
+        $search = is_string($search) ? $search : (is_int($search) || is_float($search) ? (string) $search : '');
+
+        $allowed = array_column(is_array($list['filters'] ?? null) ? $list['filters'] : [], 'name');
+        $filters = [];
+        foreach (is_array($raw['filters'] ?? null) ? $raw['filters'] : [] as $name => $value) {
+            if (! is_string($name) || ! in_array($name, $allowed, true)) {
+                continue;
+            }
+            // `filters[name][]=x` arrives as an array: take the first scalar,
+            // like the Go adapter's vals[0].
+            while (is_array($value)) {
+                $first = null;
+                foreach ($value as $item) {
+                    if (is_scalar($item)) {
+                        $first = $item;
+                        break;
+                    }
+                }
+                $value = $first;
+            }
+            if (! is_scalar($value) || $value === '') {
+                continue;
+            }
+            $filters[$name] = is_bool($value) ? ($value ? '1' : '0') : (string) $value;
+        }
+
+        return ['page' => $page, 'perPage' => $perPage, 'sort' => $sort, 'dir' => $dir, 'search' => $search, 'filters' => $filters];
     }
 
     private static function quote(string $ident): string
@@ -28,7 +116,9 @@ class QueryBuilder
             array_column(array_filter($res['list']['columns'] ?? [], fn ($c) => ($c['searchable'] ?? false) && !str_contains($c['name'], '.')), 'name')
         ), fn ($s) => self::isValidIdentifier($s)));
 
-        $search = trim((string) ($q['search'] ?? ''));
+        // Untrusted values: scalar() drops arrays before they reach string/SQL
+        // contexts (direct callers may bypass parseListQuery).
+        $search = trim((string) (self::scalar($q['search'] ?? null) ?? ''));
         if ($search !== '' && $searchable) {
             $ors = [];
             foreach ($searchable as $f) {
@@ -41,8 +131,10 @@ class QueryBuilder
         $allowedFilters = [];
         foreach ($res['list']['filters'] ?? [] as $f) $allowedFilters[$f['name']] = $f;
 
-        foreach (($q['filters'] ?? []) as $name => $value) {
-            if (!isset($allowedFilters[$name]) || !self::isValidIdentifier($name) || $value === null || $value === '') continue;
+        foreach (is_array($q['filters'] ?? null) ? $q['filters'] : [] as $name => $value) {
+            if (!is_string($name) || !isset($allowedFilters[$name]) || !self::isValidIdentifier($name)) continue;
+            $value = is_bool($value) ? ($value ? '1' : '0') : self::scalar($value);
+            if ($value === null || $value === '') continue;
             $f = $allowedFilters[$name];
             $col = $table . '.' . self::quote($name);
             if (($f['type'] ?? '') === 'checkbox' || ($f['type'] ?? '') === 'switch') {
@@ -58,17 +150,19 @@ class QueryBuilder
 
         // order by whitelisted sortable
         $orderSql = '';
-        $sort = (string) ($q['sort'] ?? '');
+        $sort = self::scalar($q['sort'] ?? null);
+        $sort = is_string($sort) ? $sort : '';
         if ($sort !== '' && self::isValidIdentifier($sort) && self::isSortable($res, $sort)) {
-            $dir = strtolower((string) ($q['dir'] ?? 'asc')) === 'desc' ? 'DESC' : 'ASC';
+            $dir = strtolower((string) (self::scalar($q['dir'] ?? null) ?? 'asc')) === 'desc' ? 'DESC' : 'ASC';
             $orderSql = ' ORDER BY ' . $table . '.' . self::quote($sort) . " $dir";
         } elseif (($res['list']['defaultSort']['field'] ?? null) && self::isValidIdentifier($res['list']['defaultSort']['field']) && self::isSortable($res, $res['list']['defaultSort']['field'])) {
             $dir = strtolower($res['list']['defaultSort']['dir'] ?? 'asc') === 'desc' ? 'DESC' : 'ASC';
             $orderSql = ' ORDER BY ' . $table . '.' . self::quote($res['list']['defaultSort']['field']) . " $dir";
         }
 
-        $perPage = max(1, (int) ($q['perPage'] ?? 15));
-        $page = max(1, (int) ($q['page'] ?? 1));
+        $perPage = max(1, min(self::MAX_PER_PAGE, self::intValue($q['perPage'] ?? null, 15)));
+        // Capped page: the offset stays an int even for out-of-range input.
+        $page = max(1, min(self::MAX_PAGE, self::intValue($q['page'] ?? null, 1)));
         $offset = ($page - 1) * $perPage;
 
         $sql = "SELECT $table.* FROM $table$whereSql$orderSql LIMIT ? OFFSET ?";

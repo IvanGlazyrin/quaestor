@@ -22,9 +22,16 @@ class AdminController
         return $this->loader->get($resource) ?? abort(404);
     }
 
+    /** Admin route prefix from config - never a hardcoded '/admin'. */
+    private function baseUrl(): string
+    {
+        return QuaestorServiceProvider::baseUrl();
+    }
+
     private function navigation(Request $r): array
     {
-        return $this->loader->navigation('/admin', fn ($perm) => true);
+        // The real Gate decides visibility, the same check the middleware runs.
+        return $this->loader->navigation($this->baseUrl(), fn ($perm) => PermissionMiddleware::allows($perm));
     }
 
     /** Same check as PermissionMiddleware: a missing key is allowed, a declared key goes through Gate. */
@@ -43,19 +50,18 @@ class AdminController
     public function index(Request $r, string $resource)
     {
         $res = $this->resource($resource);
-        $list = $res['list'] ?? [];
-        $q = [
-            'page' => max(1, (int) $r->query('page', 1)),
-            'perPage' => max(1, (int) $r->query('perPage', $list['perPage'] ?? 15)),
-            'sort' => $r->query('sort', $list['defaultSort']['field'] ?? null),
-            'dir' => in_array($r->query('dir'), ['asc', 'desc'], true) ? $r->query('dir') : ($list['defaultSort']['dir'] ?? 'asc'),
-            'search' => $r->query('search', ''),
-            'filters' => $this->safeFilters($r, $list['filters'] ?? []),
-        ];
+        // Request::query() can deliver arrays where scalars are expected;
+        // parseListQuery casts, whitelists and caps every value.
+        $raw = $r->query();
+        $q = QueryBuilder::parseListQuery($res, is_array($raw) ? $raw : []);
 
         $built = QueryBuilder::select($res, $q);
         $records = DB::select($built['sql'], $built['bindings']);
-        $total = (int) (DB::selectOne($built['countSql'], $built['countBindings'])->{'count'} ?? DB::selectOne($built['countSql'], $built['countBindings'])->{'COUNT(*)'} ?? 0);
+        // One COUNT query: the aggregate column is unnamed in the SQL, so the
+        // driver names it (count, COUNT(*), ...). Read the first column value
+        // instead of probing names and re-running the query.
+        $count = (array) (DB::selectOne($built['countSql'], $built['countBindings']) ?? []);
+        $total = (int) ($count[array_key_first($count)] ?? 0);
 
         $perPage = $q['perPage'];
         $recordsArr = array_map(fn ($x) => (array) $x, $records);
@@ -72,9 +78,12 @@ class AdminController
                 'to' => min($total, $q['page'] * $perPage),
             ],
             'query' => $q,
-            'baseUrl' => '/admin/' . $res['resource'],
+            'baseUrl' => $this->baseUrl() . '/' . $res['resource'],
             'navigation' => $this->navigation($r),
+            'permissions' => PermissionMiddleware::granted($res),
             'canManage' => $this->canManage($res),
+            'canView' => PermissionMiddleware::allows($res['permissions']['view'] ?? null)
+                && PermissionMiddleware::allows($res['permissions']['modelView'] ?? null),
             'canCreate' => $this->canDo($res, 'create'),
             'canUpdate' => $this->canDo($res, 'update'),
             'canDelete' => $this->canDo($res, 'delete'),
@@ -84,7 +93,7 @@ class AdminController
     public function create(Request $r, string $resource)
     {
         $res = $this->resource($resource);
-        return Inertia::render('ResourceForm', $this->shared($this->formProps($r, $res, null, 'create', '/admin/' . $res['resource'], 'post')));
+        return Inertia::render('ResourceForm', $this->shared($this->formProps($r, $res, null, 'create', $this->baseUrl() . '/' . $res['resource'], 'post')));
     }
 
     public function edit(Request $r, string $resource, string $id)
@@ -92,7 +101,7 @@ class AdminController
         $res = $this->resource($resource);
         $table = $res['table']; // validated identifier
         $record = (array) (DB::selectOne("SELECT * FROM \"$table\" WHERE id = ? LIMIT 1", [$id]) ?? []);
-        return Inertia::render('ResourceForm', $this->shared($this->formProps($r, $res, $record, 'edit', '/admin/' . $res['resource'] . '/' . $id, 'put')));
+        return Inertia::render('ResourceForm', $this->shared($this->formProps($r, $res, $record, 'edit', $this->baseUrl() . '/' . $res['resource'] . '/' . $id, 'put')));
     }
 
     public function store(Request $r, string $resource)
@@ -107,7 +116,7 @@ class AdminController
         unset($insert['id']);
         $table = $res['table'];
         DB::table($table)->insert($insert);
-        return redirect('/admin/' . $res['resource'])->with('success', $res['label'] . ': создано.');
+        return redirect($this->baseUrl() . '/' . $res['resource'])->with('success', $res['label'] . ': создано.');
     }
 
     public function update(Request $r, string $resource, string $id)
@@ -122,22 +131,29 @@ class AdminController
         unset($update['id']);
         $table = $res['table'];
         DB::table($table)->where('id', $id)->update($update);
-        return redirect('/admin/' . $res['resource'])->with('success', $res['label'] . ': сохранено.');
+        return redirect($this->baseUrl() . '/' . $res['resource'])->with('success', $res['label'] . ': сохранено.');
     }
 
     public function destroy(Request $r, string $resource, string $id)
     {
         $res = $this->resource($resource);
         DB::table($res['table'])->where('id', $id)->delete();
-        return redirect('/admin/' . $res['resource'])->with('success', $res['label'] . ': удалено.');
+        return redirect($this->baseUrl() . '/' . $res['resource'])->with('success', $res['label'] . ': удалено.');
     }
 
     public function bulkDelete(Request $r, string $resource)
     {
         $res = $this->resource($resource);
-        $ids = array_filter(array_map('strval', (array) $r->input('ids', [])));
+        // ids come from the request: only scalars, never nested arrays.
+        $raw = $r->input('ids', []);
+        $ids = [];
+        foreach (is_array($raw) ? $raw : [$raw] as $id) {
+            if (is_scalar($id) && (string) $id !== '') {
+                $ids[] = (string) $id;
+            }
+        }
         if ($ids) DB::table($res['table'])->whereIn('id', $ids)->delete();
-        return redirect('/admin/' . $res['resource'])->with('success', 'Удалено выбранное.');
+        return redirect($this->baseUrl() . '/' . $res['resource'])->with('success', 'Удалено выбранное.');
     }
 
     public function upload(Request $r)
@@ -150,9 +166,18 @@ class AdminController
         }
         $r->validate(['file' => $rules]);
 
-        $disk = (string) $r->input('disk', config('quaestor.uploads.disk', 'public'));
-        $disks = array_keys((array) config('filesystems.disks', []));
-        if ($disks && ! in_array($disk, $disks, true)) {
+        $requested = $r->input('disk');
+        // A non-string disk (disk[]=..., disk=42) is a malformed request, not
+        // "use the default"; silently switching disks would hide it.
+        if ($requested !== null && ! is_string($requested)) {
+            abort(422, 'Unknown upload disk.');
+        }
+        $disk = self::uploadDisk(
+            $requested !== null && $requested !== '' ? $requested : config('quaestor.uploads.disk', 'public'),
+            config('quaestor.uploads.disks'),
+            array_keys((array) config('filesystems.disks', [])),
+        );
+        if ($disk === null) {
             abort(422, 'Unknown upload disk.');
         }
         $path = $r->file('file')->store('admin', $disk);
@@ -166,6 +191,28 @@ class AdminController
         return response()->json($payload);
     }
 
+    /**
+     * Resolve the upload disk. `quaestor.uploads.disks`:
+     * - null: no allowlist, every configured filesystem disk is accepted
+     *   (the previous behavior);
+     * - list: only those disks - an empty list forbids every upload.
+     * A non-string requested disk is rejected too. Null means "not allowed".
+     *
+     * @param array<int,mixed> $filesystemDisks
+     */
+    public static function uploadDisk(mixed $requested, mixed $allowed, array $filesystemDisks): ?string
+    {
+        if ($requested !== null && ! is_string($requested)) {
+            return null;
+        }
+        $disk = is_string($requested) && $requested !== '' ? $requested : 'public';
+        if ($allowed === null || ! is_array($allowed)) {
+            return $filesystemDisks === [] || in_array($disk, $filesystemDisks, true) ? $disk : null;
+        }
+        $disks = array_values(array_filter($allowed, 'is_string'));
+        return in_array($disk, $disks, true) ? $disk : null;
+    }
+
     private function formProps(Request $r, array $res, ?array $record, string $mode, string $submitUrl, string $method): array
     {
         return [
@@ -174,21 +221,12 @@ class AdminController
             'record' => $record,
             'submitUrl' => $submitUrl,
             'method' => $method,
-            'baseUrl' => '/admin/' . $res['resource'],
+            'baseUrl' => $this->baseUrl() . '/' . $res['resource'],
             'navigation' => $this->navigation($r),
+            'permissions' => PermissionMiddleware::granted($res),
             'canManage' => $this->canManage($res),
             'canCreate' => $mode === 'create' && $this->canDo($res, 'create'),
             'canUpdate' => $mode === 'edit' && $this->canDo($res, 'update'),
         ];
-    }
-
-    private function safeFilters(Request $r, array $filters): array
-    {
-        $allowed = array_column($filters, 'name');
-        $out = [];
-        foreach ((array) $r->query('filters', []) as $k => $v) {
-            if (in_array($k, $allowed, true) && $v !== null && $v !== '') $out[$k] = $v;
-        }
-        return $out;
     }
 }

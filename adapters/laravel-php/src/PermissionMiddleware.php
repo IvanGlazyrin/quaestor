@@ -23,11 +23,48 @@ class PermissionMiddleware
             return $next($request);
         }
 
+        // October `requiredPermissions` gate every action of the resource,
+        // before the action key (mirrors the Go reference's requirePermission).
+        if ($res !== null && ! self::requiredAllows($res)) {
+            abort(403);
+        }
+
         if (! self::allowsUnscoped($res, $action, self::gateConfigured())) {
             abort(403);
         }
 
         return $next($request);
+    }
+
+    /**
+     * Every `requiredPermissions` entry must pass. An unresolved resource has
+     * nothing to require (upload/serve endpoints), matching the Go adapter.
+     */
+    public static function requiredAllows(?array $res): bool
+    {
+        foreach ((array) ($res['requiredPermissions'] ?? []) as $required) {
+            if (is_string($required) && $required !== '' && ! self::allows($required)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Declared permission keys the current user holds - the `permissions`
+     * shared prop the UI uses for per-item visibility hints.
+     *
+     * @return list<string>
+     */
+    public static function granted(array $res): array
+    {
+        $out = [];
+        foreach ((array) ($res['permissions'] ?? []) as $key) {
+            if (is_string($key) && $key !== '' && self::allows($key)) {
+                $out[] = $key;
+            }
+        }
+        return array_values(array_unique($out));
     }
 
     /**

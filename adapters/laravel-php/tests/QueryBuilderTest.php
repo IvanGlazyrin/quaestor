@@ -57,4 +57,86 @@ assert(QueryBuilder::isDataField(['type' => 'text', 'readonly' => true]) === fal
 assert(QueryBuilder::isDataField(['type' => 'text', 'disabled' => true]) === false);
 assert(QueryBuilder::isDataField(['type' => 'section']) === false);
 
+/* ---- HTTP list params: untrusted values, caps (SEC-6/SEC-8) ---- */
+
+if (! method_exists(QueryBuilder::class, 'parseListQuery')) {
+    fwrite(STDERR, "RED: QueryBuilder::parseListQuery() is missing - list params are not sanitized\n");
+    exit(1);
+}
+
+$listRes = [
+    'table' => 'todos',
+    'list' => [
+        'perPage' => 20,
+        'defaultSort' => ['field' => 'id', 'dir' => 'desc'],
+        'filters' => [['name' => 'status'], ['name' => 'title']],
+    ],
+];
+
+// A query string can deliver arrays where a scalar is expected; they must
+// never reach string contexts. perPage is capped at 500 and page stays >= 1.
+$q = QueryBuilder::parseListQuery($listRes, [
+    'page' => ['2'],
+    'perPage' => ['10000'],
+    'sort' => ['name'],
+    'dir' => ['desc'],
+    'search' => ['x'],
+    'filters' => ['status' => ['open'], 'title' => ['a', 'b'], 'unknown' => 'x'],
+]);
+assert($q['page'] === 1, 'array page falls back to 1');
+assert($q['perPage'] === 20, 'array perPage falls back to the schema default');
+assert($q['sort'] === 'id', 'array sort falls back to the schema default');
+assert($q['dir'] === 'desc', 'array dir falls back to the schema default');
+assert($q['search'] === '', 'array search falls back to empty');
+assert($q['filters'] === ['status' => 'open', 'title' => 'a'], 'filters keep declared names and the first scalar value');
+
+$q = QueryBuilder::parseListQuery($listRes, ['page' => 3, 'perPage' => 10, 'sort' => 'title', 'dir' => 'asc', 'search' => 'foo']);
+assert($q['page'] === 3);
+assert($q['perPage'] === 10);
+assert($q['sort'] === 'title');
+assert($q['dir'] === 'asc');
+assert($q['search'] === 'foo');
+
+// perPage is capped at 500 (SEC-6).
+$q = QueryBuilder::parseListQuery($listRes, ['page' => '2', 'perPage' => '10000']);
+assert($q['page'] === 2);
+assert($q['perPage'] === 500);
+
+// Non-positive numbers keep the schema/HTTP defaults (mirrors Go ParseListQuery).
+$q = QueryBuilder::parseListQuery($listRes, ['page' => 0, 'perPage' => -5]);
+assert($q['page'] === 1);
+assert($q['perPage'] === 20);
+
+// select() caps again for direct callers and ignores array-valued params.
+$built = QueryBuilder::select($listRes, [
+    'perPage' => 10000,
+    'page' => 2,
+    'sort' => ['x'],
+    'search' => ['x'],
+    'filters' => ['status' => ['open']],
+]);
+assert($built['bindings'][count($built['bindings']) - 2] === 500, 'select caps perPage at 500');
+assert($built['bindings'][count($built['bindings']) - 1] === 500, 'offset uses the capped perPage');
+
+/* ---- page is capped: a huge page must never overflow OFFSET ---- */
+
+// (int) on an out-of-range numeric string wraps to a huge int; without a cap
+// (page - 1) * perPage overflows to a float binding and the SQL driver errors.
+foreach (['99999999999999999999', '1e30', '9223372036854775807', '-9223372036854775808'] as $page) {
+    $built = QueryBuilder::select($listRes, ['page' => $page, 'perPage' => 500]);
+    $offset = $built['bindings'][count($built['bindings']) - 1];
+    assert(is_int($offset), "the offset binding must be an int for page=$page, got " . get_debug_type($offset));
+    assert($offset >= 0, "the offset is never negative for page=$page");
+}
+
+assert(defined(QueryBuilder::class . '::MAX_PAGE'), 'QueryBuilder::MAX_PAGE must exist');
+$q = QueryBuilder::parseListQuery($listRes, ['page' => '99999999999999999999']);
+assert($q['page'] === QueryBuilder::MAX_PAGE, 'a page beyond the cap is clamped, got ' . $q['page']);
+
+$built = QueryBuilder::select($listRes, ['page' => '99999999999999999999', 'perPage' => 500]);
+assert(
+    $built['bindings'][count($built['bindings']) - 1] === (QueryBuilder::MAX_PAGE - 1) * 500,
+    'the offset is computed from the capped page'
+);
+
 echo "OK\n";

@@ -67,8 +67,34 @@ namespace Illuminate\Support\Facades {
         }
     }
 
+    if (! class_exists(DB::class)) {
+        /** Recording DB facade: selectOne() counts calls and pops queued rows. */
+        class DB
+        {
+            public static int $selectOneCalls = 0;
+
+            /** @var list<mixed> Rows returned by successive selectOne() calls. */
+            public static array $selectOneRows = [];
+
+            public static function select(string $sql, array $bindings = []): array
+            {
+                return [];
+            }
+
+            public static function selectOne(string $sql, array $bindings = [])
+            {
+                self::$selectOneCalls++;
+                return array_shift(self::$selectOneRows);
+            }
+        }
+    }
+
     if (! class_exists(Route::class)) {
-        /** Recording Route facade: registrations keep their uri without prefix. */
+        /**
+         * Recording Route facade. Registrations keep their uri unprefixed and
+         * record the group prefix and where() constraints separately, so tests
+         * can assert them (the real Laravel joins them into the route).
+         */
         class Route
         {
             /** @var list<RouteRegistration> */
@@ -76,6 +102,8 @@ namespace Illuminate\Support\Facades {
 
             /** @var list<mixed> */
             private static array $groupMiddleware = [];
+
+            private static mixed $groupPrefix = null;
 
             public static function middleware($middleware): RouteGroup
             {
@@ -89,34 +117,41 @@ namespace Illuminate\Support\Facades {
 
             public static function register(string $method, string $uri, array $middleware): RouteRegistration
             {
-                return new RouteRegistration($method, $uri, $middleware);
+                return new RouteRegistration($method, $uri, $middleware, self::$groupPrefix);
             }
 
-            public static function group(array $middleware, callable $routes): void
+            public static function group(array $middleware, callable $routes, mixed $prefix = null): void
             {
+                $previousMiddleware = self::$groupMiddleware;
+                $previousPrefix = self::$groupPrefix;
                 self::$groupMiddleware = $middleware;
+                self::$groupPrefix = $prefix;
                 try {
                     $routes();
                 } finally {
-                    self::$groupMiddleware = [];
+                    self::$groupMiddleware = $previousMiddleware;
+                    self::$groupPrefix = $previousPrefix;
                 }
             }
         }
 
         class RouteGroup
         {
+            private mixed $prefix = null;
+
             public function __construct(private array $middleware)
             {
             }
 
-            public function prefix(string $prefix): self
+            public function prefix(mixed $prefix): self
             {
+                $this->prefix = $prefix;
                 return $this;
             }
 
             public function group(callable $routes): void
             {
-                Route::group($this->middleware, $routes);
+                Route::group($this->middleware, $routes, $this->prefix);
             }
 
             public function __call($method, $args)
@@ -130,8 +165,15 @@ namespace Illuminate\Support\Facades {
             /** @var list<mixed> */
             public array $middleware;
 
-            public function __construct(public string $method, public string $uri, array $groupMiddleware)
-            {
+            /** @var array<string,string> where() constraints by parameter name. */
+            public array $wheres = [];
+
+            public function __construct(
+                public string $method,
+                public string $uri,
+                array $groupMiddleware,
+                public mixed $prefix = null,
+            ) {
                 $this->middleware = $groupMiddleware;
                 Route::$registered[] = $this;
             }
@@ -144,6 +186,7 @@ namespace Illuminate\Support\Facades {
 
             public function where(string $name, string $expression): self
             {
+                $this->wheres[$name] = $expression;
                 return $this;
             }
         }
@@ -156,6 +199,9 @@ namespace Illuminate\Support {
         {
             public $app;
 
+            /** publishes() calls as [paths, groups] (test observability). */
+            public static array $published = [];
+
             public function __construct($app = null)
             {
                 $this->app = $app;
@@ -163,6 +209,7 @@ namespace Illuminate\Support {
 
             public function publishes(array $paths, $groups = null): void
             {
+                self::$published[] = [$paths, $groups];
             }
 
             public function commands(array $commands): void
@@ -172,7 +219,91 @@ namespace Illuminate\Support {
     }
 }
 
+namespace Illuminate\Console {
+    if (! class_exists(Command::class)) {
+        class Command
+        {
+            public const SUCCESS = 0;
+            public const FAILURE = 1;
+
+            /** Calls made through call() (test observability). */
+            public static array $calls = [];
+
+            /** Lines printed through info()/warn() as [level, message]. */
+            public static array $output = [];
+
+            public function call($command, array $arguments = [])
+            {
+                self::$calls[] = [$command, $arguments];
+                return 0;
+            }
+
+            public function info($message)
+            {
+                self::$output[] = ['info', (string) $message];
+            }
+
+            public function warn($message)
+            {
+                self::$output[] = ['warn', (string) $message];
+            }
+        }
+    }
+}
+
+namespace Inertia {
+    if (! class_exists(Inertia::class)) {
+        class Inertia
+        {
+            /** Shared props recorded in tests; the real class resolves them per request. */
+            public static array $shared = [];
+
+            /** Rendered pages as [component, props] (test observability). */
+            public static array $rendered = [];
+
+            public static function share($key, $value = null): void
+            {
+                if (is_array($key)) {
+                    static::$shared = array_merge(static::$shared, $key);
+                    return;
+                }
+                static::$shared[$key] = $value;
+            }
+
+            public static function render($component, $props = [])
+            {
+                self::$rendered[] = [$component, $props];
+                return $props;
+            }
+        }
+    }
+}
+
 namespace {
+    /**
+     * Assert without stopping: failures are collected and reported by
+     * checkSummary(), so one run shows every broken case in a section.
+     */
+    function check($condition, string $message = ''): void
+    {
+        try {
+            assert($condition, $message === '' ? 'check failed' : $message);
+        } catch (\AssertionError $e) {
+            $GLOBALS['quaestor_check_failures'][] = $e->getMessage();
+        }
+    }
+
+    function checkSummary(): void
+    {
+        $failures = $GLOBALS['quaestor_check_failures'] ?? [];
+        if ($failures !== []) {
+            foreach ($failures as $failure) {
+                fwrite(STDERR, "FAIL: $failure\n");
+            }
+            exit(1);
+        }
+    }
+
     if (! function_exists('app')) {
         function app($abstract = null)
         {
@@ -203,6 +334,22 @@ namespace {
         function public_path($path = ''): string
         {
             $root = rtrim(sys_get_temp_dir(), '/\\');
+            return $path === '' ? $root : $root . DIRECTORY_SEPARATOR . ltrim($path, '/\\');
+        }
+    }
+
+    if (! function_exists('base_path')) {
+        function base_path($path = ''): string
+        {
+            $root = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'quaestor-app';
+            return $path === '' ? $root : $root . DIRECTORY_SEPARATOR . ltrim($path, '/\\');
+        }
+    }
+
+    if (! function_exists('config_path')) {
+        function config_path($path = ''): string
+        {
+            $root = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'quaestor-app' . DIRECTORY_SEPARATOR . 'config';
             return $path === '' ? $root : $root . DIRECTORY_SEPARATOR . ltrim($path, '/\\');
         }
     }

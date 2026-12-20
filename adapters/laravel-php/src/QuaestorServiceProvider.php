@@ -10,6 +10,9 @@ class QuaestorServiceProvider extends ServiceProvider
     /** Resource names SchemaLoader accepts (see SchemaLoader::validate). */
     public const RESOURCE_PATTERN = '[A-Za-z_][A-Za-z0-9_]*';
 
+    /** Default admin route prefix when the config is missing or invalid. */
+    public const DEFAULT_BASE_URL = '/admin';
+
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__ . '/../config/quaestor.php', 'quaestor');
@@ -21,14 +24,68 @@ class QuaestorServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        // UI bundle published locally; nothing to a registry.
-        $this->publishes([__DIR__ . '/../ui/dist' => public_path('vendor/quaestor')], 'quaestor-assets');
+        // Package config and UI bundle are publishable so an app can own them.
+        foreach (self::publishables() as $tag => [$from, $to]) {
+            $this->publishes([$from => $to], $tag);
+        }
 
         if ($this->app->runningInConsole()) {
             $this->commands([AdminInstallCommand::class]);
         }
 
+        // Same version as the per-page props, shared globally so every Inertia
+        // response (including the app's own pages) carries it.
+        if (class_exists(\Inertia\Inertia::class)) {
+            \Inertia\Inertia::share(self::inertiaShared());
+        }
+
         $this->registerRoutes();
+    }
+
+    /**
+     * Publishable paths by tag: the package config and the UI bundle.
+     * Exposed so the test asserts it without a booted framework.
+     *
+     * @return array<string,array{0:string,1:string}> tag => [source, destination]
+     */
+    public static function publishables(): array
+    {
+        return [
+            'quaestor-config' => [__DIR__ . '/../config/quaestor.php', config_path('quaestor.php')],
+            // UI bundle published locally; nothing to a registry.
+            'quaestor-assets' => [__DIR__ . '/../ui/dist', public_path('vendor/quaestor')],
+        ];
+    }
+
+    /**
+     * Props shared with every Inertia response through Inertia::share().
+     * Exposed so the test asserts it without a booted framework.
+     *
+     * @return array<string,int>
+     */
+    public static function inertiaShared(): array
+    {
+        return ['contractVersion' => Contract::VERSION];
+    }
+
+    /**
+     * Normalize a configured admin base URL into a route prefix: exactly one
+     * leading slash, no trailing slash, '' when mounted at the root. An empty
+     * or non-string value falls back to '/admin', mirroring the Go adapter's
+     * baseURL(). Both the route table and the controller props use this.
+     */
+    public static function normalizeBaseUrl(mixed $value): string
+    {
+        if (! is_string($value) || trim($value) === '') {
+            return self::DEFAULT_BASE_URL;
+        }
+        return rtrim('/' . trim(trim($value), '/'), '/');
+    }
+
+    /** Admin route prefix from config - the single source for routes and props. */
+    public static function baseUrl(): string
+    {
+        return self::normalizeBaseUrl(config('quaestor.base_url', self::DEFAULT_BASE_URL));
     }
 
     /**
@@ -53,7 +110,7 @@ class QuaestorServiceProvider extends ServiceProvider
         }
 
         return array_merge($routes, [
-            ['method' => 'get', 'uri' => '{resource}', 'action' => 'index', 'permissions' => ['view']],
+            ['method' => 'get', 'uri' => '{resource}', 'action' => 'index', 'permissions' => ['view', 'modelView']],
             ['method' => 'get', 'uri' => '{resource}/create', 'action' => 'create', 'permissions' => ['manage', 'modelCreate']],
             ['method' => 'get', 'uri' => '{resource}/{id}/edit', 'action' => 'edit', 'permissions' => ['manage', 'modelUpdate']],
             ['method' => 'post', 'uri' => '{resource}', 'action' => 'store', 'permissions' => ['manage', 'modelCreate']],
@@ -66,10 +123,18 @@ class QuaestorServiceProvider extends ServiceProvider
 
     private function registerRoutes(): void
     {
-        $base = config('quaestor.base_url', '/admin');
+        $base = self::baseUrl();
         $dev = $this->app->environment(['local', 'development']);
 
-        Route::middleware(['web'])->prefix($base)->group(function () use ($dev) {
+        // Middleware group from config so apps can add `auth`/permission
+        // middleware; `web` stays the default.
+        $middleware = config('quaestor.middleware', ['web']);
+        $middleware = is_array($middleware) ? array_values(array_filter($middleware, 'is_string')) : [];
+        if ($middleware === []) {
+            $middleware = ['web'];
+        }
+
+        Route::middleware($middleware)->prefix($base)->group(function () use ($dev) {
             foreach (self::routes($dev) as $r) {
                 $route = Route::{$r['method']}($r['uri'], $this->handler($r['action']));
                 foreach ($r['permissions'] as $permission) {
