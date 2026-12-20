@@ -1,8 +1,8 @@
 <script setup lang="ts">
 const backends = [
-  { name: "Laravel", sub: "PHP adapter", state: "partial", hint: "Blade + Inertia" },
-  { name: "Go", sub: "adapter", state: "reference", hint: "net/http + go:embed" },
-  { name: "Rust", sub: "adapter", state: "skeleton", hint: "axum-style" },
+  { name: "Laravel PHP", sub: "adapter", state: "partial", hint: "Blade + Inertia" },
+  { name: "Laravel Go", sub: "adapter", state: "reference", hint: "net/http + go:embed" },
+  { name: "Laravel Rust", sub: "adapter", state: "skeleton", hint: "axum-style" },
 ];
 const stable = [
   { name: "spec/", sub: "resource.schema.json - the shared contract" },
@@ -16,9 +16,9 @@ const stable = [
     <div class="qs-flow-head">
       <h2>Same UI. Any backend.</h2>
       <p>
-        Quaestor keeps the Laravel / October CMS developer experience while the backend switches underneath: the
-        Inertia.js contract and the React UI stay identical, so a Laravel (PHP) app, a Go service and a Rust service
-        serve the same admin panel from the same YAML resources.
+        Quaestor is the October CMS-style admin for the whole Laravel family: the backend switches between Laravel PHP,
+        Laravel Go and Laravel Rust, while the Inertia.js contract and the React UI stay identical. One set of YAML
+        resources serves the same admin panel on every Laravel stack.
       </p>
     </div>
 

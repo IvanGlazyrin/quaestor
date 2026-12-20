@@ -1,12 +1,12 @@
 ---
 layout: home
 titleTemplate: false
-description: "Quaestor - a Laravel / October CMS-style schema-driven admin panel for PHP, Go and Rust backends. One YAML resource gives a full CRUD UI + API with React, shadcn/ui and Inertia.js."
+description: "Quaestor - a Laravel / October CMS-style schema-driven admin panel for Laravel PHP, Laravel Go and Laravel Rust backends. One YAML resource gives a full CRUD UI + API with React, shadcn/ui and Inertia.js."
 
 hero:
   name: Quaestor
   text: Schema-driven admin panel
-  tagline: Laravel / October CMS-style admin from one YAML file per resource - full CRUD UI + API. The React + Inertia.js UI stays the same while the backend switches between Laravel (PHP), Go and Rust adapters.
+  tagline: Laravel / October CMS-style admin from one YAML file per resource - full CRUD UI + API. The React + Inertia.js UI stays the same while the backend switches between Laravel PHP, Laravel Go and Laravel Rust.
   image:
     src: /logo.svg
     alt: Quaestor
@@ -32,8 +32,8 @@ features:
     title: Whitelisted SQL
     details: Table, column, sort and filter names come from trusted YAML and are identifier-checked; every value is a bound parameter.
   - icon: ⚙️
-    title: Go reference adapter
-    details: CRUD controller, permissions, hooks, uploads, relation and pivot manager, CSV import/export, i18n and a dev-only Builder - with PHP (partial) and Rust (skeleton, experimental) adapters alongside.
+    title: Laravel PHP, Go and Rust
+    details: CRUD controller, permissions, hooks, uploads, relation and pivot manager, CSV import/export, i18n and a dev-only Builder - the Go adapter is the reference, with Laravel PHP (partial) and Laravel Rust (skeleton) alongside.
   - icon: 🚀
     title: One YAML, full CRUD
     details: Add a resource file and get list, create, edit, preview, filters, search, sorting and pagination - no controller, no React.
@@ -42,7 +42,7 @@ features:
     details: Every base control comes from shadcn/ui, so the panel fits your design system out of the box.
   - icon: 🧱
     title: Laravel / October-style DX
-    details: Resource YAML, fields, filters, relations and widget aliases follow October CMS (Laravel) conventions - the same developer experience is available for Go and Rust backends.
+    details: Resource YAML, fields, filters, relations and widget aliases follow October CMS (Laravel) conventions - the same developer experience on Laravel PHP, Laravel Go and Laravel Rust.
 ---
 
 <HomeShowcase />
@@ -62,8 +62,9 @@ generates whitelisted SQL and renders the same React UI through Inertia props
 - **UI core** (`packages/ui/`, `@quaestor/ui`) - React + shadcn/ui + Inertia,
   importable as a library entry inside the workspace (the package is private,
   not published) and embeddable as a static bundle for backends.
-- **Adapters** (`adapters/`) - Go (reference), PHP (Laravel, partial) and Rust
-  (skeleton, experimental) implementations of the same contract.
+- **Adapters** (`adapters/`) - Laravel Go (reference), Laravel PHP (partial)
+  and Laravel Rust (skeleton, experimental) implementations of the same
+  contract.
 
 Ready to build your first admin? Start with [Getting started](/getting-started),
 then dive into the [Widgets](/widgets) reference.
