@@ -19,6 +19,8 @@
 #   customMessages     - flashCreate/flashUpdate fall back to flashSave
 #   list.filters       - missing type defaults to `group` (October FilterScope)
 #   list.scopes        - alias for list.filters; filters wins when both exist
+#   options            - a value => label map keeps the author's order (like
+#                        October); the keys below are deliberately unsorted
 resource: articles
 table: articles
 label: Articles
@@ -95,8 +97,9 @@ form:
       rules: "max:255|required"
       emptyOption: "Choose..."
       options:
-        done: Done
-        open: Open
+        zeta: Z
+        alpha: A
+        middle: M
     published_at:
       type: datepicker
       mode: datetime
@@ -160,8 +163,8 @@ form:
       status:
         type: dropdown
         options:
-          draft: Draft
           live: Live
+          draft: Draft
   secondaryTabs:
     Sidebar:
       notes:
@@ -184,7 +187,7 @@ create:
           type: dropdown
           readOnly: false
           readonly: true
-          options: { draft: Draft, live: Live }
+          options: { live: Live, draft: Draft }
         published_at:
           type: datepicker
           mode: datetime
@@ -269,7 +272,7 @@ list:
       label: Status
       default: open
       labelField: display_name
-      options: { closed: Closed, open: Open }
+      options: { omega: O, beta: B }
   scopes:
     ignored:
       type: text

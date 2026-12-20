@@ -52,9 +52,11 @@ of truth - nothing about it is stored in the database.
 | `tabs`          | map of tab title → field map     |
 | `secondaryTabs` | right-sidebar tabs               |
 
-Field schema options are documented on the [Widgets](/widgets) page. A
-`section` field with `collapsible: true` groups the following fields into a
-collapsible accordion block (see [Widgets](/widgets)).
+Field schema options are documented on the [Widgets](/widgets) page. An
+`options` map (`value: label`) keeps the order written in the YAML - the order
+October uses - in every adapter, Go included; options are never re-sorted
+alphabetically. A `section` field with `collapsible: true` groups the following
+fields into a collapsible accordion block (see [Widgets](/widgets)).
 
 ## Contract-only keys
 

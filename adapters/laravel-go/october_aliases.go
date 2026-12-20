@@ -1,8 +1,11 @@
 package laravelgo
 
 import (
+	"reflect"
 	"sort"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // NormalizeRawResource applies October CMS aliases before typed YAML unmarshal.
@@ -282,6 +285,386 @@ func normalizeRawField(name string, in any) map[string]any {
 	return map[string]any{clean: field}
 }
 
+// preserveOptionOrder rewrites October `options` mappings into ordered
+// sequences of {value, label} entries before the YAML document is decoded into
+// Go maps: map[string]any loses mapping order, while October (and the TS and
+// PHP adapters) keep the author's order. The sequence survives both the raw
+// normalization and the typed decode into []Option.
+//
+// The walk follows the typed Resource schema (like unknownResourceKeys), so
+// only real option positions are rewritten: an arbitrary mapping under e.g.
+// `props.options` keeps its mapping shape, matching the TS canon, which only
+// normalizes options on fields, filters and columns. A plain alias is followed
+// in place, so an anchor shared between an options position and a pass-through
+// map is rewritten for both uses; merge values are cloned instead (see
+// walkOptionMerge).
+func preserveOptionOrder(root *yaml.Node) {
+	walkOptionOrder(root, reflect.TypeOf(Resource{}), map[optionVisit]bool{})
+}
+
+type optionVisit struct {
+	node *yaml.Node
+	typ  reflect.Type
+}
+
+var (
+	optionSliceType    = reflect.TypeOf([]Option{})
+	fieldSchemaType    = reflect.TypeOf(FieldSchema{})
+	fieldSchemaMapType = reflect.TypeOf(map[string]FieldSchema{})
+	listSchemaType     = reflect.TypeOf(ListSchema{})
+	filterSliceType    = reflect.TypeOf([]Filter{})
+)
+
+func walkOptionOrder(node *yaml.Node, t reflect.Type, seen map[optionVisit]bool) {
+	node = yamlNodeValue(node)
+	if node == nil {
+		return
+	}
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	visit := optionVisit{node: node, typ: t}
+	if seen[visit] {
+		return
+	}
+	seen[visit] = true
+
+	switch node.Kind {
+	case yaml.AliasNode:
+		walkOptionOrder(node.Alias, t, seen)
+	case yaml.SequenceNode:
+		if t != nil && (t.Kind() == reflect.Slice || t.Kind() == reflect.Array) {
+			for _, child := range node.Content {
+				walkOptionOrder(child, t.Elem(), seen)
+			}
+		}
+	case yaml.MappingNode:
+		switch {
+		case t == nil:
+			return
+		case t.Kind() == reflect.Struct:
+			known := structYAMLFields(t)
+			for i := 0; i+1 < len(node.Content); i += 2 {
+				key, value := node.Content[i], node.Content[i+1]
+				if isYAMLMergeKey(key) { // YAML merge key: the merged keys join this mapping
+					node.Content[i+1] = walkOptionMerge(value, t, seen)
+					continue
+				}
+				if t == fieldSchemaType && key.Value == "form" {
+					walkFieldForm(value, seen)
+					continue
+				}
+				childType, ok := known[key.Value]
+				if !ok && t == listSchemaType && key.Value == "scopes" {
+					// `scopes` is October's alias for `filters` and is normalized
+					// into it before the typed decode.
+					childType, ok = filterSliceType, true
+				}
+				if !ok {
+					continue
+				}
+				if key.Value == "options" && childType == optionSliceType {
+					if seq := optionSequence(value); seq != nil {
+						node.Content[i+1] = seq
+						continue
+					}
+				}
+				walkOptionOrder(value, childType, seen)
+			}
+		case t.Kind() == reflect.Map:
+			for i := 0; i+1 < len(node.Content); i += 2 {
+				if isYAMLMergeKey(node.Content[i]) {
+					node.Content[i+1] = walkOptionMerge(node.Content[i+1], t, seen)
+					continue
+				}
+				walkOptionOrder(node.Content[i+1], t.Elem(), seen)
+			}
+		case t.Kind() == reflect.Slice || t.Kind() == reflect.Array:
+			// October writes name-keyed maps where the contract wants a list
+			// (e.g. `filters:` keyed by filter name); the raw normalizer expands
+			// them, so walk each value as the element type.
+			for i := 0; i+1 < len(node.Content); i += 2 {
+				walkOptionOrder(node.Content[i+1], t.Elem(), seen)
+			}
+		}
+	}
+}
+
+// walkFieldForm walks a repeater/nestedform `form`. October wraps the field map
+// in `fields:` (normalizeRawField unwraps it); otherwise the mapping already is
+// the field map.
+func walkFieldForm(node *yaml.Node, seen map[optionVisit]bool) {
+	if target := yamlNodeValue(node); target != nil && target.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(target.Content); i += 2 {
+			if target.Content[i].Value != "fields" {
+				continue
+			}
+			if fields := yamlNodeValue(target.Content[i+1]); fields != nil && fields.Kind == yaml.MappingNode {
+				walkOptionOrder(target.Content[i+1], fieldSchemaMapType, seen)
+				return
+			}
+		}
+	}
+	walkOptionOrder(node, fieldSchemaMapType, seen)
+}
+
+// walkOptionMerge walks a YAML merge value (an alias or a sequence of aliases)
+// with the type the merged keys will have in the destination mapping. Merged
+// nodes are cloned first, so options inside them are rewritten in the clone: an
+// anchor shared with a pass-through position keeps its original shape.
+func walkOptionMerge(node *yaml.Node, t reflect.Type, seen map[optionVisit]bool) *yaml.Node {
+	resolved := yamlNodeValue(node)
+	if resolved == nil || yamlNodeHasCycle(resolved) {
+		// A recursive merge is rejected by yaml.v3 while decoding ("anchor ...
+		// value contains itself"); leave it untouched so that clean error
+		// surfaces instead of cloning forever.
+		return node
+	}
+	clone := cloneYAMLNode(resolved, map[*yaml.Node]*yaml.Node{})
+	if clone.Kind == yaml.SequenceNode {
+		for _, child := range clone.Content {
+			walkOptionOrder(child, t, seen)
+		}
+		return clone
+	}
+	walkOptionOrder(clone, t, seen)
+	return clone
+}
+
+// cloneYAMLNode deep-copies a node tree and expands aliases into copies of
+// their anchored target (anchors are dropped). A recursive alias reuses the
+// copy of its ancestor instead of looping.
+func cloneYAMLNode(node *yaml.Node, done map[*yaml.Node]*yaml.Node) *yaml.Node {
+	if node == nil {
+		return nil
+	}
+	if copy, ok := done[node]; ok {
+		return copy
+	}
+	if node.Kind == yaml.AliasNode {
+		return cloneYAMLNode(node.Alias, done)
+	}
+	out := &yaml.Node{Kind: node.Kind, Tag: node.Tag, Value: node.Value, Style: node.Style}
+	done[node] = out
+	switch node.Kind {
+	case yaml.MappingNode, yaml.SequenceNode, yaml.DocumentNode:
+		out.Content = make([]*yaml.Node, 0, len(node.Content))
+		for _, child := range node.Content {
+			out.Content = append(out.Content, cloneYAMLNode(child, done))
+		}
+	}
+	return out
+}
+
+// yamlNodeValue resolves alias and document wrappers to the value node.
+func yamlNodeValue(node *yaml.Node) *yaml.Node {
+	for depth := 0; node != nil && depth < 100; depth++ {
+		switch node.Kind {
+		case yaml.AliasNode:
+			node = node.Alias
+		case yaml.DocumentNode:
+			if len(node.Content) == 0 {
+				return nil
+			}
+			node = node.Content[0]
+		default:
+			return node
+		}
+	}
+	return nil
+}
+
+// yamlNodeHasCycle reports whether the node graph reachable from node contains
+// an alias cycle (e.g. `options: &o {<<: *o}`). yaml.v3's decoder rejects such
+// documents with "anchor ... value contains itself"; the rewrite must leave
+// them untouched so that error still surfaces.
+func yamlNodeHasCycle(node *yaml.Node) bool {
+	const (
+		unvisited = iota
+		visiting
+		done
+	)
+	state := map[*yaml.Node]int{}
+	var visit func(*yaml.Node) bool
+	visit = func(n *yaml.Node) bool {
+		if n == nil {
+			return false
+		}
+		switch state[n] {
+		case visiting:
+			return true
+		case done:
+			return false
+		}
+		state[n] = visiting
+		for _, child := range n.Content {
+			if visit(child) {
+				return true
+			}
+		}
+		if n.Kind == yaml.AliasNode && visit(n.Alias) {
+			return true
+		}
+		state[n] = done
+		return false
+	}
+	return visit(node)
+}
+
+// isYAMLMergeKey mirrors yaml.v3's isMerge: a scalar `<<` key (implicit or an
+// explicit !!merge tag).
+func isYAMLMergeKey(node *yaml.Node) bool {
+	return node != nil && node.Kind == yaml.ScalarNode && node.Value == "<<" &&
+		(node.Tag == "" || node.Tag == "!" || node.ShortTag() == "!!merge")
+}
+
+// yamlKeyValue decodes a mapping key the way yaml.v3 resolves it (int, bool,
+// float, ...) and stringifies the result like the map[any]any options path, so
+// `01`, `true` and `1.0` share the id "1" and `0x10` becomes "16".
+func yamlKeyValue(node *yaml.Node) string {
+	resolved := yamlNodeValue(node)
+	if resolved == nil {
+		return ""
+	}
+	var value any
+	if err := resolved.Decode(&value); err != nil {
+		return resolved.Value
+	}
+	return toString(value)
+}
+
+// optionSequence converts an October options mapping (value => label or
+// value => {label, ...}) into the canonical ordered sequence, mirroring
+// normalizeRawOptions. YAML merge keys are expanded with yaml.v3 precedence:
+// explicit entries keep their document order and win, inherited entries follow
+// in merge order (the first mapping of a merge sequence wins). Anything that is
+// not a mapping (an explicit sequence, a scalar options source) is untouched.
+func optionSequence(node *yaml.Node) *yaml.Node {
+	target := yamlNodeValue(node)
+	if target == nil || target.Kind != yaml.MappingNode {
+		return nil
+	}
+	// A duplicate key is an error for yaml.v3 when a mapping decodes into a Go
+	// map ("mapping key ... already defined"). Leave the mapping untouched in
+	// that case so the decoder still reports it instead of silently emitting
+	// both entries.
+	explicit := map[string]bool{}
+	for i := 0; i+1 < len(target.Content); i += 2 {
+		if isYAMLMergeKey(target.Content[i]) {
+			continue
+		}
+		id := yamlKeyValue(target.Content[i])
+		if explicit[id] {
+			return nil
+		}
+		explicit[id] = true
+	}
+	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Line: node.Line, Column: node.Column}
+	for i := 0; i+1 < len(target.Content); i += 2 {
+		key, label := target.Content[i], target.Content[i+1]
+		if isYAMLMergeKey(key) {
+			continue
+		}
+		seq.Content = append(seq.Content, optionEntry(key, label))
+	}
+	for i := 0; i+1 < len(target.Content); i += 2 {
+		if isYAMLMergeKey(target.Content[i]) {
+			if !appendMergedOptions(seq, target.Content[i+1], explicit, map[*yaml.Node]bool{}) {
+				return nil // let yaml.v3 report the recursive/duplicate merge
+			}
+		}
+	}
+	return seq
+}
+
+// appendMergedOptions appends the options a YAML merge adds. A merged mapping's
+// own explicit entries come before its nested merges, and a key that is
+// explicit in the destination (or already inherited) is skipped, matching
+// yaml.v3: explicit keys win and the earlier merge mapping wins. It reports
+// false for a recursive merge or a duplicate key inside one merged mapping;
+// the caller then leaves the mapping untouched so yaml.v3 can report the
+// document error instead of looping or silently picking a value.
+func appendMergedOptions(seq *yaml.Node, node *yaml.Node, emitted map[string]bool, visiting map[*yaml.Node]bool) bool {
+	target := yamlNodeValue(node)
+	if target == nil {
+		return true
+	}
+	if visiting[target] {
+		return false
+	}
+	visiting[target] = true
+	defer delete(visiting, target)
+	switch target.Kind {
+	case yaml.SequenceNode:
+		for _, child := range target.Content {
+			if !appendMergedOptions(seq, child, emitted, visiting) {
+				return false
+			}
+		}
+	case yaml.MappingNode:
+		local := map[string]bool{}
+		for i := 0; i+1 < len(target.Content); i += 2 {
+			key, label := target.Content[i], target.Content[i+1]
+			if isYAMLMergeKey(key) {
+				continue
+			}
+			id := yamlKeyValue(key)
+			if local[id] {
+				return false
+			}
+			local[id] = true
+			if emitted[id] {
+				continue
+			}
+			emitted[id] = true
+			seq.Content = append(seq.Content, optionEntry(key, label))
+		}
+		for i := 0; i+1 < len(target.Content); i += 2 {
+			if isYAMLMergeKey(target.Content[i]) {
+				if !appendMergedOptions(seq, target.Content[i+1], emitted, visiting) {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+// optionEntry builds one canonical {value, label} option from a mapping pair.
+// A mapping label keeps its extra keys and gets `value` injected when missing
+// or null, exactly like normalizeRawOptions; the option value is the decoded
+// key stringified (Go maps decode keys through their YAML type).
+func optionEntry(key, label *yaml.Node) *yaml.Node {
+	entry := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	value := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: yamlKeyValue(key)}
+	if resolved := yamlNodeValue(label); resolved != nil && resolved.Kind == yaml.MappingNode {
+		entry.Content = append(entry.Content, resolved.Content...)
+		for i := 0; i+1 < len(entry.Content); i += 2 {
+			if entry.Content[i].Value != "value" {
+				continue
+			}
+			var existing any
+			if err := entry.Content[i+1].Decode(&existing); err == nil && existing != nil {
+				return entry
+			}
+			entry.Content[i+1] = value // `value: null` falls back to the key
+			return entry
+		}
+		return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: append([]*yaml.Node{
+			{Kind: yaml.ScalarNode, Tag: "!!str", Value: "value"}, value,
+		}, entry.Content...)}
+	}
+	entry.Content = []*yaml.Node{
+		{Kind: yaml.ScalarNode, Tag: "!!str", Value: "value"}, value,
+		{Kind: yaml.ScalarNode, Tag: "!!str", Value: "label"}, label,
+	}
+	return entry
+}
+
+// normalizeRawOptions canonicalizes an October options map into the ordered
+// {value, label} list. A plain Go map carries no order, so its keys are sorted
+// for determinism; an already ordered sequence (rewritten from YAML by
+// preserveOptionOrder) passes through untouched.
 func normalizeRawOptions(in any) any {
 	switch v := in.(type) {
 	case map[string]any:
@@ -305,6 +688,11 @@ func normalizeRawOptions(in any) any {
 		}
 		return out
 	case map[any]any:
+		// Keys are stringified, so distinct keys with the same text (int 1 and
+		// bool true both become "1") collide and the surviving label depends on
+		// Go's randomized map iteration order. The YAML loader never produces
+		// this type (yaml.v3 decodes into map[string]any, and options mappings
+		// arrive as ordered sequences), so it only affects direct callers.
 		keys := make([]string, 0, len(v))
 		values := map[string]any{}
 		for value, label := range v {

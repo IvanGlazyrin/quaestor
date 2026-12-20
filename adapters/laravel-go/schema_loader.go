@@ -95,9 +95,18 @@ func (l *SchemaLoader) Load() error {
 		if err != nil {
 			return fmt.Errorf("schema loader: read %s: %w", path, err)
 		}
-		var raw map[string]any
-		if err := yaml.Unmarshal(data, &raw); err != nil {
+		// Decode through yaml.Node first: a plain map[string]any decode loses
+		// mapping order, and October options maps must keep the author's order.
+		var root yaml.Node
+		if err := yaml.Unmarshal(data, &root); err != nil {
 			return fmt.Errorf("schema loader: parse %s: %w", path, err)
+		}
+		preserveOptionOrder(&root)
+		var raw map[string]any
+		if root.Kind != 0 {
+			if err := root.Decode(&raw); err != nil {
+				return fmt.Errorf("schema loader: parse %s: %w", path, err)
+			}
 		}
 		normalized := NormalizeRawResource(raw)
 		for _, key := range unknownResourceKeys(normalized) {

@@ -95,7 +95,7 @@ list:
 	if name.Type != "select" || name.Span != "auto" || name.ReadOnly || name.Readonly || !name.Required {
 		t.Fatalf("dropdown/span/readOnly/required: %+v", name)
 	}
-	if len(name.Options) != 2 || name.Options[0].Value != "done" || name.Options[1].Label != "Open" {
+	if len(name.Options) != 2 || name.Options[0].Value != "open" || name.Options[1].Label != "Done" {
 		t.Fatalf("dropdown options map: %+v", name.Options)
 	}
 	if name.Rules != "required" {
@@ -117,6 +117,324 @@ list:
 	// October `list.scopes` is an alias for `list.filters`.
 	if res.List == nil || len(res.List.Filters) != 1 || res.List.Filters[0].Name != "active" || res.List.Filters[0].Type != "switch" {
 		t.Fatalf("list.scopes alias: %+v", res.List)
+	}
+}
+
+// TestOptionsPreserveAuthorOrder pins that an options map keeps the order the
+// author wrote (October semantics, matching TS Object.entries and PHP arrays)
+// instead of sorted Go map keys, in every option position: form fields, tabs,
+// secondaryTabs, form pages, filters, columns, relation pivot fields, wrapped
+// repeater forms and the `scopes` alias. Anchors/aliases used as options values
+// are followed, and arbitrary pass-through maps are not rewritten.
+func TestOptionsPreserveAuthorOrder(t *testing.T) {
+	dir := t.TempDir()
+	fixture := `
+resource: ordered
+table: ordered
+label: Ordered
+shared_options: &shared
+  zeta: Z
+  alpha: A
+form:
+  fields:
+    status:
+      type: dropdown
+      options:
+        zeta: Z
+        alpha: A
+        middle: M
+    anchored:
+      type: dropdown
+      options: &local
+        omega: O
+        beta: B
+    anchored_again:
+      type: dropdown
+      options: *local
+    aliased:
+      type: dropdown
+      options: *shared
+    rich:
+      type: dropdown
+      options:
+        second: { label: Two }
+        first: First
+    null_value:
+      type: dropdown
+      options:
+        a: { label: A, value: null }
+    decoded_keys:
+      type: dropdown
+      options:
+        01: Leading
+        true: Bool
+        1.0: Float
+        0x10: Hex
+    merged:
+      <<: &merged_base
+        type: dropdown
+        options: { gamma: G, delta: D }
+    items:
+      type: repeater
+      form:
+        fields:
+          nested:
+            type: dropdown
+            options: { zeta: Z, alpha: A }
+          deeper:
+            type: repeater
+            form:
+              fields:
+                leaf:
+                  type: dropdown
+                  options: { second: S, first: F }
+    tags:
+      type: relation
+      relationManager:
+        kind: belongsToMany
+        relatedTable: tags
+        pivotTable: article_tag
+        pivotForeignKey: article_id
+        pivotRelatedKey: tag_id
+        pivotFields:
+          - name: amount
+            type: number
+            options: { zeta: Z, alpha: A }
+    widget:
+      type: text
+      props:
+        options:
+          keep: mapping
+  tabs:
+    Meta:
+      tabbed:
+        type: dropdown
+        options: { live: Live, draft: Draft }
+  secondaryTabs:
+    Sidebar:
+      aside:
+        type: dropdown
+        options: { second: S, first: F }
+create:
+  form:
+    fields:
+      page:
+        type: dropdown
+        options: { second: S, first: F }
+list:
+  columns:
+    - name: title
+      options: { b: B, a: A }
+  filters:
+    status:
+      type: switch
+      options: { omega: O, beta: B }
+`
+	// `scopes` is normalized into `filters`; its options keep the order too.
+	scoped := `
+resource: scoped
+table: scoped
+label: Scoped
+list:
+  scopes:
+    status:
+      type: switch
+      options: { omega: O, beta: B }
+`
+	for name, data := range map[string]string{"ordered.yaml": fixture, "scoped.yaml": scoped} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loader := NewSchemaLoader(dir, false)
+	if err := loader.Load(); err != nil {
+		t.Fatalf("load ordered options: %v", err)
+	}
+	res, ok := loader.Get("ordered")
+	if !ok {
+		t.Fatal("ordered not loaded")
+	}
+	fields := res.Form.Fields
+	assertOptionValues(t, fields["status"].Options, "zeta", "alpha", "middle")
+	if fields["status"].Options[0].Label != "Z" {
+		t.Fatalf("option label: %+v", fields["status"].Options[0])
+	}
+	assertOptionValues(t, fields["anchored"].Options, "omega", "beta")
+	assertOptionValues(t, fields["anchored_again"].Options, "omega", "beta")
+	assertOptionValues(t, fields["aliased"].Options, "zeta", "alpha")
+	assertOptionValues(t, fields["rich"].Options, "second", "first")
+	if fields["rich"].Options[0].Label != "Two" {
+		t.Fatalf("mapping option label: %+v", fields["rich"].Options[0])
+	}
+	// A null mapping-label value falls back to the option key, like TS/PHP.
+	assertOptionValues(t, fields["null_value"].Options, "a")
+	if fields["null_value"].Options[0].Label != "A" {
+		t.Fatalf("null option value: %+v", fields["null_value"].Options[0])
+	}
+	// Option keys are decoded ("01"/true/1.0 are the number 1, 0x10 is 16),
+	// then stringified like the map[any]any path.
+	assertOptionValues(t, fields["decoded_keys"].Options, "1", "1", "1", "16")
+	assertOptionValues(t, fields["merged"].Options, "gamma", "delta")
+	// October wraps repeater subforms in `fields:`; nested wrappers recurse.
+	assertOptionValues(t, fields["items"].Form["nested"].Options, "zeta", "alpha")
+	assertOptionValues(t, fields["items"].Form["deeper"].Form["leaf"].Options, "second", "first")
+	assertOptionValues(t, fields["tags"].RelationManager.PivotFields[0].Options, "zeta", "alpha")
+	if props, ok := fields["widget"].Props["options"].(map[string]any); !ok || props["keep"] != "mapping" {
+		t.Fatalf("props.options must stay a mapping: %+v", fields["widget"].Props)
+	}
+	assertOptionValues(t, res.Form.Tabs["Meta"]["tabbed"].Options, "live", "draft")
+	assertOptionValues(t, res.Form.SecondaryTabs["Sidebar"]["aside"].Options, "second", "first")
+	assertOptionValues(t, res.Create.Form.Fields["page"].Options, "second", "first")
+	assertOptionValues(t, res.List.Columns[0].Options, "b", "a")
+	assertOptionValues(t, res.List.Filters[0].Options, "omega", "beta")
+
+	scopedRes, ok := loader.Get("scoped")
+	if !ok {
+		t.Fatal("scoped not loaded")
+	}
+	assertOptionValues(t, scopedRes.List.Filters[0].Options, "omega", "beta")
+}
+
+// TestOptionsMergeExpansion pins that a YAML merge key inside an options map is
+// expanded with yaml.v3 precedence (explicit keys win, the earlier mapping of a
+// merge sequence wins) instead of becoming a bogus `<<` option, and that the
+// merged anchor is cloned: a pass-through use of the same anchor keeps its
+// mapping shape.
+func TestOptionsMergeExpansion(t *testing.T) {
+	dir := t.TempDir()
+	fixture := `
+resource: merged
+table: merged
+label: Merged
+common_options: &common
+  zeta: Z
+  alpha: A
+other_options: &other
+  alpha: Other
+  beta: B
+shared_field: &shared_field
+  type: dropdown
+  options: { zeta: Z, alpha: A }
+form:
+  fields:
+    direct:
+      type: dropdown
+      options:
+        <<: *common
+        middle: M
+    overridden:
+      type: dropdown
+      options:
+        <<: *common
+        alpha: Override
+    sequenced:
+      type: dropdown
+      options:
+        <<: [*common, *other]
+        beta: Sequence
+    merged_field:
+      <<: *shared_field
+    passthrough:
+      type: text
+      props:
+        field: *shared_field
+`
+	if err := os.WriteFile(filepath.Join(dir, "merged.yaml"), []byte(fixture), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loader := NewSchemaLoader(dir, false)
+	if err := loader.Load(); err != nil {
+		t.Fatalf("load merged options: %v", err)
+	}
+	res, ok := loader.Get("merged")
+	if !ok {
+		t.Fatal("merged not loaded")
+	}
+	fields := res.Form.Fields
+	// Explicit entries keep their document order, inherited ones follow in
+	// merge order.
+	assertOptionValues(t, fields["direct"].Options, "middle", "zeta", "alpha")
+	assertOptionValues(t, fields["overridden"].Options, "alpha", "zeta")
+	if fields["overridden"].Options[0].Label != "Override" {
+		t.Fatalf("explicit option must win the merge: %+v", fields["overridden"].Options[0])
+	}
+	assertOptionValues(t, fields["sequenced"].Options, "beta", "zeta", "alpha")
+	if fields["sequenced"].Options[0].Label != "Sequence" {
+		t.Fatalf("explicit option must win the merge sequence: %+v", fields["sequenced"].Options[0])
+	}
+	assertOptionValues(t, fields["merged_field"].Options, "zeta", "alpha")
+	if props, ok := fields["passthrough"].Props["field"].(map[string]any); !ok {
+		t.Fatalf("pass-through field must stay a mapping: %+v", fields["passthrough"].Props)
+	} else if options, ok := props["options"].(map[string]any); !ok || options["zeta"] != "Z" {
+		t.Fatalf("merge must not rewrite the shared anchor: %+v", props["options"])
+	}
+}
+
+// TestOptionsRecursiveMergeFailsCleanly pins that a self-referential merge in
+// options is reported by the YAML decoder as a clean load error instead of a
+// stack overflow inside the order rewrite.
+func TestOptionsRecursiveMergeFailsCleanly(t *testing.T) {
+	dir := t.TempDir()
+	fixture := `
+resource: recursive
+table: recursive
+label: Recursive
+form:
+  fields:
+    loop:
+      type: dropdown
+      options: &o
+        <<: *o
+`
+	if err := os.WriteFile(filepath.Join(dir, "recursive.yaml"), []byte(fixture), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := NewSchemaLoader(dir, false).Load()
+	if err == nil {
+		t.Fatal("a recursive merge must fail to load")
+	}
+	if !strings.Contains(err.Error(), "contains itself") {
+		t.Fatalf("want the yaml anchor error, got: %v", err)
+	}
+}
+
+// TestOptionsDuplicateKeyFailsLoad pins that a duplicate key in an options map
+// stays a parse error (yaml.v3 rejects duplicate mapping keys) instead of
+// silently becoming two options.
+func TestOptionsDuplicateKeyFailsLoad(t *testing.T) {
+	dir := t.TempDir()
+	fixture := `
+resource: duplicate
+table: duplicate
+label: Duplicate
+form:
+  fields:
+    status:
+      type: dropdown
+      options:
+        a: First
+        a: Second
+`
+	if err := os.WriteFile(filepath.Join(dir, "duplicate.yaml"), []byte(fixture), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := NewSchemaLoader(dir, false).Load()
+	if err == nil {
+		t.Fatal("duplicate option keys must fail to load")
+	}
+	if !strings.Contains(err.Error(), "already defined") {
+		t.Fatalf("want the yaml duplicate key error, got: %v", err)
+	}
+}
+
+func assertOptionValues(t *testing.T, options []Option, want ...string) {
+	t.Helper()
+	got := make([]string, 0, len(options))
+	for _, option := range options {
+		got = append(got, toString(option.Value))
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("options order = %v, want %v", got, want)
 	}
 }
 

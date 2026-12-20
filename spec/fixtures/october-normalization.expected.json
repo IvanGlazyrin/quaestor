@@ -110,12 +110,12 @@
             "rules": null,
             "options": [
               {
-                "value": "draft",
-                "label": "Draft"
-              },
-              {
                 "value": "live",
                 "label": "Live"
+              },
+              {
+                "value": "draft",
+                "label": "Draft"
               }
             ],
             "mode": null,
@@ -776,12 +776,12 @@
         "nameFrom": "display_name",
         "options": [
           {
-            "value": "closed",
-            "label": "Closed"
+            "value": "omega",
+            "label": "O"
           },
           {
-            "value": "open",
-            "label": "Open"
+            "value": "beta",
+            "label": "B"
           }
         ],
         "emptyOption": null,
@@ -1255,12 +1255,16 @@
         "rules": "max:255|required",
         "options": [
           {
-            "value": "done",
-            "label": "Done"
+            "value": "zeta",
+            "label": "Z"
           },
           {
-            "value": "open",
-            "label": "Open"
+            "value": "alpha",
+            "label": "A"
+          },
+          {
+            "value": "middle",
+            "label": "M"
           }
         ],
         "mode": null,
@@ -2065,12 +2069,12 @@
           "rules": null,
           "options": [
             {
-              "value": "draft",
-              "label": "Draft"
-            },
-            {
               "value": "live",
               "label": "Live"
+            },
+            {
+              "value": "draft",
+              "label": "Draft"
             }
           ],
           "mode": null,
