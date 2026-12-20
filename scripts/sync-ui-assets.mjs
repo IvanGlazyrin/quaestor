@@ -19,7 +19,8 @@
  * with the working tree: same sources means the bundle is current, just built
  * elsewhere. The sourcemap comes from the local build, so it cannot prove the
  * committed bundle was built from the current sources - a source manifest
- * written next to the embedded assets at sync time closes that gap (R26).
+ * written next to the embedded assets at sync time closes that gap (R26), and
+ * its bundle hash also catches a hand-edited JS file.
  */
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
@@ -184,6 +185,17 @@ async function sourcesDigest() {
   return createHash("sha256").update(JSON.stringify(entries)).digest("hex");
 }
 
+/**
+ * Hash of the embedded app bundle as written by sync. The sourcemap fallback
+ * only proves the bundle was built from current sources; this digest also
+ * catches a hand-edited or stale copy of the committed JS itself.
+ */
+async function bundleDigest() {
+  return createHash("sha256")
+    .update(normalize(await readFile(join(target, "quaestor-ui.js"), "utf8")))
+    .digest("hex");
+}
+
 async function copy() {
   if (!(await exists(source))) {
     console.error(`missing build output: ${relative(root, source)}\nrun: npm run build:ui`);
@@ -201,8 +213,12 @@ async function copy() {
   }
   console.log(`synced ${copied} embedded files ${relative(root, source)} -> ${relative(root, target)}`);
   const digest = await sourcesDigest();
+  const bundle = await bundleDigest();
   await mkdir(dirname(manifest), { recursive: true });
-  await writeFile(manifest, `${JSON.stringify({ version: 1, sourcesDigest: digest }, null, 2)}\n`);
+  await writeFile(
+    manifest,
+    `${JSON.stringify({ version: 1, sourcesDigest: digest, bundleDigest: bundle }, null, 2)}\n`,
+  );
   console.log(`wrote ${relative(root, manifest)}`);
 }
 
@@ -254,9 +270,11 @@ async function verify() {
         problems.push(`missing source manifest: ${relative(root, manifest)} (run: npm run build:go-assets)`);
       } else if ((await sourcesDigest()) !== recorded.sourcesDigest) {
         problems.push("embedded UI is stale: sources changed since it was synced (run: npm run build:go-assets)");
+      } else if (typeof recorded.bundleDigest !== "string" || (await bundleDigest()) !== recorded.bundleDigest) {
+        problems.push("embedded UI bundle was modified after sync (run: npm run build:go-assets)");
       } else {
         console.log(
-          `note: ${platformDependent.join(", ")} differ only by platform-specific minification; sources match the synced manifest`,
+          `note: ${platformDependent.join(", ")} differ only by platform-specific minification; sources and bundle match the synced manifest`,
         );
       }
     }
