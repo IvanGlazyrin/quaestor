@@ -2,7 +2,7 @@
 const backends = [
   { name: "Laravel PHP", sub: "adapter", state: "partial", hint: "Blade + Inertia" },
   { name: "Laravel Go", sub: "adapter", state: "reference", hint: "net/http + go:embed" },
-  { name: "Laravel Rust", sub: "adapter", state: "skeleton", hint: "axum-style" },
+  { name: "Laravel Rust", sub: "adapter", state: "soon", hint: "planned: axum + Inertia", soon: true },
 ];
 const stable = [
   { name: "spec/", sub: "resource.schema.json - the shared contract" },
@@ -25,7 +25,13 @@ const stable = [
     <div class="qs-flow-grid">
       <div class="qs-flow-column qs-flow-backends">
         <div class="qs-flow-label">Backend switches</div>
-        <div v-for="(b, i) in backends" :key="b.name" class="qs-backend" :style="{ '--i': i }">
+        <div
+          v-for="(b, i) in backends"
+          :key="b.name"
+          class="qs-backend"
+          :class="{ 'qs-backend-soon': b.soon }"
+          :style="{ '--i': i }"
+        >
           <div class="qs-backend-main">
             <strong>{{ b.name }}</strong>
             <span class="qs-backend-sub">{{ b.sub }}</span>
@@ -35,6 +41,10 @@ const stable = [
             <span class="qs-backend-hint">{{ b.hint }}</span>
           </div>
         </div>
+        <p class="qs-flow-note">
+          Laravel Go is the reference adapter, Laravel PHP is partial, and Laravel Rust is coming soon - the UI and the
+          Inertia.js contract are the same for all three.
+        </p>
       </div>
 
       <div class="qs-flow-arrow" aria-hidden="true">→</div>
@@ -170,8 +180,21 @@ const stable = [
   color: #b4432d;
 }
 
-.qs-badge-skeleton {
-  color: #6b7f4b;
+.qs-badge-soon {
+  color: var(--vp-c-text-3);
+}
+
+.qs-backend-soon {
+  border-style: dashed;
+  opacity: 0.75;
+  animation: none;
+}
+
+.qs-flow-note {
+  margin: 0.6rem 0 0;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--vp-c-text-3);
 }
 
 .qs-stable {

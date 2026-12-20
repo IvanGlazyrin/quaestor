@@ -7,7 +7,7 @@ description: "Schema-driven admin panel for Laravel PHP, Go and Rust in the styl
 hero:
   name: Quaestor
   text: Schema-driven admin panel
-  tagline: Laravel / October CMS-style admin from one YAML file per resource - full CRUD UI + API. The React + Inertia.js UI stays the same while the backend switches between Laravel PHP, Laravel Go and Laravel Rust.
+  tagline: Laravel / October CMS-style admin from one YAML file per resource - full CRUD UI + API. The React + Inertia.js UI stays the same while the backend switches between Laravel PHP, Laravel Go and Laravel Rust (coming soon).
   image:
     src: /logo.svg
     alt: Quaestor
@@ -34,7 +34,7 @@ features:
     details: Table, column, sort and filter names come from trusted YAML and are identifier-checked; every value is a bound parameter.
   - icon: ⚙️
     title: Laravel PHP, Go and Rust
-    details: CRUD controller, permissions, hooks, uploads, relation and pivot manager, CSV import/export, i18n and a dev-only Builder - the Go adapter is the reference, with Laravel PHP (partial) and Laravel Rust (skeleton) alongside.
+    details: CRUD controller, permissions, hooks, uploads, relation and pivot manager, CSV import/export, i18n and a dev-only Builder - the Go adapter is the reference, Laravel PHP is partial, and Laravel Rust is coming soon.
   - icon: 🚀
     title: One YAML, full CRUD
     details: Add a resource file and get list, create, edit, preview, filters, search, sorting and pagination - no controller, no React.
@@ -64,8 +64,7 @@ generates whitelisted SQL and renders the same React UI through Inertia props
   importable as a library entry inside the workspace (the package is private,
   not published) and embeddable as a static bundle for backends.
 - **Adapters** (`adapters/`) - Laravel Go (reference), Laravel PHP (partial)
-  and Laravel Rust (skeleton, experimental) implementations of the same
-  contract.
+  and Laravel Rust (coming soon) implementations of the same contract.
 
 Ready to build your first admin? Start with [Getting started](/getting-started),
 then dive into the [Widgets](/widgets) reference.
