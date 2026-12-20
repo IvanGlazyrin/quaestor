@@ -121,11 +121,15 @@ loader.Reload()           // re-read from disk (dev mode)
 ```go
 mux := http.NewServeMux()
 adapter.RegisterRoutes(mux)
-// or mount the whole handler yourself:
-http.Handle("/admin", adapter.Handler())
+// or mount the whole handler under a prefix - match the bare path and the subtree:
+h := adapter.Handler()
+mux.Handle("/admin", h)
+mux.Handle("/admin/", h)
 ```
 
-See the [Go adapter](/adapters-go#routing) page for the full route list.
+Mount the asset and upload paths as well when you embed the handler this way;
+see the [Go adapter](/adapters-go#routing) page for the full route list and a
+Laravel Go example.
 
 ## Database
 

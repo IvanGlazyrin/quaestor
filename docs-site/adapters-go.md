@@ -14,18 +14,52 @@ prebuilt UI and serves the whole admin panel.
 ## Adapter fields
 
 Every `Adapter` field (`Loader`, `Repo`, `Hooks`, `Perms`, `Dialect`,
-`BaseURL`, `AssetURL`, uploads, `Navigation` / `NavigationFunc`,
+`BaseURL`, `AssetURL`, `InertiaVersion`, uploads, `Navigation` / `NavigationFunc`,
 `NavigationConfig`, `Branding`, `Permissions`, `Locale` / `Translations`,
 `Env`, `Logger`, `Introspector`, `ResourceDir`) is documented with its default
-on the [Configuration](/configuration) page.
+on the [Configuration](/configuration) page, except `InertiaVersion` which is
+described under [Inertia integration](#inertia-integration).
 
 ## Routing
 
 ```go
 mux := http.NewServeMux()
 adapter.RegisterRoutes(mux)   // mount everything on your own mux
-// or: http.Handle("/admin", adapter.Handler())
 ```
+
+`Adapter.Handler()` returns the same routes already wired on a fresh mux, ready
+to mount in another router. A pattern without a trailing wildcard covers only
+the exact path: `http.Handle("/admin", adapter.Handler())` serves `/admin` and
+nothing below it, so `/admin/todos` never reaches the adapter. Mount the whole
+subtree, and mount the asset/upload trees separately because they live outside
+`BaseURL` by default:
+
+```go
+h := adapter.Handler()
+mux.Handle("/admin", h)              // bare base URL (redirects to a resource)
+mux.Handle("/admin/", h)             // every admin page
+mux.Handle("/_quaestor/assets/", h)  // embedded UI bundle
+mux.Handle("/_quaestor/uploads/", h) // local UploadURL (the default)
+```
+
+In Laravel Go the equivalent mounts are:
+
+```go
+route.Handle("/admin", adapter.Handler())
+route.Handle("/admin/{path...}", adapter.Handler())
+route.Handle("/_quaestor/assets/{path...}", adapter.Handler())
+route.Handle("/_quaestor/uploads/{path...}", adapter.Handler()) // local UploadURL (the default)
+```
+
+The upload tree is mounted whenever `UploadURL` is a local path (the default
+`/_quaestor/uploads`); `UploadDir` defaults to a temp directory and does not
+need to be set for uploads to be stored and served.
+
+Keep `AssetURL` and `UploadURL` outside `BaseURL` (the defaults do). Moving
+them under `/admin` makes their `ServeMux` subtree overlap
+`/admin/{resource}/{action}` patterns and registration panics with a pattern
+conflict (pinned by `TestAssetURLUnderBaseURLConflicts`). An absolute
+`UploadURL` (CDN) is not registered locally at all.
 
 | Method       | Path                                            |
 | ------------ | ----------------------------------------------- |
@@ -46,6 +80,40 @@ adapter.RegisterRoutes(mux)   // mount everything on your own mux
 | GET          | `/_quaestor/uploads/{file}`                     |
 | GET          | `/_quaestor/assets/*`                           |
 | GET          | `/admin/builder` (dev only)                     |
+
+## Inertia integration
+
+The adapter implements the Inertia protocol subset the embedded UI needs (see
+[the protocol](https://inertiajs.com/the-protocol)):
+
+- `IsInertia` trusts only `X-Inertia: true`. `X-Requested-With: XMLHttpRequest`
+  is sent by every XHR and does not turn a page route into JSON.
+- Every page and redirect response carries `Vary: X-Inertia` (the same URL
+  serves HTML or JSON); Inertia responses also carry `X-Inertia: true` and
+  `X-Inertia-Version`.
+- Partial reloads are filtered only when `X-Inertia-Partial-Component` equals
+  the rendered component. `X-Inertia-Partial-Data` keeps the listed props,
+  `X-Inertia-Partial-Except` drops them (`except` wins over `data`), and
+  `X-Inertia-Reset` props are always included so the client gets a fresh value.
+- `Adapter.InertiaVersion` (default `"1"`) is the asset version in the page
+  object. A GET Inertia request that sends a different `X-Inertia-Version`
+  receives `409 Conflict` + `X-Inertia-Location` (the full current URL, built
+  from `X-Forwarded-Host`/`X-Forwarded-Proto` when a proxy sets them), and
+  the client performs a full page visit. Requests without the header are
+  served. Bump the version whenever the embedded bundle changes.
+- Redirecting an Inertia request to another host or scheme returns
+  `409 Conflict` + `X-Inertia-Location` instead of `303 Location`; the Inertia
+  client then loads the target as a full page instead of an XHR to a foreign
+  origin. Same-origin redirects stay `303`.
+
+### Mounting inside Laravel Go
+
+Laravel Go ships its own `inertia.Middleware`. Do not stack it around the
+Quaestor handler: two Inertia stacks disagree about the asset version, and each
+`409` points the client at the other stack's version - a reload loop. Either
+mount Quaestor outside that middleware group, or align the versions
+(`Adapter.InertiaVersion` with the middleware's version) and keep exactly one
+source of shared props and root view.
 
 ## Diagnostics
 

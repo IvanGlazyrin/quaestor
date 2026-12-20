@@ -22,6 +22,7 @@ type Adapter struct {
 	Dialect          Dialect
 	AssetURL         string // base URL serving embedded UI (default "/_quaestor/assets")
 	BaseURL          string // default "/admin"
+	InertiaVersion   string // Inertia asset version (default "1", see DefaultInertiaVersion)
 	UploadDir        string
 	UploadURL        string // base URL serving uploaded files (default "/_quaestor/uploads")
 	UploadPermission string // optional permission key checked on POST /admin/upload
@@ -120,8 +121,16 @@ func (a *Adapter) RegisterRoutes(mux *http.ServeMux) {
 	a.warnUnknownHookTargets()
 	base := a.baseURL()
 
+	// GET requests go through the Inertia version guard before the handler:
+	// a stale client must receive its 409 before props are built, because
+	// sharedProps consumes the one-time flash cookie. Mutations are unaffected
+	// (versioning only applies to GET, see versionMismatch).
+	page := func(pattern string, h http.Handler) {
+		mux.Handle(pattern, a.withInertiaVersionGuard(h))
+	}
+
 	// /admin has no dashboard of its own: land on the first resource.
-	mux.Handle("GET "+base, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	page("GET "+base, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if a.Loader != nil {
 			for _, res := range a.Loader.Resources() {
 				http.Redirect(w, r, base+"/"+res.Resource, http.StatusFound)
@@ -131,35 +140,35 @@ func (a *Adapter) RegisterRoutes(mux *http.ServeMux) {
 		http.NotFound(w, r)
 	}))
 
-	mux.Handle("GET "+base+"/{resource}", a.RequireView(a.RequireModel("view", http.HandlerFunc(a.ResourceIndex))))
-	mux.Handle("GET "+base+"/{resource}/create", a.RequireManage(a.RequireModel("create", http.HandlerFunc(a.ResourceCreate))))
-	mux.Handle("GET "+base+"/{resource}/{id}/edit", a.RequireManage(a.RequireModel("update", http.HandlerFunc(a.ResourceEdit))))
-	mux.Handle("GET "+base+"/{resource}/{id}/preview", a.RequireView(a.RequireModel("view", http.HandlerFunc(a.ResourcePreview))))
+	page("GET "+base+"/{resource}", a.RequireView(a.RequireModel("view", http.HandlerFunc(a.ResourceIndex))))
+	page("GET "+base+"/{resource}/create", a.RequireManage(a.RequireModel("create", http.HandlerFunc(a.ResourceCreate))))
+	page("GET "+base+"/{resource}/{id}/edit", a.RequireManage(a.RequireModel("update", http.HandlerFunc(a.ResourceEdit))))
+	page("GET "+base+"/{resource}/{id}/preview", a.RequireView(a.RequireModel("view", http.HandlerFunc(a.ResourcePreview))))
 	a.handleMutation(mux, "POST "+base+"/{resource}", a.RequireManage(a.RequireModel("create", http.HandlerFunc(a.ResourceStore))))
 	a.handleMutation(mux, "PUT "+base+"/{resource}/{id}", a.RequireManage(a.RequireModel("update", http.HandlerFunc(a.ResourceUpdate))))
 	a.handleMutation(mux, "PATCH "+base+"/{resource}/{id}", a.RequireManage(a.RequireModel("update", http.HandlerFunc(a.ResourceUpdate))))
 	a.handleMutation(mux, "DELETE "+base+"/{resource}/{id}", a.RequireManage(a.RequireModel("delete", http.HandlerFunc(a.ResourceDestroy))))
 	a.handleMutation(mux, "POST "+base+"/{resource}/bulk-delete", a.RequireManage(a.RequireModel("delete", http.HandlerFunc(a.ResourceBulkDelete))))
-	mux.Handle("GET "+base+"/{resource}/export", a.RequireView(a.RequireModel("view", http.HandlerFunc(a.ResourceExport))))
+	page("GET "+base+"/{resource}/export", a.RequireView(a.RequireModel("view", http.HandlerFunc(a.ResourceExport))))
 	a.handleMutation(mux, "POST "+base+"/{resource}/import", a.RequireManage(a.RequireModel("create", http.HandlerFunc(a.ResourceImport))))
 	a.handleMutation(mux, "POST "+base+"/upload", http.HandlerFunc(a.Upload))
-	mux.Handle("GET "+base+"/{resource}/{id}/{relation}", a.RequireManage(http.HandlerFunc(a.RelationIndex)))
+	page("GET "+base+"/{resource}/{id}/{relation}", a.RequireManage(http.HandlerFunc(a.RelationIndex)))
 	a.handleMutation(mux, "POST "+base+"/{resource}/{id}/{relation}", a.RequireManage(http.HandlerFunc(a.RelationStore)))
 	a.handleMutation(mux, "PUT "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(http.HandlerFunc(a.RelationUpdate)))
 	a.handleMutation(mux, "DELETE "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(http.HandlerFunc(a.RelationDestroy)))
 	// Only register the local serve route for path-based URLs; an absolute
 	// UploadURL (CDN/domain) is served elsewhere and would panic ServeMux.
 	if up := a.uploadURL(); strings.HasPrefix(up, "/") {
-		mux.Handle("GET "+up+"/{file}", http.HandlerFunc(a.ServeUpload))
+		page("GET "+up+"/{file}", http.HandlerFunc(a.ServeUpload))
 	}
 
 	// static embedded UI assets
 	assetBase := a.assetURL()
-	mux.Handle("GET "+assetBase+"/", http.StripPrefix(assetBase+"/", UIAssetsHandler()))
+	page("GET "+assetBase+"/", http.StripPrefix(assetBase+"/", UIAssetsHandler()))
 
 	// Builder: only in local/development. Guardrail.
 	if a.devMode() {
-		mux.Handle("GET "+base+"/builder", http.HandlerFunc(a.Builder))
+		page("GET "+base+"/builder", http.HandlerFunc(a.Builder))
 		a.RegisterBuilderRoutes(mux)
 	}
 }
@@ -220,7 +229,7 @@ func (a *Adapter) ResourceIndex(w http.ResponseWriter, r *http.Request) {
 		"canDelete":       a.can(r, res.Permissions.Manage) && a.can(r, res.Permissions.ModelDelete),
 		"breadcrumbs":     []map[string]any{{"label": res.Label, "url": base}},
 	})
-	render(w, r, "ResourceIndex", props, a.assetURL())
+	a.render(w, r, "ResourceIndex", props)
 }
 
 // ResourceCreate -> ResourceForm (mode=create).
@@ -240,7 +249,7 @@ func (a *Adapter) ResourceCreate(w http.ResponseWriter, r *http.Request) {
 		"canUpdate":       false,
 		"breadcrumbs":     []map[string]any{{"label": res.Label, "url": base}, {"label": a.localized("Создание", "Create")}},
 	})
-	render(w, r, "ResourceForm", props, a.assetURL())
+	a.render(w, r, "ResourceForm", props)
 }
 
 // ResourceEdit -> ResourceForm (mode=edit).
@@ -275,7 +284,7 @@ func (a *Adapter) ResourceEdit(w http.ResponseWriter, r *http.Request) {
 		"canUpdate":        true,
 		"breadcrumbs":      []map[string]any{{"label": res.Label, "url": base}, {"label": a.localized("Редактирование", "Edit")}},
 	})
-	render(w, r, "ResourceForm", props, a.assetURL())
+	a.render(w, r, "ResourceForm", props)
 }
 
 // ResourcePreview -> ResourceForm (mode=preview, read-only).
@@ -314,7 +323,7 @@ func (a *Adapter) ResourcePreview(w http.ResponseWriter, r *http.Request) {
 		"canUpdate":        false,
 		"breadcrumbs":      []map[string]any{{"label": res.Label, "url": base}, {"label": a.localized("Просмотр", "Preview")}},
 	})
-	render(w, r, "ResourceForm", props, a.assetURL())
+	a.render(w, r, "ResourceForm", props)
 }
 
 // isRecordNotFound reports a missing row from a repository Find: the
@@ -439,10 +448,13 @@ func (a *Adapter) Builder(w http.ResponseWriter, r *http.Request) {
 		"pendingChanges": []any{},
 		"tab":            r.URL.Query().Get("tab"),
 	})
-	render(w, r, "Builder", props, a.assetURL())
+	a.render(w, r, "Builder", props)
 }
 
 func (a *Adapter) respondValidationErrors(w http.ResponseWriter, r *http.Request, errs map[string][]string) {
+	// The body shape depends on X-Inertia (flat first messages for Inertia,
+	// per-field lists for everyone else): shared caches must vary on it.
+	addVary(w, "X-Inertia")
 	if IsInertia(r) {
 		// Inertia expects 422 + {errors} OR 303 redirect with errors in session.
 		w.Header().Set("Content-Type", "application/json")
