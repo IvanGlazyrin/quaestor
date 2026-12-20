@@ -2,9 +2,12 @@ package laravelgo
 
 import (
 	"fmt"
+	"math"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // FlattenFields returns all field schemas across fields + tabs + secondaryTabs.
@@ -132,7 +135,13 @@ func ParseRules(rules string) []Rule {
 		var params []string
 		if i := strings.Index(token, ":"); i >= 0 {
 			name = strings.ToLower(token[:i])
-			params = splitParams(token[i+1:])
+			arg := token[i+1:]
+			if name == "regex" || name == "not_regex" {
+				// The regex body (which may contain commas) is one parameter.
+				params = []string{arg}
+			} else {
+				params = splitParams(arg)
+			}
 		} else {
 			name = strings.ToLower(token)
 		}
@@ -186,15 +195,12 @@ func checkRule(value any, present bool, rule Rule, label string) string {
 			return label + " должно быть строкой."
 		}
 	case "numeric":
-		if !isNumeric(s) {
+		if !isNumericValue(value) {
 			return label + " должно быть числом."
 		}
 	case "integer":
-		if _, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64); err != nil {
-			// accept "1.0"-free integers only
-			if f, e := strconv.ParseFloat(s, 64); e != nil || f != float64(int64(f)) {
-				return label + " должно быть целым числом."
-			}
+		if !isIntegerValue(value) {
+			return label + " должно быть целым числом."
 		}
 	case "boolean":
 		if !isBool(value) {
@@ -209,35 +215,33 @@ func checkRule(value any, present bool, rule Rule, label string) string {
 			return label + " должно быть корректным email."
 		}
 	case "url":
-		if !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "https://") {
+		if !isHTTPURL(s) {
 			return label + " должно быть корректным URL."
 		}
-	case "max":
-		if len(rule.Params) == 0 {
-			return ""
+	case "date":
+		if !isDateString(s) {
+			return label + " должно быть корректной датой."
 		}
-		if n, err := strconv.ParseFloat(rule.Params[0], 64); err == nil {
-			if measureLength(value) > n {
-				return fmt.Sprintf("%s не должно превышать %v.", label, n)
-			}
+	case "max":
+		if n, ok := numericParam(paramAt(rule, 0)); ok && measureLength(value) > n {
+			return fmt.Sprintf("%s не должно превышать %v.", label, n)
 		}
 	case "min":
-		if len(rule.Params) == 0 {
-			return ""
-		}
-		if n, err := strconv.ParseFloat(rule.Params[0], 64); err == nil {
-			if measureLength(value) < n {
-				return fmt.Sprintf("%s должно быть не менее %v.", label, n)
-			}
+		if n, ok := numericParam(paramAt(rule, 0)); ok && measureLength(value) < n {
+			return fmt.Sprintf("%s должно быть не менее %v.", label, n)
 		}
 	case "between":
-		if len(rule.Params) >= 2 {
-			a, _ := strconv.ParseFloat(rule.Params[0], 64)
-			b, _ := strconv.ParseFloat(rule.Params[1], 64)
+		a, okA := numericParam(paramAt(rule, 0))
+		b, okB := numericParam(paramAt(rule, 1))
+		if okA && okB {
 			l := measureLength(value)
 			if l < a || l > b {
 				return fmt.Sprintf("%s должно быть между %v и %v.", label, a, b)
 			}
+		}
+	case "size":
+		if n, ok := numericParam(paramAt(rule, 0)); ok && measureLength(value) != n {
+			return fmt.Sprintf("%s должно быть размером %v.", label, n)
 		}
 	case "in":
 		if !contains(rule.Params, s) {
@@ -253,27 +257,46 @@ func checkRule(value any, present bool, rule Rule, label string) string {
 				return label + " не соответствует формату."
 			}
 		}
+	case "not_regex":
+		if len(rule.Params) >= 1 {
+			if re, err := compileLaravelRegex(rule.Params[0]); err == nil && re.MatchString(s) {
+				return label + " не соответствует формату."
+			}
+		}
 	}
 	return ""
 }
 
-var emailRe = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
+var (
+	emailRe   = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
+	numericRe = regexp.MustCompile(`^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$`)
+	integerRe = regexp.MustCompile(`^[+-]?\d+$`)
+	dateRe    = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$`)
+)
 
 func compileLaravelRegex(pattern string) (*regexp.Regexp, error) {
 	// Laravel regex: regex:/pattern/flags
+	body := pattern
+	flags := ""
 	if strings.HasPrefix(pattern, "/") {
-		// strip trailing /flags
 		rest := pattern[1:]
 		if i := strings.LastIndex(rest, "/"); i >= 0 {
-			body := rest[:i]
-			flags := rest[i+1:]
-			if strings.Contains(flags, "i") {
-				body = "(?i)" + body
-			}
-			return regexp.Compile(body)
+			body = rest[:i]
+			flags = rest[i+1:]
 		}
 	}
-	return regexp.Compile(pattern)
+	var prefix strings.Builder
+	for _, f := range flags {
+		switch f {
+		case 'i':
+			prefix.WriteString("(?i)")
+		case 'm':
+			prefix.WriteString("(?m)")
+		case 's':
+			prefix.WriteString("(?s)")
+		}
+	}
+	return regexp.Compile(prefix.String() + body)
 }
 
 func isEmpty(value any) bool {
@@ -289,9 +312,28 @@ func isEmpty(value any) bool {
 	return false
 }
 
-func isNumeric(s string) bool {
-	_, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	return err == nil && strings.TrimSpace(s) != ""
+func isNumericValue(value any) bool {
+	switch v := value.(type) {
+	case string:
+		return numericRe.MatchString(strings.TrimSpace(v))
+	case float64:
+		return !math.IsNaN(v) && !math.IsInf(v, 0)
+	case int, int64:
+		return true
+	}
+	return false
+}
+
+func isIntegerValue(value any) bool {
+	switch v := value.(type) {
+	case string:
+		return integerRe.MatchString(strings.TrimSpace(v))
+	case float64:
+		return !math.IsNaN(v) && !math.IsInf(v, 0) && v == math.Trunc(v)
+	case int, int64:
+		return true
+	}
+	return false
 }
 
 func isBool(value any) bool {
@@ -299,17 +341,103 @@ func isBool(value any) bool {
 	case bool:
 		return true
 	case string:
-		return v == "0" || v == "1" || v == "true" || v == "false"
-	case int, int64, float64:
-		return true
+		return v == "0" || v == "1"
+	case int:
+		return v == 0 || v == 1
+	case int64:
+		return v == 0 || v == 1
+	case float64:
+		return v == 0 || v == 1
 	}
 	return false
+}
+
+func isLeapYear(year int) bool {
+	return (year%4 == 0 && year%100 != 0) || year%400 == 0
+}
+
+func isDateString(s string) bool {
+	m := dateRe.FindStringSubmatch(strings.TrimSpace(s))
+	if m == nil {
+		return false
+	}
+	year, _ := strconv.Atoi(m[1])
+	month, _ := strconv.Atoi(m[2])
+	day, _ := strconv.Atoi(m[3])
+	hour, minute, second := 0, 0, 0
+	if m[4] != "" {
+		hour, _ = strconv.Atoi(m[4])
+	}
+	if m[5] != "" {
+		minute, _ = strconv.Atoi(m[5])
+	}
+	if m[6] != "" {
+		second, _ = strconv.Atoi(m[6])
+	}
+	if month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59 {
+		return false
+	}
+	days := [...]int{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+	lastDay := days[month-1]
+	if month == 2 && isLeapYear(year) {
+		lastDay = 29
+	}
+	return day >= 1 && day <= lastDay
+}
+
+func isHTTPURL(s string) bool {
+	s = strings.TrimSpace(s)
+	// Internal whitespace never belongs in a URL (parsers silently strip or
+	// encode it, hiding typos).
+	if s == "" || strings.ContainsAny(s, " \t\r\n\v\f") {
+		return false
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return false
+	}
+	if u.Hostname() == "" {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return false
+		}
+	}
+	return true
+}
+
+// paramAt returns the i-th rule parameter, or "" when it is missing.
+func paramAt(rule Rule, i int) string {
+	if i < len(rule.Params) {
+		return rule.Params[i]
+	}
+	return ""
+}
+
+// numericParam parses a rule parameter with the same strict decimal grammar
+// as the numeric value rule; hex, Infinity and NaN are no-ops.
+func numericParam(param string) (float64, bool) {
+	s := strings.TrimSpace(param)
+	if !numericRe.MatchString(s) {
+		return 0, false
+	}
+	n, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+		return 0, false
+	}
+	return n, true
 }
 
 func measureLength(value any) float64 {
 	switch v := value.(type) {
 	case string:
-		return float64(len(v))
+		return float64(utf8.RuneCountInString(v))
 	case []any:
 		return float64(len(v))
 	case float64:
@@ -318,6 +446,11 @@ func measureLength(value any) float64 {
 		return float64(v)
 	case int64:
 		return float64(v)
+	case bool:
+		if v {
+			return 1
+		}
+		return 0
 	}
 	return 0
 }
@@ -343,6 +476,9 @@ func toString(value any) string {
 		}
 		return "0"
 	case float64:
+		if !math.IsNaN(v) && !math.IsInf(v, 0) && v == math.Trunc(v) && math.Abs(v) <= 9.007199254740992e15 {
+			return strconv.FormatInt(int64(v), 10)
+		}
 		return strconv.FormatFloat(v, 'f', -1, 64)
 	case int:
 		return strconv.Itoa(v)

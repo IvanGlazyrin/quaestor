@@ -2,7 +2,13 @@
 
 namespace Quaestor\LaravelPhp;
 
-/** Minimal Laravel-style `rules` validation server-side (mirrors UI). */
+/**
+ * Minimal Laravel-style `rules` validation server-side.
+ *
+ * Mirrors packages/ui/src/lib/rules.ts and adapters/laravel-go/validation.go:
+ * the guaranteed common subset and its semantics are documented in
+ * spec/rule-vectors.md and asserted from spec/rule-vectors.json in all stacks.
+ */
 class Validation
 {
     /** @return array<string,array<int,string>> */
@@ -10,10 +16,14 @@ class Validation
     {
         $errors = [];
         foreach (QueryBuilder::flattenFields($form) as $name => $schema) {
-            if (($schema['readonly'] ?? false) || ($schema['hidden'] ?? false)) continue;
+            if (($schema['readonly'] ?? false) || ($schema['readOnly'] ?? false) || ($schema['hidden'] ?? false)) continue;
             $value = $data[$name] ?? null;
             $label = $schema['label'] ?? ucfirst(str_replace('_', ' ', $name));
-            foreach (self::parseRules($schema['rules'] ?? '') as $rule) {
+            $rules = (string) ($schema['rules'] ?? '');
+            if (($schema['required'] ?? false) && !self::hasRule($rules, 'required')) {
+                $rules = $rules === '' ? 'required' : 'required|' . $rules;
+            }
+            foreach (self::parseRules($rules) as $rule) {
                 if ($msg = self::check($value, array_key_exists($name, $data), $rule, $label)) {
                     $errors[$name][] = $msg;
                 }
@@ -29,7 +39,10 @@ class Validation
         foreach (array_filter(array_map('trim', explode('|', $rules))) as $token) {
             if (str_contains($token, ':')) {
                 [$name, $arg] = explode(':', $token, 2);
-                $out[] = ['name' => strtolower($name), 'params' => array_map('trim', explode(',', $arg))];
+                $name = strtolower($name);
+                // Quoted lists keep their commas; a regex body is one parameter.
+                $params = in_array($name, ['regex', 'not_regex'], true) ? [$arg] : self::splitParams($arg);
+                $out[] = ['name' => $name, 'params' => $params];
             } else {
                 $out[] = ['name' => strtolower($token), 'params' => []];
             }
@@ -37,9 +50,41 @@ class Validation
         return $out;
     }
 
+    private static function hasRule(string $rules, string $name): bool
+    {
+        foreach (self::parseRules($rules) as $rule) {
+            if ($rule['name'] === $name) return true;
+        }
+        return false;
+    }
+
+    /** @return array<int,string> */
+    private static function splitParams(string $arg): array
+    {
+        $out = [];
+        $cur = '';
+        $inQuote = false;
+        $len = strlen($arg);
+        for ($i = 0; $i < $len; $i++) {
+            $ch = $arg[$i];
+            if ($ch === '"') {
+                $inQuote = !$inQuote;
+                continue;
+            }
+            if ($ch === ',' && !$inQuote) {
+                $out[] = $cur;
+                $cur = '';
+                continue;
+            }
+            $cur .= $ch;
+        }
+        $out[] = $cur;
+        return array_map('trim', $out);
+    }
+
     private static function check(mixed $value, bool $present, array $rule, string $label): ?string
     {
-        $s = is_scalar($value) ? (string) $value : (is_array($value) ? '' : '');
+        $s = self::stringify($value);
         $name = $rule['name'];
         if ($name === 'required') {
             return (!$present || self::isEmpty($value)) ? "$label обязательно." : null;
@@ -48,30 +93,72 @@ class Validation
         if (self::isEmpty($value)) return null;
 
         switch ($name) {
-            case 'max':
-                if (self::length($value) > (float) ($rule['params'][0] ?? PHP_INT_MAX)) return "$label не должно превышать {$rule['params'][0]}.";
+            case 'string':
+                if (!is_string($value)) return "$label должно быть строкой.";
                 break;
-            case 'min':
-                if (self::length($value) < (float) ($rule['params'][0] ?? 0)) return "$label должно быть не менее {$rule['params'][0]}.";
+            case 'array':
+                if (!is_array($value)) return "$label должно быть массивом.";
                 break;
             case 'numeric':
-                if (!is_numeric($s)) return "$label должно быть числом.";
+                if (!self::isNumericValue($value)) return "$label должно быть числом.";
                 break;
             case 'integer':
-                if (filter_var($s, FILTER_VALIDATE_INT) === false) return "$label должно быть целым числом.";
+                if (!self::isIntegerValue($value)) return "$label должно быть целым числом.";
                 break;
             case 'boolean':
-                // Laravel/October semantics: true, false, 0, 1, "0", "1" (strict).
-                if (!in_array($value, [true, false, 0, 1, '0', '1'], true)) return "$label должно быть булевым.";
+                // Laravel strict semantics: true, false, 0, 1, "0", "1";
+                // JSON 1.0/0.0 arrive as floats and are integral booleans too.
+                if (!self::isBool($value)) return "$label должно быть булевым.";
                 break;
             case 'email':
-                if (!filter_var($s, FILTER_VALIDATE_EMAIL)) return "$label должно быть корректным email.";
+                // D: $ matches only at the very end, like JS/RE2 (no final-newline exception).
+                if (!preg_match('/^[^\s@]+@[^\s@]+\.[^\s@]+$/D', $s)) return "$label должно быть корректным email.";
+                break;
+            case 'url':
+                if (!self::isHttpUrl($s)) return "$label должно быть корректным URL.";
+                break;
+            case 'date':
+                if (!self::isDate($s)) return "$label должно быть корректной датой.";
+                break;
+            case 'max':
+                $n = self::numericParam($rule['params'][0] ?? null);
+                if ($n !== null && self::length($value) > $n) {
+                    return "$label не должно превышать {$rule['params'][0]}.";
+                }
+                break;
+            case 'min':
+                $n = self::numericParam($rule['params'][0] ?? null);
+                if ($n !== null && self::length($value) < $n) {
+                    return "$label должно быть не менее {$rule['params'][0]}.";
+                }
+                break;
+            case 'between':
+                $a = self::numericParam($rule['params'][0] ?? null);
+                $b = self::numericParam($rule['params'][1] ?? null);
+                if ($a !== null && $b !== null) {
+                    $l = self::length($value);
+                    if ($l < $a || $l > $b) return "$label должно быть между $a и $b.";
+                }
+                break;
+            case 'size':
+                $n = self::numericParam($rule['params'][0] ?? null);
+                if ($n !== null && self::length($value) !== $n) {
+                    return "$label должно быть размером {$rule['params'][0]}.";
+                }
                 break;
             case 'in':
                 if (!in_array($s, $rule['params'], true)) return "$label содержит недопустимое значение.";
                 break;
             case 'not_in':
                 if (in_array($s, $rule['params'], true)) return "$label содержит недопустимое значение.";
+                break;
+            case 'regex':
+            case 'not_regex':
+                $re = self::compileRegex($rule['params'][0] ?? '');
+                if ($re === null || @preg_match($re, '') === false) break; // invalid pattern: ignore (parity with TS/Go)
+                $matched = @preg_match($re, $s);
+                if ($name === 'regex' && $matched !== 1) return "$label не соответствует формату.";
+                if ($name === 'not_regex' && $matched === 1) return "$label не соответствует формату.";
                 break;
         }
         return null;
@@ -82,10 +169,128 @@ class Validation
         return $v === null || $v === '' || $v === [] || (is_string($v) && trim($v) === '');
     }
 
+    /** Length used by min/max/between/size: code points, items or the number. */
     private static function length(mixed $v): float
     {
-        if (is_numeric($v)) return (float) $v;
-        if (is_array($v)) return count($v);
-        return (float) strlen((string) $v);
+        if (is_int($v) || is_float($v)) return (float) $v;
+        if (is_array($v)) return (float) count($v);
+        if (is_bool($v)) return $v ? 1.0 : 0.0;
+        if ($v === null) return 0.0;
+        return (float) self::codePoints((string) $v);
+    }
+
+    private static function codePoints(string $s): int
+    {
+        if (function_exists('mb_strlen')) return mb_strlen($s, 'UTF-8');
+        $n = preg_match_all('/./us', $s);
+        return $n === false ? strlen($s) : $n;
+    }
+
+    /** Scalar-to-string form shared with TS/Go for in/not_in and regex. */
+    private static function stringify(mixed $value): string
+    {
+        if ($value === null) return '';
+        if (is_bool($value)) return $value ? '1' : '0';
+        if (is_int($value)) return (string) $value;
+        if (is_float($value)) {
+            if (is_nan($value) || is_infinite($value)) return (string) $value;
+            if ($value == 0.0) return '0';
+            if (floor($value) == $value && abs($value) <= PHP_INT_MAX) return (string) (int) $value;
+            return (string) $value;
+        }
+        if (is_string($value)) return $value;
+        $json = json_encode($value);
+        return $json === false ? '' : $json;
+    }
+
+    private static function isNumericValue(mixed $value): bool
+    {
+        if (is_int($value)) return true;
+        if (is_float($value)) return is_finite($value);
+        if (is_string($value)) {
+            return preg_match('/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/', trim($value)) === 1;
+        }
+        return false;
+    }
+
+    private static function isIntegerValue(mixed $value): bool
+    {
+        if (is_int($value)) return true;
+        if (is_float($value)) return is_finite($value) && floor($value) == $value;
+        if (is_string($value)) return preg_match('/^[+-]?\d+$/', trim($value)) === 1;
+        return false;
+    }
+
+    private static function isHttpUrl(string $s): bool
+    {
+        $s = trim($s);
+        // Internal whitespace never belongs in a URL; parse_url would keep it.
+        if ($s === '' || preg_match('/[ \t\r\n\v\f]/', $s)) return false;
+        $parts = parse_url($s);
+        if ($parts === false || !isset($parts['scheme'], $parts['host']) || $parts['host'] === '') return false;
+        if (!in_array(strtolower($parts['scheme']), ['http', 'https'], true)) return false;
+        if (isset($parts['port']) && ($parts['port'] < 1 || $parts['port'] > 65535)) return false;
+        return true;
+    }
+
+    private static function isBool(mixed $v): bool
+    {
+        if (is_bool($v)) return true;
+        if (is_int($v) || is_float($v)) return $v == 0 || $v == 1;
+        if (is_string($v)) return $v === '0' || $v === '1';
+        return false;
+    }
+
+    /** Rule parameters use the same strict decimal grammar as `numeric`. */
+    private static function numericParam(?string $param): ?float
+    {
+        if ($param === null) return null;
+        $s = trim($param);
+        if (preg_match('/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/', $s) !== 1) return null;
+        $n = (float) $s;
+        return is_finite($n) ? $n : null;
+    }
+
+    /** Canonical date subset: YYYY-MM-DD with an optional HH:MM[:SS] time. */
+    private static function isDate(string $s): bool
+    {
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/', trim($s), $m)) return false;
+        $year = (int) $m[1];
+        $month = (int) $m[2];
+        $day = (int) $m[3];
+        $hour = isset($m[4]) && $m[4] !== '' ? (int) $m[4] : 0;
+        $minute = isset($m[5]) && $m[5] !== '' ? (int) $m[5] : 0;
+        $second = isset($m[6]) && $m[6] !== '' ? (int) $m[6] : 0;
+        if ($month < 1 || $month > 12 || $hour > 23 || $minute > 59 || $second > 59) return false;
+        $days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+        $lastDay = $days[$month - 1];
+        if ($month === 2 && (($year % 4 === 0 && $year % 100 !== 0) || $year % 400 === 0)) $lastDay = 29;
+        return $day >= 1 && $day <= $lastDay;
+    }
+
+    private static function compileRegex(string $pattern): ?string
+    {
+        $body = $pattern;
+        $flags = '';
+        if ($pattern !== '' && $pattern[0] === '/') {
+            $last = strrpos($pattern, '/');
+            if ($last !== false && $last > 0) {
+                $body = substr($pattern, 1, $last - 1);
+                $flags = substr($pattern, $last + 1);
+            }
+        }
+        if ($body === '') return null;
+        $pcreFlags = '';
+        foreach (str_split($flags) as $f) {
+            if (in_array($f, ['i', 'm', 's'], true)) $pcreFlags .= $f;
+        }
+        // D: $ matches only at the very end, like JS/RE2 (no final-newline exception).
+        $pcreFlags .= 'D';
+        // (*UTF) gives code-point semantics without PCRE_UCP, so \d \w \s stay
+        // ASCII exactly like JS RegExp and Go RE2.
+        foreach (['/', '#', '~', '%', '!', '@', ';', '`'] as $d) {
+            if (!str_contains($body, $d)) return $d . '(*UTF)' . $body . $d . $pcreFlags;
+        }
+        return null;
     }
 }
