@@ -14,6 +14,10 @@
   --qs-amber: #d9822b;
   --qs-olive: #6b7f4b;
 
+  /* status badges (BackendFlow) */
+  --qs-badge-ref: #8a4f1f;
+  --qs-badge-part: #9a3523;
+
   /* brand: terracotta */
   --vp-c-brand-1: #b4432d;
   --vp-c-brand-2: #c95a3f;
@@ -27,7 +31,7 @@
   --vp-c-bg-elv: #fffdf8;
   --vp-c-text-1: #2a2119;
   --vp-c-text-2: #574a3c;
-  --vp-c-text-3: #857567;
+  --vp-c-text-3: #6b5b4b;
   --vp-c-divider: #e6dac6;
   --vp-c-border: #d9c9ae;
   --vp-c-gutter: #efe4d2;
@@ -45,7 +49,7 @@
 
   /* hero: no blue - terracotta -> amber -> olive */
   --vp-home-hero-name-color: transparent;
-  --vp-home-hero-name-background: linear-gradient(120deg, #b4432d 15%, #d9822b 55%, #6b7f4b);
+  --vp-home-hero-name-background: linear-gradient(120deg, #b4432d 15%, #b8621b 55%, #6b7f4b);
   --vp-home-hero-image-background-image: linear-gradient(
     -45deg,
     rgba(180, 67, 45, 0.5) 50%,
@@ -69,7 +73,7 @@
   --vp-c-bg-elv: #211b16;
   --vp-c-text-1: #ece2d4;
   --vp-c-text-2: #c0b1a0;
-  --vp-c-text-3: #8f7f70;
+  --vp-c-text-3: #a3937f;
   --vp-c-divider: #372e25;
   --vp-c-border: #42372b;
   --vp-c-gutter: #141110;
@@ -82,6 +86,9 @@
   --vp-button-brand-active-bg: #e07a63;
 
   --vp-home-hero-name-background: linear-gradient(120deg, #f0917c 15%, #e8b060 55%, #a8bd82);
+
+  --qs-badge-ref: #e8a85e;
+  --qs-badge-part: #f0917c;
 
   color-scheme: dark;
 }
@@ -112,6 +119,12 @@
   height: 96px;
   background: linear-gradient(to bottom, transparent, var(--vp-c-bg));
   pointer-events: none;
+  z-index: 0;
+}
+
+.VPHero .container {
+  position: relative;
+  z-index: 1;
 }
 
 .VPFeatures {
@@ -134,6 +147,7 @@
 }
 
 .VPFeatures .VPFeature {
+  border-color: var(--vp-c-divider);
   border-radius: 14px;
   background: var(--vp-c-bg-elv);
   transition:
@@ -174,18 +188,12 @@
   width: 100%;
 }
 
-.vp-doc tr:nth-child(2n) {
-  background: transparent;
-}
-
 .vp-doc th {
   background: var(--vp-c-bg-soft);
-  white-space: nowrap;
 }
 
-.vp-doc td code,
-.vp-doc th code {
-  white-space: nowrap;
+.vp-doc td code {
+  overflow-wrap: anywhere;
 }
 
 .vp-doc .custom-block {

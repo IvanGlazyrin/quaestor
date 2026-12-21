@@ -46,7 +46,8 @@ const rows = [
           <span class="qs-btn">Create</span>
         </div>
         <div class="qs-search">Search…</div>
-        <table>
+        <p class="qs-sr-only">Mock preview of the Todos admin: a table with ID, title and done columns.</p>
+        <table aria-hidden="true">
           <thead>
             <tr>
               <th>ID</th>
@@ -162,20 +163,38 @@ const rows = [
 }
 
 .qs-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
   background: #b4432d;
   color: #fff8f0;
   border-radius: 8px;
   padding: 0.3rem 0.7rem;
-  font-size: 0.78rem;
+  font-size: 0.85rem;
 }
 
 .qs-search {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
   margin: 0.3rem 0.9rem 0.7rem;
   padding: 0.35rem 0.6rem;
   border: 1px solid var(--vp-c-border);
   border-radius: 8px;
   color: var(--vp-c-text-3);
-  font-size: 0.8rem;
+  font-size: 0.85rem;
+}
+
+.qs-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .qs-ui table {
@@ -185,18 +204,29 @@ const rows = [
   font-size: 0.83rem;
 }
 
+/* Reset the global .vp-doc table styles: this is a mock UI, not prose. */
+.qs-ui tr {
+  background: transparent;
+  border: 0;
+}
+
+.qs-ui th,
+.qs-ui td {
+  border: 0;
+  border-bottom: 1px solid var(--vp-c-divider);
+  font-size: 0.83rem;
+}
+
 .qs-ui th {
   text-align: left;
   color: var(--vp-c-text-3);
   font-weight: 500;
   padding: 0.35rem 0.4rem;
-  border-bottom: 1px solid var(--vp-c-divider);
   background: transparent;
 }
 
 .qs-ui td {
   padding: 0.4rem;
-  border-bottom: 1px solid var(--vp-c-divider);
 }
 
 .qs-ui tr:last-child td {
@@ -208,7 +238,7 @@ const rows = [
   width: 26px;
   height: 15px;
   border-radius: 999px;
-  background: var(--vp-c-border);
+  background: #9c8a72;
   position: relative;
 }
 
@@ -220,7 +250,15 @@ const rows = [
   width: 11px;
   height: 11px;
   border-radius: 999px;
-  background: var(--vp-c-bg);
+  background: #fffdf8;
+}
+
+.dark .qs-switch {
+  background: #5a4d40;
+}
+
+.dark .qs-switch::after {
+  background: #c0b1a0;
 }
 
 .qs-switch.on {

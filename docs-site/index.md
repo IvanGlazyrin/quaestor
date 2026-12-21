@@ -7,7 +7,7 @@ description: "Schema-driven admin panel for Laravel PHP, Go and Rust in the styl
 hero:
   name: Quaestor
   text: Schema-driven admin panel
-  tagline: Laravel / October CMS-style admin from one YAML file per resource - full CRUD UI + API. The React + Inertia.js UI stays the same while the backend switches between Laravel PHP, Laravel Go and Laravel Rust (coming soon).
+  tagline: Laravel / October CMS-style admin from one YAML file per resource - full CRUD UI + API. The same React + Inertia.js UI runs on Laravel PHP, Laravel Go and Laravel Rust (coming soon).
   image:
     src: /logo.svg
     alt: Quaestor
@@ -35,9 +35,6 @@ features:
   - icon: ⚙️
     title: Laravel PHP, Go and Rust
     details: CRUD controller, permissions, hooks, uploads, relation and pivot manager, CSV import/export, i18n and a dev-only Builder - the Go adapter is the reference, Laravel PHP is partial, and Laravel Rust is coming soon.
-  - icon: 🚀
-    title: One YAML, full CRUD
-    details: Add a resource file and get list, create, edit, preview, filters, search, sorting and pagination - no controller, no React.
   - icon: 🎨
     title: shadcn/ui
     details: Every base control comes from shadcn/ui, so the panel fits your design system out of the box.
@@ -45,10 +42,6 @@ features:
     title: Laravel / October-style DX
     details: Resource YAML, fields, filters, relations and widget aliases follow October CMS (Laravel) conventions - the same developer experience on Laravel PHP, Laravel Go and Laravel Rust.
 ---
-
-<HomeShowcase />
-
-<BackendFlow />
 
 ## What is Quaestor?
 
@@ -68,7 +61,3 @@ generates whitelisted SQL and renders the same React UI through Inertia props
 
 Ready to build your first admin? Start with [Getting started](/getting-started),
 then dive into the [Widgets](/widgets) reference.
-
----
-
-<small>More projects: <a href="https://ivanglazyrin.github.io/adonis-ai-kit/" target="_blank" rel="noopener noreferrer">Adonis AI Kit</a>.</small>

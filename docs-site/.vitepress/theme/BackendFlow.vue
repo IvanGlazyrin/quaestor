@@ -1,8 +1,25 @@
 <script setup lang="ts">
+import { withBase } from "vitepress";
+
 const backends = [
-  { name: "Laravel PHP", sub: "adapter", state: "partial", hint: "Blade + Inertia" },
-  { name: "Laravel Go", sub: "adapter", state: "reference", hint: "net/http + go:embed" },
-  { name: "Laravel Rust", sub: "adapter", state: "soon", hint: "planned: axum + Inertia", soon: true },
+  { name: "Laravel PHP", sub: "adapter", state: "partial", hint: "Blade + Inertia", href: "/adapters-php", delay: 1 },
+  {
+    name: "Laravel Go",
+    sub: "adapter",
+    state: "reference",
+    hint: "net/http + go:embed",
+    href: "/adapters-go",
+    delay: 0,
+  },
+  {
+    name: "Laravel Rust",
+    sub: "adapter",
+    state: "soon",
+    hint: "planned: axum + Inertia",
+    soon: true,
+    href: "/adapters-rust",
+    delay: 2,
+  },
 ];
 const stable = [
   { name: "spec/", sub: "resource.schema.json - the shared contract" },
@@ -14,7 +31,7 @@ const stable = [
 <template>
   <section class="qs-flow">
     <div class="qs-flow-head">
-      <h2>Same UI. Any backend.</h2>
+      <h2>Same UI. Swap the backend.</h2>
       <p>
         Quaestor is the October CMS-style admin for the whole Laravel family: the backend switches between Laravel PHP,
         Laravel Go and Laravel Rust, while the Inertia.js contract and the React UI stay identical. One set of YAML
@@ -25,26 +42,23 @@ const stable = [
     <div class="qs-flow-grid">
       <div class="qs-flow-column qs-flow-backends">
         <div class="qs-flow-label">Backend switches</div>
-        <div
-          v-for="(b, i) in backends"
+        <a
+          v-for="b in backends"
           :key="b.name"
+          :href="withBase(b.href)"
           class="qs-backend"
-          :class="{ 'qs-backend-soon': b.soon }"
-          :style="{ '--i': i }"
+          :class="{ 'qs-backend-soon': b.soon, 'qs-backend-active': b.state === 'reference' }"
+          :style="{ '--i': b.delay }"
         >
-          <div class="qs-backend-main">
+          <span class="qs-backend-main">
             <strong>{{ b.name }}</strong>
             <span class="qs-backend-sub">{{ b.sub }}</span>
-          </div>
-          <div class="qs-backend-meta">
+          </span>
+          <span class="qs-backend-meta">
             <span class="qs-badge" :class="`qs-badge-${b.state}`">{{ b.state }}</span>
             <span class="qs-backend-hint">{{ b.hint }}</span>
-          </div>
-        </div>
-        <p class="qs-flow-note">
-          Laravel Go is the reference adapter, Laravel PHP is partial, and Laravel Rust is coming soon - the UI and the
-          Inertia.js contract are the same for all three.
-        </p>
+          </span>
+        </a>
       </div>
 
       <div class="qs-flow-arrow" aria-hidden="true">→</div>
@@ -99,7 +113,7 @@ const stable = [
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) auto minmax(0, 1fr) auto minmax(0, 0.75fr);
   align-items: center;
-  gap: 0.75rem;
+  gap: 1rem;
 }
 
 .qs-flow-column {
@@ -116,7 +130,7 @@ const stable = [
 }
 
 .qs-flow-label {
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--vp-c-text-3);
@@ -124,7 +138,7 @@ const stable = [
 }
 
 .qs-flow-arrow {
-  color: var(--vp-c-text-3);
+  color: var(--vp-c-brand-2);
   font-size: 1.1rem;
 }
 
@@ -137,8 +151,14 @@ const stable = [
   padding: 0.55rem 0.7rem;
   margin-bottom: 0.5rem;
   background: var(--vp-c-bg-soft);
-  animation: qs-cycle 9s ease-in-out infinite;
+  color: inherit;
+  text-decoration: none;
+  animation: qs-cycle 6s ease-in-out infinite;
   animation-delay: calc(var(--i) * 3s);
+}
+
+.qs-backend:hover {
+  border-color: var(--vp-c-brand-2);
 }
 
 .qs-backend:last-child {
@@ -153,7 +173,7 @@ const stable = [
 
 .qs-backend-sub,
 .qs-backend-hint {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   color: var(--vp-c-text-3);
 }
 
@@ -164,7 +184,7 @@ const stable = [
 }
 
 .qs-badge {
-  font-size: 0.66rem;
+  font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   border-radius: 999px;
@@ -173,28 +193,21 @@ const stable = [
 }
 
 .qs-badge-reference {
-  color: #a8612a;
+  color: var(--qs-badge-ref);
 }
 
 .qs-badge-partial {
-  color: #b4432d;
+  color: var(--qs-badge-part);
 }
 
 .qs-badge-soon {
-  color: var(--vp-c-text-3);
+  color: var(--vp-c-text-2);
 }
 
 .qs-backend-soon {
   border-style: dashed;
   opacity: 0.75;
   animation: none;
-}
-
-.qs-flow-note {
-  margin: 0.6rem 0 0;
-  font-size: 0.75rem;
-  line-height: 1.5;
-  color: var(--vp-c-text-3);
 }
 
 .qs-stable {
@@ -214,7 +227,7 @@ const stable = [
 
 .qs-stable span,
 .qs-result span {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   color: var(--vp-c-text-3);
 }
 
@@ -230,15 +243,16 @@ const stable = [
   background: var(--vp-c-bg-soft);
 }
 
-/* One backend highlighted at a time: the adapter cycles, the UI does not. */
+/* One backend highlighted at a time: the adapter cycles, the UI does not.
+   Symmetric pulse: bright at 0%, dim at 50%, bright again at 100%.
+   Go (reference) has delay 0, PHP one half-cycle later. */
 @keyframes qs-cycle {
   0%,
-  30% {
+  100% {
     border-color: var(--vp-c-brand-2);
     background: var(--vp-c-bg-elv);
   }
-  34%,
-  100% {
+  50% {
     border-color: var(--vp-c-divider);
     background: var(--vp-c-bg-soft);
   }
@@ -247,6 +261,11 @@ const stable = [
 @media (prefers-reduced-motion: reduce) {
   .qs-backend {
     animation: none;
+  }
+
+  .qs-backend-active {
+    border-color: var(--vp-c-brand-2);
+    background: var(--vp-c-bg-elv);
   }
 }
 
