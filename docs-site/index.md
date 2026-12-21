@@ -40,7 +40,7 @@ features:
     details: Built on shadcn/ui and easy to restyle, so the panel follows your design system.
   - icon: 🧱
     title: Laravel / October-style DX
-    details: Resource YAML, fields, filters, relations and widget aliases follow October CMS (Laravel) conventions - the same developer experience on Laravel PHP, Laravel Go and Laravel Rust.
+    details: Resource YAML, fields, filters, relations and widget aliases follow October CMS (Laravel) conventions - the same developer experience on Laravel PHP, Laravel Go and Laravel Rust (soon).
 ---
 
 ## What is Quaestor?

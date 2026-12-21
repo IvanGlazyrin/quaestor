@@ -178,15 +178,16 @@ const stable = [
   animation-delay: calc(var(--i) * -3s);
 }
 
-.qs-backend:hover,
-.qs-backend:focus-visible {
+.qs-backend:hover {
   /* A ring instead of border-color: the running animation owns border-color
      and would override a plain hover rule. */
   box-shadow: 0 0 0 2px var(--vp-c-brand-2);
 }
 
+/* Keep a real outline: box-shadow disappears in forced-colors mode. */
 .qs-backend:focus-visible {
-  outline: none;
+  outline: 2px solid var(--vp-c-brand-2);
+  outline-offset: 2px;
 }
 
 .qs-backend:last-child {

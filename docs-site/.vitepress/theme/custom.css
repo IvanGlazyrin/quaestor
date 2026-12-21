@@ -127,7 +127,8 @@
   z-index: 1;
 }
 
-.VPFeatures {
+/* Specificity must beat VitePress's scoped `.VPFeatures[data-v-…] { padding: 0 64px }`. */
+.VPHome .VPFeatures {
   padding-top: 64px;
 }
 

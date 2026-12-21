@@ -279,7 +279,8 @@ const rows = [
 }
 
 .dark .qs-switch.on::after {
-  background: #191512;
+  /* Same polarity as the light theme: the knob stays light on the olive track (4.34:1). */
+  background: #fffdf8;
 }
 
 .qs-switch.on::after {
