@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { FormSchema } from "@quaestor/spec";
-import { buildDefaults, defaultFieldValue, dependencyCandidates, fieldDependencyPaths, makeResolver } from "./form-schema";
+import {
+  buildDefaults,
+  defaultFieldValue,
+  dependencyCandidates,
+  fieldDependencyPaths,
+  makeResolver,
+} from "./form-schema";
 import { translate, type TranslationParams } from "@/lib/i18n";
 
 describe("defaultFieldValue", () => {
