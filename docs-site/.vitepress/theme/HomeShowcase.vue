@@ -40,7 +40,7 @@ const rows = [
       </div>
 
       <div class="qs-pane qs-ui">
-        <div class="qs-pane-title" aria-hidden="true"><span class="qs-dot qs-dot-olive" />/admin/todos</div>
+        <div class="qs-pane-title"><span class="qs-dot qs-dot-olive" />/admin/todos</div>
         <div class="qs-toolbar" aria-hidden="true">
           <strong>Todos</strong>
           <span class="qs-btn">Create</span>
