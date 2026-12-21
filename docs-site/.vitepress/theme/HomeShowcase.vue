@@ -40,12 +40,12 @@ const rows = [
       </div>
 
       <div class="qs-pane qs-ui">
-        <div class="qs-pane-title"><span class="qs-dot qs-dot-olive" />/admin/todos</div>
-        <div class="qs-toolbar">
+        <div class="qs-pane-title" aria-hidden="true"><span class="qs-dot qs-dot-olive" />/admin/todos</div>
+        <div class="qs-toolbar" aria-hidden="true">
           <strong>Todos</strong>
           <span class="qs-btn">Create</span>
         </div>
-        <div class="qs-search">Search…</div>
+        <div class="qs-search" aria-hidden="true">Search…</div>
         <p class="qs-sr-only">Mock preview of the Todos admin: a table with ID, title and done columns.</p>
         <table aria-hidden="true">
           <thead>
@@ -70,9 +70,24 @@ const rows = [
 
 <style scoped>
 .qs-showcase {
-  margin: 3.5rem auto 0;
-  max-width: 1152px;
+  /* Same content box as VPHero/VPFeatures/.vp-doc.container on the home page:
+     max-width 1280px with the theme's 24/48/64px responsive padding => 1152px content. */
+  margin: 4rem auto 0;
+  width: 100%;
+  max-width: 1280px;
   padding: 0 24px;
+}
+
+@media (min-width: 640px) {
+  .qs-showcase {
+    padding: 0 48px;
+  }
+}
+
+@media (min-width: 960px) {
+  .qs-showcase {
+    padding: 0 64px;
+  }
 }
 
 .qs-head {
@@ -84,8 +99,6 @@ const rows = [
   font-size: 1.6rem;
   font-weight: 650;
   letter-spacing: -0.02em;
-  border-top: 0;
-  padding-top: 0;
 }
 
 .qs-head p {
@@ -254,15 +267,19 @@ const rows = [
 }
 
 .dark .qs-switch {
-  background: #5a4d40;
+  background: #7a6a57;
 }
 
 .dark .qs-switch::after {
-  background: #c0b1a0;
+  background: #fffdf8;
 }
 
 .qs-switch.on {
   background: #6b7f4b;
+}
+
+.dark .qs-switch.on::after {
+  background: #191512;
 }
 
 .qs-switch.on::after {

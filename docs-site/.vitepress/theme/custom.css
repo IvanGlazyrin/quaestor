@@ -128,7 +128,7 @@
 }
 
 .VPFeatures {
-  padding-top: 40px;
+  padding-top: 64px;
 }
 
 .VPHero .name,
@@ -183,17 +183,23 @@
   border-radius: 0 8px 8px 0;
 }
 
+/* Keep the full-width prose tables, but let every cell (and inline code in it)
+   wrap instead of overflowing the content column that VitePress would scroll. */
 .vp-doc table {
   display: table;
   width: 100%;
+  table-layout: auto;
+}
+
+.vp-doc th,
+.vp-doc td,
+.vp-doc th code,
+.vp-doc td code {
+  overflow-wrap: anywhere;
 }
 
 .vp-doc th {
   background: var(--vp-c-bg-soft);
-}
-
-.vp-doc td code {
-  overflow-wrap: anywhere;
 }
 
 .vp-doc .custom-block {

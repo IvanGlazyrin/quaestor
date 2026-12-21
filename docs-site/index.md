@@ -7,7 +7,7 @@ description: "Schema-driven admin panel for Laravel PHP, Go and Rust in the styl
 hero:
   name: Quaestor
   text: Schema-driven admin panel
-  tagline: Laravel / October CMS-style admin from one YAML file per resource - full CRUD UI + API. The same React + Inertia.js UI runs on Laravel PHP, Laravel Go and Laravel Rust (coming soon).
+  tagline: One YAML file per resource - full CRUD UI + API, the same React + Inertia.js admin on PHP, Go and (soon) Rust.
   image:
     src: /logo.svg
     alt: Quaestor
@@ -37,7 +37,7 @@ features:
     details: CRUD controller, permissions, hooks, uploads, relation and pivot manager, CSV import/export, i18n and a dev-only Builder - the Go adapter is the reference, Laravel PHP is partial, and Laravel Rust is coming soon.
   - icon: 🎨
     title: shadcn/ui
-    details: Every base control comes from shadcn/ui, so the panel fits your design system out of the box.
+    details: Built on shadcn/ui and easy to restyle, so the panel follows your design system.
   - icon: 🧱
     title: Laravel / October-style DX
     details: Resource YAML, fields, filters, relations and widget aliases follow October CMS (Laravel) conventions - the same developer experience on Laravel PHP, Laravel Go and Laravel Rust.
@@ -48,9 +48,8 @@ features:
 Quaestor is a universal admin panel and YAML CRUD generator built around
 declarative resource schemas. A backend adapter reads
 `admin/resources/*.yaml`, validates it against `spec/resource.schema.json`,
-generates whitelisted SQL and renders the same React UI through Inertia props
-
-- the frontend stays completely language-agnostic.
+generates whitelisted SQL and renders the same React UI through Inertia props -
+the frontend stays completely language-agnostic.
 
 - **Spec** (`spec/`) - the shared TypeScript contract and JSON Schema.
 - **UI core** (`packages/ui/`, `@quaestor/ui`) - React + shadcn/ui + Inertia,

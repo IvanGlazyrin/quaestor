@@ -13,8 +13,10 @@ const { frontmatter } = useData();
     <!-- Home page only: the showcase and the backend flow sit right after the hero,
          before the features section, outside the .vp-doc content wrapper. -->
     <template #home-hero-after>
-      <HomeShowcase v-if="frontmatter.layout === 'home'" />
-      <BackendFlow v-if="frontmatter.layout === 'home'" />
+      <template v-if="frontmatter.layout === 'home'">
+        <HomeShowcase />
+        <BackendFlow />
+      </template>
     </template>
   </Layout>
 </template>

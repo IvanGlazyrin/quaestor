@@ -2,13 +2,20 @@
 import { withBase } from "vitepress";
 
 const backends = [
-  { name: "Laravel PHP", sub: "adapter", state: "partial", hint: "Blade + Inertia", href: "/adapters-php", delay: 1 },
+  {
+    name: "Laravel PHP",
+    sub: "adapter",
+    state: "partial",
+    hint: "Blade + Inertia",
+    href: "/adapters-php.html",
+    delay: 1,
+  },
   {
     name: "Laravel Go",
     sub: "adapter",
     state: "reference",
     hint: "net/http + go:embed",
-    href: "/adapters-go",
+    href: "/adapters-go.html",
     delay: 0,
   },
   {
@@ -17,7 +24,7 @@ const backends = [
     state: "soon",
     hint: "planned: axum + Inertia",
     soon: true,
-    href: "/adapters-rust",
+    href: "/adapters-rust.html",
     delay: 2,
   },
 ];
@@ -33,9 +40,8 @@ const stable = [
     <div class="qs-flow-head">
       <h2>Same UI. Swap the backend.</h2>
       <p>
-        Quaestor is the October CMS-style admin for the whole Laravel family: the backend switches between Laravel PHP,
-        Laravel Go and Laravel Rust, while the Inertia.js contract and the React UI stay identical. One set of YAML
-        resources serves the same admin panel on every Laravel stack.
+        The backend switches between PHP, Go and (soon) Rust, while one set of YAML resources, the Inertia.js contract
+        and the React UI stay identical.
       </p>
     </div>
 
@@ -86,9 +92,24 @@ const stable = [
 
 <style scoped>
 .qs-flow {
+  /* Same content box as VPHero/VPFeatures/.vp-doc.container on the home page:
+     max-width 1280px with the theme's 24/48/64px responsive padding => 1152px content. */
   margin: 4rem auto 0;
-  max-width: 1152px;
+  width: 100%;
+  max-width: 1280px;
   padding: 0 24px;
+}
+
+@media (min-width: 640px) {
+  .qs-flow {
+    padding: 0 48px;
+  }
+}
+
+@media (min-width: 960px) {
+  .qs-flow {
+    padding: 0 64px;
+  }
 }
 
 .qs-flow-head {
@@ -100,8 +121,6 @@ const stable = [
   font-size: 1.6rem;
   font-weight: 650;
   letter-spacing: -0.02em;
-  border-top: 0;
-  padding-top: 0;
 }
 
 .qs-flow-head p {
@@ -154,11 +173,20 @@ const stable = [
   color: inherit;
   text-decoration: none;
   animation: qs-cycle 6s ease-in-out infinite;
-  animation-delay: calc(var(--i) * 3s);
+  /* Negative delay starts PHP half a cycle in (dim), so the Go -> PHP handoff
+     is a crossfade instead of a jump from the default styles. */
+  animation-delay: calc(var(--i) * -3s);
 }
 
-.qs-backend:hover {
-  border-color: var(--vp-c-brand-2);
+.qs-backend:hover,
+.qs-backend:focus-visible {
+  /* A ring instead of border-color: the running animation owns border-color
+     and would override a plain hover rule. */
+  box-shadow: 0 0 0 2px var(--vp-c-brand-2);
+}
+
+.qs-backend:focus-visible {
+  outline: none;
 }
 
 .qs-backend:last-child {
@@ -201,12 +229,16 @@ const stable = [
 }
 
 .qs-badge-soon {
-  color: var(--vp-c-text-2);
+  color: var(--vp-c-text-3);
 }
 
 .qs-backend-soon {
+  /* Inactive = dashed outline + muted text, never reduced opacity:
+     text-3 keeps >= 5:1 contrast in both themes. */
   border-style: dashed;
-  opacity: 0.75;
+  border-color: var(--vp-c-border);
+  background: transparent;
+  color: var(--vp-c-text-3);
   animation: none;
 }
 
@@ -215,7 +247,7 @@ const stable = [
   flex-direction: column;
   gap: 0.1rem;
   border-left: 3px solid var(--vp-c-brand-1);
-  border-radius: 6px;
+  border-radius: 10px;
   padding: 0.45rem 0.6rem;
   margin-bottom: 0.5rem;
   background: var(--vp-c-bg-soft);
@@ -245,7 +277,7 @@ const stable = [
 
 /* One backend highlighted at a time: the adapter cycles, the UI does not.
    Symmetric pulse: bright at 0%, dim at 50%, bright again at 100%.
-   Go (reference) has delay 0, PHP one half-cycle later. */
+   Go (reference) starts at 0, PHP is offset by half a cycle via a negative delay. */
 @keyframes qs-cycle {
   0%,
   100% {
