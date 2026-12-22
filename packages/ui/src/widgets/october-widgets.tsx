@@ -22,7 +22,10 @@ export function PartialWidget({ value, name, schema }: WidgetProps) {
   return (
     <div data-partial={stringValue(schema.path)} data-name={name} className="rounded border p-3 text-sm">
       {registered ? (
-        <span>{registered}</span>
+        // The server rendered this partial (Go html/template escapes record
+        // values) and the YAML author already controls the admin, so the markup
+        // is trusted like October's server-rendered partials.
+        <div data-partial-html dangerouslySetInnerHTML={{ __html: registered }} />
       ) : (
         <span className="text-muted-foreground">Partial: {stringValue(schema.path) || schema.widget || name}</span>
       )}

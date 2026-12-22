@@ -201,7 +201,7 @@ form:
 | Type      | Renders                                                                                                | Useful options                                 |
 | --------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
 | `section` | section heading/divider (no data); with `collapsible` it groups the following fields into an accordion | `label`, `comment`, `collapsible`, `collapsed` |
-| `partial` | October partial placeholder + hidden value                                                             | `path`                                         |
+| `partial` | server-rendered partial HTML (when the adapter provides it) + hidden value                             | `path`                                         |
 | `hint`    | read-only help box                                                                                     | `hint`, `comment`, `label`                     |
 | `html`    | HTML shown as text, escaped and never executed (XSS-safe)                                              | `html`                                         |
 | `markup`  | alias of `html`, same text-only rendering                                                              | `html`                                         |
@@ -209,6 +209,14 @@ form:
 
 `section` and `partial` are non-data fields: they are skipped by validation,
 save filtering and column whitelisting.
+
+A `partial` is rendered on the server: the Go adapter resolves `$/` paths
+inside the resource directory and renders the file as a Go `html/template`
+(record values are escaped); a custom renderer can be supplied through
+`Adapter.PartialRenderer`. The rendered markup is shown as HTML - the markup
+comes from the server, not from user input. See
+[October compatibility](/october-compatibility#partials) for the supported
+template subset.
 
 `html` and `markup` display their HTML source as plain text for safety: the
 markup is escaped, not injected into the page, so untrusted values cannot run
