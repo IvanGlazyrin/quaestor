@@ -13,6 +13,9 @@ class QuaestorServiceProvider extends ServiceProvider
     /** Default admin route prefix when the config is missing or invalid. */
     public const DEFAULT_BASE_URL = '/admin';
 
+    /** Default base path serving the bundled UI (mirrors the Go adapter). */
+    public const DEFAULT_ASSETS_URL = '/_quaestor/assets';
+
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__ . '/../config/quaestor.php', 'quaestor');
@@ -24,7 +27,13 @@ class QuaestorServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        // Package config and UI bundle are publishable so an app can own them.
+        // The package root view (quaestor::app) renders the Inertia page and
+        // the UI script/style from the asset route. Apps can override the
+        // namespace view by publishing it into resources/views/vendor.
+        $this->loadViewsFrom(__DIR__ . '/../resources/views', 'quaestor');
+
+        // Package config, root view and UI bundle are publishable so an app
+        // can own them.
         foreach (self::publishables() as $tag => [$from, $to]) {
             $this->publishes([$from => $to], $tag);
         }
@@ -37,14 +46,24 @@ class QuaestorServiceProvider extends ServiceProvider
         // response (including the app's own pages) carries it.
         if (class_exists(\Inertia\Inertia::class)) {
             \Inertia\Inertia::share(self::inertiaShared());
+
+            // The default root view; config('quaestor.root_view') lets an app
+            // point Inertia at its own shell (e.g. a Vite-powered view). Note
+            // that inertia-laravel's middleware calls setRootView() per
+            // request with its own $rootView - an app that wants this shell
+            // must set the same value on HandleInertiaRequests.
+            $rootView = config('quaestor.root_view', 'quaestor::app');
+            if (is_string($rootView) && $rootView !== '') {
+                \Inertia\Inertia::setRootView($rootView);
+            }
         }
 
         $this->registerRoutes();
     }
 
     /**
-     * Publishable paths by tag: the package config and the UI bundle.
-     * Exposed so the test asserts it without a booted framework.
+     * Publishable paths by tag: the package config, the UI bundle and the
+     * root view. Exposed so the test asserts it without a booted framework.
      *
      * @return array<string,array{0:string,1:string}> tag => [source, destination]
      */
@@ -54,6 +73,8 @@ class QuaestorServiceProvider extends ServiceProvider
             'quaestor-config' => [__DIR__ . '/../config/quaestor.php', config_path('quaestor.php')],
             // UI bundle published locally; nothing to a registry.
             'quaestor-assets' => [__DIR__ . '/../ui/dist', public_path('vendor/quaestor')],
+            // Published views let an app customize the root view in place.
+            'quaestor-views' => [__DIR__ . '/../resources/views', resource_path('views/vendor/quaestor')],
         ];
     }
 
@@ -86,6 +107,33 @@ class QuaestorServiceProvider extends ServiceProvider
     public static function baseUrl(): string
     {
         return self::normalizeBaseUrl(config('quaestor.base_url', self::DEFAULT_BASE_URL));
+    }
+
+    /**
+     * Normalize the configured asset base: exactly one leading slash, no
+     * trailing slash, '' when served from the root. An empty or non-string
+     * value falls back to the default, mirroring normalizeBaseUrl().
+     */
+    public static function normalizeAssetsUrl(mixed $value): string
+    {
+        if (! is_string($value) || trim($value) === '') {
+            return self::DEFAULT_ASSETS_URL;
+        }
+        $path = trim(trim($value), '/');
+
+        return $path === '' ? '' : '/' . $path;
+    }
+
+    /** Base path serving the bundled UI - used by the route and the root view. */
+    public static function assetsUrl(): string
+    {
+        return self::normalizeAssetsUrl(config('quaestor.assets_url', self::DEFAULT_ASSETS_URL));
+    }
+
+    /** URL of one file in the bundled UI, e.g. quaestor-ui.js or style.css. */
+    public static function assetUrl(string $file): string
+    {
+        return rtrim(self::assetsUrl(), '/') . '/' . ltrim($file, '/');
     }
 
     /**
@@ -147,12 +195,12 @@ class QuaestorServiceProvider extends ServiceProvider
             }
         });
 
-        // Serve embedded UI assets. resolveAsset() only returns files under
+        // Serve bundled UI assets. resolveAsset() only returns files under
         // ui/dist (anything else is a 404). They are public static files (the
         // same bundle `vendor:publish` copies to public/vendor) and need no
         // session, cookies or CSRF token, so the route deliberately stays
         // outside the `web` group; it carries no authorization to weaken.
-        Route::get('/_quaestor/assets/{path}', function (string $path) {
+        Route::get(self::assetsUrl() . '/{path}', function (string $path) {
             $file = self::resolveAsset(__DIR__ . '/../ui/dist', $path);
             if ($file === null) {
                 abort(404);

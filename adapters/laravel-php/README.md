@@ -14,13 +14,14 @@ implementation; this adapter covers a subset of it.
 | `PermissionMiddleware`    | Per-action string permission keys checked through Laravel's `Gate`                                                                         |
 | `QueryBuilder`            | Whitelisted, parameterized list queries; write columns come from form fields minus read-only/disabled ones                                 |
 | `Validation`              | Server-side subset of Laravel-style `rules` (`required`, `max`, `min`, `numeric`, `integer`, `boolean`, `email`, `in`, `not_in`)           |
-| `AdminInstallCommand`     | `admin:install`: publish the UI tag and scaffold `admin/resources/todos.yaml`                                                              |
-| `QuaestorServiceProvider` | Package registration (config, routes, publish tag, asset route)                                                                            |
+| `AdminInstallCommand`     | `admin:install`: publish the UI tag and root view, scaffold `admin/resources/todos.yaml`                                                   |
+| `QuaestorServiceProvider` | Package registration (config, views, routes, publish tags, asset route, Inertia root view/share)                                           |
 
 Configuration lives in `config/quaestor.php` and is publishable with
 `vendor:publish --tag=quaestor-config`: `resources_path`, `base_url` (default
-`/admin`), `middleware` (route group, default `['web']`) and `uploads.disk` /
-`uploads.disks` / `uploads.max_kb` / `uploads.mimes`.
+`/admin`), `assets_url` (default `/_quaestor/assets`), `root_view` (default
+`quaestor::app`), `middleware` (route group, default `['web']`) and
+`uploads.disk` / `uploads.disks` / `uploads.max_kb` / `uploads.mimes`.
 
 ## What is not implemented
 
@@ -37,9 +38,9 @@ Configuration lives in `config/quaestor.php` and is publishable with
 - **No Builder.** In `local`/`development` a dev-only `GET {base}/builder`
   route renders an empty `Builder` page (`tables: []`); it has no backing
   functionality.
-- **No shipped UI bundle.** `ui/dist` does not exist in this adapter yet, so
-  `vendor:publish --tag=quaestor-assets` has nothing to copy and
-  `/_quaestor/assets/...` returns 404. Add a bundle there to serve it.
+- **No Vite integration.** The package serves its prebuilt UI bundle from the
+  asset route. An app that builds the UI itself (Vite in development) must
+  override the root view - see [Root view](#root-view).
 - **No authorized download route for private upload disks.** Only public
   disks get a direct `url`; private paths must be streamed by the host app.
 
@@ -54,13 +55,68 @@ otherwise be swallowed by `POST {resource}` / `GET {resource}`. The wildcard
 is additionally constrained to `[A-Za-z_][A-Za-z0-9_]*`, the same names
 `SchemaLoader` accepts.
 
-`GET /_quaestor/assets/{path}` serves files from `ui/dist` only: both the
-root and the requested path are `realpath`'d and the result must stay inside
-the root, so `..` traversal, absolute paths, directories and missing files all
-return 404. The assets are public static files (the same bundle
-`vendor:publish` would copy to `public/vendor`), so the route deliberately
-stays outside the `web` group: it carries no authorization, and sessions,
-cookies and CSRF tokens add nothing for a GET-only static file handler.
+`GET {assets_url}/{path}` (default `/_quaestor/assets/{path}`) serves files
+from `ui/dist` only: both the root and the requested path are `realpath`'d and
+the result must stay inside the root, so `..` traversal, absolute paths,
+directories and missing files all return 404. The assets are public static
+files (the same bundle `vendor:publish` would copy to `public/vendor`), so the
+route deliberately stays outside the `web` group: it carries no authorization,
+and sessions, cookies and CSRF tokens add nothing for a GET-only static file
+handler.
+
+## Root view
+
+The package ships `resources/views/app.blade.php` as the Inertia root view and
+registers it as `quaestor::app`:
+
+```blade
+@inertiaHead
+<link rel="stylesheet" href="{{ \Quaestor\LaravelPhp\QuaestorServiceProvider::assetUrl('style.css') }}">
+...
+@inertia
+<script type="module" src="{{ \Quaestor\LaravelPhp\QuaestorServiceProvider::assetUrl('quaestor-ui.js') }}"></script>
+```
+
+The provider calls `Inertia::setRootView(config('quaestor.root_view'))` at boot,
+but `inertia-laravel` v3's middleware sets the root view again on every request
+from `HandleInertiaRequests`. To actually use the package shell, set the same
+value there:
+
+```php
+// app/Http/Middleware/HandleInertiaRequests.php
+protected $rootView = 'quaestor::app';
+```
+
+Overrides, in order of preference:
+
+- `vendor:publish --tag=quaestor-views` copies the view to
+  `resources/views/vendor/quaestor/app.blade.php`; Laravel's view finder prefers
+  it over the package copy. `admin:install` publishes it without `--force`, so
+  your edits survive reinstall.
+- set `root_view` in `config/quaestor.php` (and in the middleware) to your own
+  view. This is the path for Vite: your view can use `@vite` in development and
+  the package asset route in production.
+
+## Install
+
+```json
+{ "require": { "quaestor/laravel-php": "*" } }
+```
+
+```bash
+composer install
+php artisan vendor:publish --tag=quaestor-config   # optional: own the config copy
+php artisan admin:install                          # publishes assets + views, scaffolds admin/resources
+# optional, if you want to customize the root view in place:
+php artisan vendor:publish --tag=quaestor-views
+```
+
+`admin:install` refreshes the published UI bundle (`public/vendor/quaestor`),
+publishes the root view when it is missing, and writes
+`admin/resources/todos.yaml` when that file does not exist yet. The UI is
+served from the package itself at `/_quaestor/assets` (or `assets_url`); set
+the root view in your Inertia middleware (see [Root view](#root-view)) and add
+`auth` to the route group before exposing the admin.
 
 ## Permissions
 
@@ -106,19 +162,6 @@ messages are read from the shared `flash` prop: the adapter redirects with
 must share `flash` (`success` / `error`) from the session or save/delete
 messages never reach the UI.
 
-## Install
-
-```json
-{ "require": { "quaestor/laravel-php": "*" } }
-```
-
-```bash
-composer install
-php artisan vendor:publish --tag=quaestor-config   # optional: own the config copy
-php artisan vendor:publish --tag=quaestor-assets
-php artisan admin:install
-```
-
 ## Tests
 
 The tests are ad-hoc assert scripts (no PHPUnit); run them with assertions
@@ -141,3 +184,7 @@ php -d zend.assertions=1 tests/ServiceProviderTest.php
 `symfony/yaml` is a required dependency (`SchemaLoader` parses YAML with it);
 `SchemaLoaderTest` only skips its YAML parsing section when `vendor/` is not
 installed.
+
+The served UI bundle in `ui/dist` is generated, not hand-written: from the
+repository root run `node scripts/sync-ui-assets.mjs --target=php` after
+`npm run build:ui`, and `--check` to verify it is current.

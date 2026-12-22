@@ -1,17 +1,24 @@
 #!/usr/bin/env node
 /**
- * Copy the built UI bundle into the Go adapter's embedded assets.
+ * Copy the built UI bundle into the adapters' served asset directories.
  *
  * Usage:
- *   node scripts/sync-ui-assets.mjs          # build must exist; copies the served subset of packages/ui/dist -> adapters/laravel-go/ui/dist
- *   node scripts/sync-ui-assets.mjs --check  # exits 1 if the embedded copy differs
+ *   node scripts/sync-ui-assets.mjs [--target=go|php[,go|php]]
+ *   node scripts/sync-ui-assets.mjs --check [--target=go|php[,go|php]]
  *
- * Only files the adapter actually serves are embedded: the app bundle, the
+ * Targets (default: all):
+ *   go  - adapters/laravel-go/ui/dist (embedded by the Go adapter)
+ *   php - adapters/laravel-php/ui/dist (served by the PHP asset route)
+ *
+ * Use --target=php while another track owns the Go tree; --check is read-only
+ * and can always run over every target.
+ *
+ * Only files the adapters actually serve are copied: the app bundle, the
  * stylesheet and static assets such as fonts. The library build (lib/) and
  * sourcemaps stay in the build output and are not committed (R20).
  *
- * The target directory is committed, so CI must rebuild and compare to catch
- * stale embedded assets (P0 #5).
+ * The target directories are committed, so CI must rebuild and compare to
+ * catch stale served assets (P0 #5).
  *
  * Minified output is not byte-reproducible across platforms (esbuild assigns
  * different identifier names on Windows vs Linux), so a byte mismatch on the
@@ -19,7 +26,7 @@
  * with the working tree: same sources means the bundle is current, just built
  * elsewhere. The sourcemap comes from the local build, so it cannot prove the
  * committed bundle was built from the current sources - a source manifest
- * written next to the embedded assets at sync time closes that gap (R26), and
+ * written next to the served assets at sync time closes that gap (R26), and
  * its bundle hash also catches a hand-edited JS file.
  */
 import { createHash } from "node:crypto";
@@ -29,9 +36,34 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const source = resolve(root, "packages/ui/dist");
-const target = resolve(root, "adapters/laravel-go/ui/dist");
-const manifest = resolve(root, "adapters/laravel-go/ui/.source-manifest.json");
-const check = process.argv.includes("--check");
+const args = process.argv.slice(2);
+const check = args.includes("--check");
+
+/** Committed served-asset directories, one per adapter. */
+const TARGETS = [
+  {
+    name: "go",
+    dir: resolve(root, "adapters/laravel-go/ui/dist"),
+    manifest: resolve(root, "adapters/laravel-go/ui/.source-manifest.json"),
+  },
+  {
+    name: "php",
+    dir: resolve(root, "adapters/laravel-php/ui/dist"),
+    manifest: resolve(root, "adapters/laravel-php/ui/.source-manifest.json"),
+  },
+];
+
+const requested = args
+  .filter((arg) => arg.startsWith("--target="))
+  .flatMap((arg) => arg.slice("--target=".length).split(","))
+  .map((name) => name.trim())
+  .filter(Boolean);
+const unknown = requested.filter((name) => !TARGETS.some((target) => target.name === name));
+if (unknown.length > 0) {
+  console.error(`unknown target: ${unknown.join(", ")} (known: ${TARGETS.map((t) => t.name).join(", ")})`);
+  process.exit(2);
+}
+const targets = requested.length > 0 ? TARGETS.filter((target) => requested.includes(target.name)) : TARGETS;
 
 async function walk(dir) {
   const out = [];
@@ -64,13 +96,13 @@ function normalize(text) {
 }
 
 /**
- * Whether a file from packages/ui/dist is embedded in the Go adapter. The Go
- * HTML shell serves quaestor-ui.js and style.css, and style.css references the
- * fonts - everything else (the library build in lib/, sourcemaps) is never
- * served. Expressed as exclusions so future static assets (images, extra
- * fonts, chunks) are embedded automatically instead of silently 404ing.
+ * Whether a file from packages/ui/dist is served by the adapters. The shells
+ * serve quaestor-ui.js and style.css, and style.css references the fonts -
+ * everything else (the library build in lib/, sourcemaps) is never served.
+ * Expressed as exclusions so future static assets (images, extra fonts,
+ * chunks) are copied automatically instead of silently 404ing.
  */
-function isEmbedded(rel) {
+function isServed(rel) {
   const posix = rel.replace(/\\/g, "/");
   return !posix.startsWith("lib/") && !posix.endsWith(".map");
 }
@@ -81,7 +113,7 @@ function isEmbedded(rel) {
 const SOURCE_EXTENSIONS = /\.(?:[cm]?[jt]sx?|json|css|md)$/;
 
 /**
- * App sources that feed the embedded bundle. The sourcemap only lists what the
+ * App sources that feed the served bundle. The sourcemap only lists what the
  * build saw, so a source added since then is invisible in `map.sources` - these
  * roots are walked separately.
  */
@@ -119,7 +151,7 @@ function sourceKey(file) {
  * Returns human-readable problems; empty means the bundle matches sources.
  */
 async function staleSources() {
-  // The map is not embedded (R20): read it from the build output.
+  // The map is not served (R20): read it from the build output.
   const mapPath = join(source, "quaestor-ui.js.map");
   let map;
   try {
@@ -153,7 +185,7 @@ async function staleSources() {
   for (const file of await walk(APP_SOURCES)) {
     if (!SOURCE_EXTENSIONS.test(file) || NOT_IN_APP_BUNDLE.some((re) => re.test(file))) continue;
     if (!bundled.has(sourceKey(file))) {
-      problems.push(`source not in embedded bundle: ${relative(root, file)}`);
+      problems.push(`source not in served bundle: ${relative(root, file)}`);
     }
   }
   return problems;
@@ -162,7 +194,7 @@ async function staleSources() {
 /**
  * Hash of every in-repo source that feeds the bundle: sorted [path, sha256] of
  * the working tree content behind each sourcemap entry. Written at sync time
- * and re-checked later, so a stale embedded bundle is caught even when a fresh
+ * and re-checked later, so a stale served bundle is caught even when a fresh
  * build map would (by construction) agree with the working tree.
  */
 async function sourcesDigest() {
@@ -186,55 +218,47 @@ async function sourcesDigest() {
 }
 
 /**
- * Hash of the embedded app bundle as written by sync. The sourcemap fallback
- * only proves the bundle was built from current sources; this digest also
- * catches a hand-edited or stale copy of the committed JS itself.
+ * Hash of a served app bundle as written by sync. The sourcemap fallback only
+ * proves the bundle was built from current sources; this digest also catches a
+ * hand-edited or stale copy of the committed JS itself.
  */
-async function bundleDigest() {
+async function bundleDigest(target) {
   return createHash("sha256")
-    .update(normalize(await readFile(join(target, "quaestor-ui.js"), "utf8")))
+    .update(normalize(await readFile(join(target.dir, "quaestor-ui.js"), "utf8")))
     .digest("hex");
 }
 
-async function copy() {
-  if (!(await exists(source))) {
-    console.error(`missing build output: ${relative(root, source)}\nrun: npm run build:ui`);
-    process.exit(1);
-  }
-  await rm(target, { recursive: true, force: true });
+async function copy(target) {
+  await rm(target.dir, { recursive: true, force: true });
   let copied = 0;
   for (const file of await walk(source)) {
     const rel = relative(source, file);
-    if (!isEmbedded(rel)) continue;
-    const dest = join(target, rel);
+    if (!isServed(rel)) continue;
+    const dest = join(target.dir, rel);
     await mkdir(dirname(dest), { recursive: true });
     await copyFile(file, dest);
     copied++;
   }
-  console.log(`synced ${copied} embedded files ${relative(root, source)} -> ${relative(root, target)}`);
+  console.log(`synced ${copied} served files ${relative(root, source)} -> ${relative(root, target.dir)}`);
   const digest = await sourcesDigest();
-  const bundle = await bundleDigest();
-  await mkdir(dirname(manifest), { recursive: true });
+  const bundle = await bundleDigest(target);
+  await mkdir(dirname(target.manifest), { recursive: true });
   await writeFile(
-    manifest,
+    target.manifest,
     `${JSON.stringify({ version: 1, sourcesDigest: digest, bundleDigest: bundle }, null, 2)}\n`,
   );
-  console.log(`wrote ${relative(root, manifest)}`);
+  console.log(`wrote ${relative(root, target.manifest)}`);
 }
 
-async function verify() {
-  if (!(await exists(source))) {
-    console.error(`missing build output: ${relative(root, source)}\nrun: npm run build:ui`);
+async function verify(target) {
+  if (!(await exists(target.dir))) {
+    console.error(`missing served assets: ${relative(root, target.dir)} (run: node scripts/sync-ui-assets.mjs)`);
     process.exit(1);
   }
-  if (!(await exists(target))) {
-    console.error(`missing embedded assets: ${relative(root, target)}`);
-    process.exit(1);
-  }
-  const sourceFiles = (await walk(source)).filter((f) => isEmbedded(relative(source, f))).sort();
-  const targetFiles = (await walk(target)).sort();
+  const sourceFiles = (await walk(source)).filter((f) => isServed(relative(source, f))).sort();
+  const targetFiles = (await walk(target.dir)).sort();
   const sourceRel = new Set(sourceFiles.map((f) => relative(source, f)));
-  const targetRel = new Set(targetFiles.map((f) => relative(target, f)));
+  const targetRel = new Set(targetFiles.map((f) => relative(target.dir, f)));
 
   const problems = [];
   for (const name of sourceRel) {
@@ -247,7 +271,7 @@ async function verify() {
   for (const name of sourceRel) {
     if (!targetRel.has(name)) continue;
     const a = await digest(join(source, name));
-    const b = await digest(join(target, name));
+    const b = await digest(join(target.dir, name));
     if (a === b) continue;
     // Minified JS output differs across platforms; verify it another way.
     if (/\.m?js$/.test(name)) platformDependent.push(name);
@@ -262,31 +286,40 @@ async function verify() {
       // not older than the sources.
       let recorded = null;
       try {
-        recorded = JSON.parse(await readFile(manifest, "utf8"));
+        recorded = JSON.parse(await readFile(target.manifest, "utf8"));
       } catch {
         // Reported below as a missing manifest.
       }
       if (!recorded || recorded.version !== 1 || typeof recorded.sourcesDigest !== "string") {
-        problems.push(`missing source manifest: ${relative(root, manifest)} (run: npm run build:go-assets)`);
+        problems.push(
+          `missing source manifest: ${relative(root, target.manifest)} (run: node scripts/sync-ui-assets.mjs)`,
+        );
       } else if ((await sourcesDigest()) !== recorded.sourcesDigest) {
-        problems.push("embedded UI is stale: sources changed since it was synced (run: npm run build:go-assets)");
-      } else if (typeof recorded.bundleDigest !== "string" || (await bundleDigest()) !== recorded.bundleDigest) {
-        problems.push("embedded UI bundle was modified after sync (run: npm run build:go-assets)");
+        problems.push(`served UI is stale: sources changed since it was synced (run: node scripts/sync-ui-assets.mjs)`);
+      } else if (typeof recorded.bundleDigest !== "string" || (await bundleDigest(target)) !== recorded.bundleDigest) {
+        problems.push(`served UI bundle was modified after sync (run: node scripts/sync-ui-assets.mjs)`);
       } else {
         console.log(
-          `note: ${platformDependent.join(", ")} differ only by platform-specific minification; sources and bundle match the synced manifest`,
+          `note: ${relative(root, target.dir)}: ${platformDependent.join(", ")} differ only by platform-specific minification; sources and bundle match the synced manifest`,
         );
       }
     }
   }
 
   if (problems.length) {
-    console.error("embedded UI assets are stale:");
+    console.error(`${relative(root, target.dir)} is stale:`);
     for (const p of problems) console.error(`  - ${p}`);
-    console.error("\nrun: npm run build:go-assets && commit the result");
+    console.error("\nrun: node scripts/sync-ui-assets.mjs && commit the result");
     process.exit(1);
   }
-  console.log(`embedded UI assets are in sync (${sourceRel.size} files)`);
+  console.log(`${relative(root, target.dir)} is in sync (${sourceRel.size} files)`);
 }
 
-await (check ? verify() : copy());
+if (!(await exists(source))) {
+  console.error(`missing build output: ${relative(root, source)}\nrun: npm run build:ui`);
+  process.exit(1);
+}
+
+for (const target of targets) {
+  await (check ? verify(target) : copy(target));
+}

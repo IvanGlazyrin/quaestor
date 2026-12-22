@@ -7,18 +7,22 @@ use Illuminate\Console\Command;
 class AdminInstallCommand extends Command
 {
     protected $signature = 'admin:install';
-    protected $description = 'Scaffold schema-driven admin (publish UI + create admin/resources). Local; nothing to a registry.';
+    protected $description = 'Scaffold schema-driven admin (publish UI + root view, create admin/resources). Local; nothing to a registry.';
 
     public function handle(): int
     {
-        // Publish the embedded UI locally, but only when a bundle exists:
-        // vendor:publish would have nothing to copy otherwise.
+        // Publish the shipped UI bundle locally. --force refreshes it on
+        // reinstall; the bundle is generated, never hand-edited.
         $assets = __DIR__ . '/../ui/dist';
         if (is_dir($assets)) {
             $this->call('vendor:publish', ['--tag' => 'quaestor-assets', '--force' => true]);
         } else {
             $this->warn('UI assets not found at ' . $assets . '; skipping quaestor-assets publish.');
         }
+
+        // Publish the root view for customization. No --force: existing
+        // published views are the app's, and must not be overwritten.
+        $this->call('vendor:publish', ['--tag' => 'quaestor-views']);
 
         $dir = config('quaestor.resources_path');
         if (!is_string($dir) || $dir === '') {

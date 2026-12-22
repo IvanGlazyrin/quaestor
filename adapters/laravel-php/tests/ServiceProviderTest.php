@@ -31,6 +31,8 @@ $app = new class {
 /** Boot the provider with a config and return the recorded routes. */
 $boot = function (array $config) use ($app): array {
     \Illuminate\Support\Facades\Route::$registered = [];
+    \Illuminate\Support\ServiceProvider::$views = [];
+    \Inertia\Inertia::$rootView = null;
     $GLOBALS['quaestor_test_config'] = $config;
     (new QuaestorServiceProvider($app))->boot();
     return \Illuminate\Support\Facades\Route::$registered;
@@ -112,6 +114,71 @@ if (! method_exists(QuaestorServiceProvider::class, 'publishables')) {
     $publishables = QuaestorServiceProvider::publishables();
     check(array_key_exists('quaestor-config', $publishables), 'config must be publishable as quaestor-config');
     check(array_key_exists('quaestor-assets', $publishables), 'UI assets must be publishable as quaestor-assets');
+    check(array_key_exists('quaestor-views', $publishables), 'the root view must be publishable as quaestor-views');
+
+    // The package ships the served UI subset, so the assets tag has something
+    // to copy and the asset route has something to serve.
+    [$assetsFrom] = $publishables['quaestor-assets'];
+    check(is_file($assetsFrom . '/quaestor-ui.js'), 'quaestor-assets must ship the app bundle (ui/dist/quaestor-ui.js)');
+    check(is_file($assetsFrom . '/style.css'), 'quaestor-assets must ship the stylesheet (ui/dist/style.css)');
+
+    // Views publish into the app's vendor override directory, which Laravel's
+    // view finder checks before the package namespace.
+    [$viewsFrom, $viewsTo] = $publishables['quaestor-views'];
+    check(is_file($viewsFrom . '/app.blade.php'), 'the root view must live in resources/views');
+    check(
+        str_ends_with(str_replace('\\', '/', $viewsTo), 'views/vendor/quaestor'),
+        'views must publish to resources/views/vendor/quaestor'
+    );
+}
+
+/*
+ * The root view: the package registers its view namespace and points Inertia
+ * at quaestor::app. An app that wants its own shell (for example the Vite dev
+ * setup) overrides config('quaestor.root_view').
+ */
+$boot([]);
+check(\Inertia\Inertia::$rootView === 'quaestor::app', 'boot() must set the package root view');
+
+$namespaces = array_column(\Illuminate\Support\ServiceProvider::$views, 1);
+check(in_array('quaestor', $namespaces, true), 'boot() must register the quaestor view namespace');
+$expectedViewPath = realpath(__DIR__ . '/../resources/views');
+foreach (\Illuminate\Support\ServiceProvider::$views as [$path, $namespace]) {
+    if ($namespace === 'quaestor') {
+        check(realpath($path) === $expectedViewPath, 'quaestor views must load from resources/views');
+    }
+}
+
+$boot(['quaestor.root_view' => 'app']);
+check(\Inertia\Inertia::$rootView === 'app', 'config root_view must override the package root view');
+
+$rootView = __DIR__ . '/../resources/views/app.blade.php';
+check(is_file($rootView), 'the package must ship resources/views/app.blade.php');
+if (is_file($rootView)) {
+    $blade = file_get_contents($rootView);
+    check(str_contains($blade, '@inertiaHead'), 'the root view must render @inertiaHead');
+    check(str_contains($blade, '@inertia'), 'the root view must render @inertia');
+    check(str_contains($blade, "assetUrl('quaestor-ui.js')"), 'the root view must load the app bundle from the asset route');
+    check(str_contains($blade, "assetUrl('style.css')"), 'the root view must load the stylesheet from the asset route');
+}
+
+// Asset URLs default to the route the provider registers; a configured base
+// moves both the URLs in the root view and the route itself.
+if (! method_exists(QuaestorServiceProvider::class, 'assetUrl')) {
+    check(false, 'QuaestorServiceProvider::assetUrl() must build URLs for the bundled UI');
+} else {
+    $GLOBALS['quaestor_test_config'] = [];
+    check(QuaestorServiceProvider::assetUrl('quaestor-ui.js') === '/_quaestor/assets/quaestor-ui.js', 'default script URL');
+    check(QuaestorServiceProvider::assetUrl('/style.css') === '/_quaestor/assets/style.css', 'default style URL');
+
+    $GLOBALS['quaestor_test_config'] = ['quaestor.assets_url' => '/static/ui/'];
+    check(QuaestorServiceProvider::assetUrl('style.css') === '/static/ui/style.css', 'configured asset base');
+
+    $routes = $boot(['quaestor.assets_url' => '/static/ui']);
+    check(
+        in_array('/static/ui/{path}', array_column($routes, 'uri'), true),
+        'the asset route must follow quaestor.assets_url'
+    );
 }
 
 if (! method_exists(QuaestorServiceProvider::class, 'inertiaShared')) {

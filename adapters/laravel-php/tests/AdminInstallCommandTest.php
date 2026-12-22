@@ -29,14 +29,20 @@ $before = file_get_contents($tmp . '/todos.yaml');
 assert($command->handle() === 0);
 assert(file_get_contents($tmp . '/todos.yaml') === $before, 'an existing resource must not be overwritten');
 
-// The adapter ships no ui/dist bundle (UI-1 is a separate wave): publishing
-// must be skipped with a message instead of being attempted blindly.
-if (is_dir(__DIR__ . '/../ui/dist')) {
-    assert(\Illuminate\Console\Command::$calls !== [], 'an existing UI bundle must be published');
-} else {
-    assert(\Illuminate\Console\Command::$calls === [], 'missing UI assets must skip the publish call');
-    assert(in_array('warn', array_column(\Illuminate\Console\Command::$output, 0), true), 'the skip must be reported');
+// The adapter ships the served UI bundle and the package root view, so
+// install publishes both. Assets are refreshed (--force); views only fill
+// missing files so app customizations survive.
+assert(is_dir(__DIR__ . '/../ui/dist'), 'ui/dist must be shipped (run: node scripts/sync-ui-assets.mjs --target=php)');
+$tags = [];
+foreach (\Illuminate\Console\Command::$calls as [$command, $arguments]) {
+    assert($command === 'vendor:publish', 'admin:install only runs vendor:publish, got ' . $command);
+    $tags[] = $arguments['--tag'] ?? null;
+    if (($arguments['--tag'] ?? null) === 'quaestor-assets') {
+        assert(($arguments['--force'] ?? false) === true, 'UI assets must be refreshed on install');
+    }
 }
+assert(in_array('quaestor-assets', $tags, true), 'admin:install must publish the UI assets');
+assert(in_array('quaestor-views', $tags, true), 'admin:install must publish the root view');
 
 unlink($tmp . '/todos.yaml');
 rmdir($tmp);

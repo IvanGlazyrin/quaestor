@@ -19,8 +19,8 @@ implements the same `spec/inertia-contract.ts` as the Go adapter.
 | `PermissionMiddleware`    | string-permission checks per action                                     |
 | `QueryBuilder`            | whitelisted, parameterized queries                                      |
 | `Validation`              | Laravel-style rules from YAML                                           |
-| `AdminInstallCommand`     | scaffold resources / publish UI                                         |
-| `QuaestorServiceProvider` | package registration (config + routes + publish tags)                   |
+| `AdminInstallCommand`     | scaffold resources / publish UI + views                                 |
+| `QuaestorServiceProvider` | package registration (config + views + routes + publish tags + assets)  |
 
 Configuration lives in `config/quaestor.php`.
 
@@ -35,6 +35,10 @@ it (`vendor:publish --tag=quaestor-config`). The whole file today:
 return [
     'resources_path' => base_path('admin/resources'),
     'base_url' => '/admin',
+    // Where the bundled UI is served (GET {assets_url}/{path}) and loaded from.
+    'assets_url' => '/_quaestor/assets',
+    // Inertia root view; the package ships quaestor::app. See "Root view".
+    'root_view' => 'quaestor::app',
     // Route middleware group. Add 'auth' (and your permission middleware)
     // for production - the adapter ships no authentication.
     'middleware' => ['web'],
@@ -49,10 +53,11 @@ return [
 ```
 
 `resources_path` is the YAML resource directory; `base_url` is the route
-prefix; `middleware` is the route group (default `['web']`, add `auth` in
-production); `uploads` caps upload size, extensions and disks (see below). In
-`local` / `development` the `SchemaLoader` runs in dev mode and the Builder
-route is registered.
+prefix; `assets_url` is the base path of the bundled UI; `root_view` is the
+Inertia shell (see below); `middleware` is the route group (default
+`['web']`, add `auth` in production); `uploads` caps upload size, extensions
+and disks (see below). In `local` / `development` the `SchemaLoader` runs in
+dev mode and the Builder route is registered.
 
 ## Routes and controller
 
@@ -117,6 +122,45 @@ return Inertia::render('ResourceIndex', [
 ]);
 ```
 
+## Root view and assets
+
+Besides the admin routes, the provider registers a public static-file route:
+
+```text
+GET {assets_url}/{path}   ->   ui/dist   (default /_quaestor/assets)
+```
+
+It serves only files inside the shipped `ui/dist` (the same served subset the
+Go adapter embeds): the app bundle, the stylesheet and the fonts it references.
+Both the root and the requested path are `realpath`'d, so `..` traversal,
+absolute paths, directories and missing files are 404s. The route is outside
+the `web` group on purpose - it is a GET-only handler of public files and needs
+no session, cookies or CSRF token.
+
+The package ships the Inertia root view `resources/views/app.blade.php`
+(namespace `quaestor`) and points `Inertia::setRootView()` at
+`config('quaestor.root_view')` (default `quaestor::app`) on boot. The view
+renders `@inertiaHead` / `@inertia` and loads the stylesheet and app bundle
+through `QuaestorServiceProvider::assetUrl('style.css')` /
+`assetUrl('quaestor-ui.js')`.
+
+`inertia-laravel` v3 sets the root view again on every request from
+`HandleInertiaRequests`, so set it there as well:
+
+```php
+// app/Http/Middleware/HandleInertiaRequests.php
+protected $rootView = 'quaestor::app';
+```
+
+Ways to override the shell:
+
+- `php artisan vendor:publish --tag=quaestor-views` copies it to
+  `resources/views/vendor/quaestor/app.blade.php` (Laravel prefers that copy);
+  `admin:install` publishes it without `--force`, so edits survive reinstall.
+- Set `root_view` in `config/quaestor.php` (and in the middleware) to your own
+  view. This is the Vite path: your view can use `@vite` in development and
+  the package asset route in production.
+
 ## Uploads
 
 `POST {base}/upload` accepts a multipart `file` (plus an optional `disk`) and
@@ -143,9 +187,17 @@ disk you configure: keep SVG/HTML off the allowlist when the disk is public.
 ```bash
 composer install
 php artisan vendor:publish --tag=quaestor-config   # optional: own the config copy
-php artisan vendor:publish --tag=quaestor-assets
-php artisan admin:install
+php artisan admin:install                          # publishes assets + views, scaffolds admin/resources
+# optional, to customize the root view in place:
+php artisan vendor:publish --tag=quaestor-views
 ```
+
+`admin:install` refreshes `public/vendor/quaestor` from the shipped UI bundle,
+publishes the root view when it is missing (never overwriting your edits),
+and writes `admin/resources/todos.yaml` if that file does not exist. The UI
+itself is served by the package at `/_quaestor/assets` (`assets_url`); set the
+root view in your Inertia middleware and add `auth` to the route group before
+exposing the admin (see above).
 
 The package requires PHP `^8.2`, `illuminate/support ^12 || ^13`,
 `inertiajs/inertia-laravel ^3` and `symfony/yaml ^7.4 || ^8`.
@@ -159,6 +211,8 @@ Partial. It does not yet reach Go-adapter parity:
 - no RelationController / RelationManager endpoints;
 - no relation synchronization in form saving;
 - no Builder;
+- no Vite integration - the package serves its prebuilt bundle; a Vite app
+  overrides the root view (see above);
 - no VitePress-documented widget previews;
 - uploads are size/extension limited, but private-disk files have no
   authorized download route yet (public disks are served directly).

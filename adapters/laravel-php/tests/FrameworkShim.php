@@ -179,12 +179,12 @@ namespace Illuminate\Support\Facades {
 
             public static function __callStatic($method, $args)
             {
-                return self::register((string) $method, (string) $args[0], self::$groupMiddleware);
+                return self::register((string) $method, (string) $args[0], self::$groupMiddleware, $args[1] ?? null);
             }
 
-            public static function register(string $method, string $uri, array $middleware): RouteRegistration
+            public static function register(string $method, string $uri, array $middleware, mixed $handler = null): RouteRegistration
             {
-                return new RouteRegistration($method, $uri, $middleware, self::$groupPrefix);
+                return new RouteRegistration($method, $uri, $middleware, self::$groupPrefix, $handler);
             }
 
             public static function group(array $middleware, callable $routes, mixed $prefix = null): void
@@ -223,7 +223,7 @@ namespace Illuminate\Support\Facades {
 
             public function __call($method, $args)
             {
-                return Route::register($method, (string) ($args[0] ?? ''), $this->middleware);
+                return Route::register($method, (string) ($args[0] ?? ''), $this->middleware, $args[1] ?? null);
             }
         }
 
@@ -240,6 +240,7 @@ namespace Illuminate\Support\Facades {
                 public string $uri,
                 array $groupMiddleware,
                 public mixed $prefix = null,
+                public mixed $handler = null,
             ) {
                 $this->middleware = $groupMiddleware;
                 Route::$registered[] = $this;
@@ -269,6 +270,9 @@ namespace Illuminate\Support {
             /** publishes() calls as [paths, groups] (test observability). */
             public static array $published = [];
 
+            /** loadViewsFrom() calls as [path, namespace] (test observability). */
+            public static array $views = [];
+
             public function __construct($app = null)
             {
                 $this->app = $app;
@@ -277,6 +281,11 @@ namespace Illuminate\Support {
             public function publishes(array $paths, $groups = null): void
             {
                 self::$published[] = [$paths, $groups];
+            }
+
+            public function loadViewsFrom($path, $namespace): void
+            {
+                self::$views[] = [$path, $namespace];
             }
 
             public function commands(array $commands): void
@@ -325,8 +334,16 @@ namespace Inertia {
             /** Shared props recorded in tests; the real class resolves them per request. */
             public static array $shared = [];
 
+            /** Root view recorded by setRootView() (test observability). */
+            public static ?string $rootView = null;
+
             /** Rendered pages as [component, props] (test observability). */
             public static array $rendered = [];
+
+            public static function setRootView($view): void
+            {
+                static::$rootView = (string) $view;
+            }
 
             public static function share($key, $value = null): void
             {
@@ -447,6 +464,26 @@ namespace {
         {
             $root = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'quaestor-app' . DIRECTORY_SEPARATOR . 'config';
             return $path === '' ? $root : $root . DIRECTORY_SEPARATOR . ltrim($path, '/\\');
+        }
+    }
+
+    if (! function_exists('resource_path')) {
+        function resource_path($path = ''): string
+        {
+            $root = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'quaestor-app' . DIRECTORY_SEPARATOR . 'resources';
+            return $path === '' ? $root : $root . DIRECTORY_SEPARATOR . ltrim($path, '/\\');
+        }
+    }
+
+    if (! function_exists('response')) {
+        function response()
+        {
+            return new class {
+                public function file($path)
+                {
+                    return ['type' => 'file', 'path' => $path];
+                }
+            };
         }
     }
 }
