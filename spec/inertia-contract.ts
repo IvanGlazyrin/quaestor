@@ -430,6 +430,10 @@ export interface ListSchema {
   title?: string;
   /** October `context`. */
   context?: string;
+  /** Enable record reordering: up/down controls and `POST {baseUrl}/reorder`. */
+  reorder?: boolean;
+  /** Column holding the sort value when `reorder` is on. Default `sort_order`. */
+  reorderColumn?: string;
   [key: string]: unknown;
 }
 

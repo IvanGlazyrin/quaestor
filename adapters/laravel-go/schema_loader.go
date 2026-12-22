@@ -300,6 +300,9 @@ func ValidateResource(r *Resource) error {
 		if r.List.DefaultSort != nil && r.List.DefaultSort.Dir != "" && r.List.DefaultSort.Dir != "asc" && r.List.DefaultSort.Dir != "desc" {
 			return fmt.Errorf("resource %q: invalid defaultSort.dir %q", r.Resource, r.List.DefaultSort.Dir)
 		}
+		if r.List.ReorderColumn != "" && !IsValidIdentifier(r.List.ReorderColumn) {
+			return fmt.Errorf("resource %q: invalid reorderColumn %q", r.Resource, r.List.ReorderColumn)
+		}
 		for _, c := range r.List.Columns {
 			if c.Name == "" {
 				return fmt.Errorf("resource %q: column name required", r.Resource)

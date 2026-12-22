@@ -66,6 +66,10 @@ type ListSchema struct {
 	Name             string   `yaml:"name,omitempty" json:"name,omitempty"`
 	Title            string   `yaml:"title,omitempty" json:"title,omitempty"`
 	Context          string   `yaml:"context,omitempty" json:"context,omitempty"`
+	// Reorder enables record reordering (up/down controls + the reorder
+	// endpoint); ReorderColumn names the sort column (default sort_order).
+	Reorder       bool   `yaml:"reorder,omitempty" json:"reorder,omitempty"`
+	ReorderColumn string `yaml:"reorderColumn,omitempty" json:"reorderColumn,omitempty"`
 }
 
 type Sort struct {

@@ -933,6 +933,16 @@
         },
         "context": {
           "type": "string"
+        },
+        "reorder": {
+          "type": "boolean",
+          "description": "Enable record reordering (up/down controls and POST {baseUrl}/reorder)."
+        },
+        "reorderColumn": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "description": "Column holding the sort value when reorder is on. Default sort_order."
         }
       }
     },

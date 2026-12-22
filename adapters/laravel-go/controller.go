@@ -161,6 +161,10 @@ func (a *Adapter) RegisterRoutes(mux *http.ServeMux) {
 	a.handleMutation(mux, "PATCH "+base+"/{resource}/{id}", a.RequireManage(a.RequireModel("update", http.HandlerFunc(a.ResourceUpdate))))
 	a.handleMutation(mux, "DELETE "+base+"/{resource}/{id}", a.RequireManage(a.RequireModel("delete", http.HandlerFunc(a.ResourceDestroy))))
 	a.handleMutation(mux, "POST "+base+"/{resource}/bulk-delete", a.RequireManage(a.RequireModel("delete", http.HandlerFunc(a.ResourceBulkDelete))))
+	// Reorder is a 2-segment POST ({resource}/reorder), so it cannot shadow the
+	// 3-segment relation store or the 4-segment action routes; the literal
+	// "reorder" wins over any {id} pattern of the same length.
+	a.handleMutation(mux, "POST "+base+"/{resource}/reorder", a.RequireManage(a.RequireModel("update", http.HandlerFunc(a.ResourceReorder))))
 	page("GET "+base+"/{resource}/export", a.RequireView(a.RequireModel("view", http.HandlerFunc(a.ResourceExport))))
 	a.handleMutation(mux, "POST "+base+"/{resource}/import", a.RequireManage(a.RequireModel("create", http.HandlerFunc(a.ResourceImport))))
 	a.handleMutation(mux, "POST "+base+"/upload", http.HandlerFunc(a.Upload))

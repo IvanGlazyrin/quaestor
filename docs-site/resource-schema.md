@@ -42,6 +42,7 @@ of truth - nothing about it is stored in the database.
 | `perPage`                                                                                                                                                                  | rows per page (or October `recordsPerPage`); server cap is 500                                                                                                                                     |
 | `bulkActions`                                                                                                                                                              | extra toolbar actions                                                                                                                                                                              |
 | `importable`, `exportable`                                                                                                                                                 | enable CSV import/export in the list toolbar                                                                                                                                                       |
+| `reorder`, `reorderColumn`                                                                                                                                                 | up/down record reordering and the sort column it writes (default `sort_order`); the controls need `manage` + `modelUpdate` and a list sorted by that column                                        |
 | `recordsPerPage`, `perPageOptions`, `noRecordsMessage`, `recordUrl`, `recordOnClick`, `showCheckboxes`, `showSorting`, `showSetup`, `showPageNumbers`, `toolbar`, `filter` | October-compatible list options                                                                                                                                                                    |
 
 ## `form`
@@ -154,6 +155,10 @@ The Go adapter validates every file on load (`SchemaLoader.Load`):
 
 - table/column/relation identifiers must be valid SQL identifiers;
 - relation managers must declare the metadata required by their kind.
+
+`list.reorderColumn` is validated as an identifier at load; whether it is a
+real column of the table is checked by the adapter on the first reorder
+request (the schema loader is database-agnostic and has no `ColumnChecker`).
 
 The Go adapter decodes into typed structs, so keys it does not know are
 ignored (in dev mode the loader logs a warning for each); `spec/resource.schema.json`

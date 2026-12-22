@@ -5,13 +5,15 @@
 import { useCallback, useMemo, useState } from "react";
 import type { ListProps, ResourceRecord, SelectOption } from "@quaestor/spec";
 import { normalizeResource } from "@quaestor/spec/normalize-resource";
+import { toast } from "sonner";
 import { ListTable } from "./ListTable";
 import { ListToolbar } from "./ListToolbar";
 import { ListPagination } from "./ListPagination";
 import { useServerTable } from "./useServerTable";
 import { toggleSort, buildListParams } from "./list-query";
 import { makeNavigate, navigateTo, bulkDeleteUrl } from "./list-navigation";
-import { xsrfHeaders } from "@/lib/http";
+import { xsrfHeaders, jsonMutationHeaders } from "@/lib/http";
+import { useT } from "@/lib/i18n";
 
 export interface ListEngineProps extends ListProps {
   onBulkDelete?: (ids: Array<string | number>) => void | Promise<void>;
@@ -53,6 +55,57 @@ export function ListEngine(props: ListEngineProps) {
 
   const [search, setSearch] = useState(query.search ?? "");
   const navigate = useMemo(() => makeNavigate(baseUrl, mock, onNavigate), [baseUrl, mock, onNavigate]);
+  const t = useT();
+
+  const canManage = props.canManage ?? true;
+  const canCreate = props.canCreate ?? canManage;
+  const canUpdate = props.canUpdate ?? canManage;
+  const canDelete = props.canDelete ?? canManage;
+
+  // Reorder (list.reorder): the local id order is applied optimistically, the
+  // server response (or a failure) settles it. An override is only applied
+  // while it still covers exactly the records on screen, so navigating to
+  // another page/filter never inherits the old order. The controls need the
+  // endpoint's permissions (manage + update) and a list ordered by the reorder
+  // column: moving rows of an arbitrarily sorted page would not change what
+  // the user sees.
+  const reorderColumn = list.reorderColumn ?? "sort_order";
+  const sortedByReorderColumn = !query.sort || query.sort === reorderColumn;
+  const reorderEnabled = list.reorder === true && canManage && canUpdate && sortedByReorderColumn;
+  const [orderOverride, setOrderOverride] = useState<string[] | null>(null);
+  const [reorderPending, setReorderPending] = useState(false);
+  const orderedData = useMemo(
+    () => applyOrderOverride(records.data ?? [], orderOverride),
+    [records.data, orderOverride],
+  );
+  const orderedRecords = useMemo(() => ({ ...records, data: orderedData }), [records, orderedData]);
+
+  const moveRow = useCallback(
+    async (index: number, direction: -1 | 1) => {
+      const target = index + direction;
+      if (target < 0 || target >= orderedData.length || reorderPending) return;
+      const before = orderedData.map((row) => String(row.id));
+      const next = [...before];
+      [next[index], next[target]] = [next[target], next[index]];
+      setOrderOverride(next);
+      if (mock) return;
+      setReorderPending(true);
+      try {
+        const response = await fetch(`${baseUrl}/reorder`, {
+          method: "POST",
+          headers: jsonMutationHeaders(),
+          body: JSON.stringify({ ids: next }),
+        });
+        if (!response.ok) throw new Error(String(response.status));
+      } catch {
+        setOrderOverride(before);
+        toast.error(t("action.failed"));
+      } finally {
+        setReorderPending(false);
+      }
+    },
+    [orderedData, reorderPending, mock, baseUrl, t],
+  );
 
   // Depends on the current query: after a filter/search/page change the header
   // must navigate from the new query, not the one captured when it was built.
@@ -66,17 +119,13 @@ export function ListEngine(props: ListEngineProps) {
 
   const { table, setRowSelection, selectedIds, columnCount } = useServerTable({
     columns,
-    records,
+    records: orderedRecords,
     query,
     onSort,
     showCheckboxes,
     showSorting,
+    reorder: reorderEnabled ? { onMove: moveRow, pending: reorderPending } : undefined,
   });
-
-  const canManage = props.canManage ?? true;
-  const canCreate = props.canCreate ?? canManage;
-  const canUpdate = props.canUpdate ?? canManage;
-  const canDelete = props.canDelete ?? canManage;
   // Rows open the edit page by default when the user may update; recordUrl /
   // recordOnClick / onRowClick still take precedence in the click handler.
   const rowClickToEdit = props.rowClickToEdit ?? canUpdate;
@@ -194,6 +243,18 @@ export function ListEngine(props: ListEngineProps) {
       />
     </div>
   );
+}
+
+/**
+ * Apply a local id order over the records, but only while it covers exactly
+ * the same ids: after a navigation (page, filter, search) the incoming order
+ * wins, and a record removed elsewhere drops the stale override.
+ */
+function applyOrderOverride(data: ResourceRecord[], order: string[] | null): ResourceRecord[] {
+  if (!order || order.length !== data.length) return data;
+  const byId = new Map(data.map((row) => [String(row.id), row]));
+  if (order.some((id) => !byId.has(id))) return data;
+  return order.map((id) => byId.get(id) as ResourceRecord);
 }
 
 /** Resolve an October-style record URL relative to the admin base. */

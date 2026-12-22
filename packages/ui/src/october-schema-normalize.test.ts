@@ -502,7 +502,13 @@ describe("October CMS schema normalization", () => {
       projectFormPage({} as FormPageConfig) as Record<string, Json>,
       CONTRACT_ONLY_FORM_PAGE_KEYS,
     );
-    expectProjectionPartition("ListSchema", projectList({} as ListSchema) as Record<string, Json>);
+    // reorder/reorderColumn are Quaestor-native list keys, not October aliases:
+    // the shared fixture does not carry them and the reorder behavior is
+    // covered by ListEngine.reorder.test.tsx and the Go adapter reorder tests.
+    expectProjectionPartition("ListSchema", projectList({} as ListSchema) as Record<string, Json>, [
+      "reorder",
+      "reorderColumn",
+    ]);
     expectProjectionPartition("ColumnSchema", projectColumn({} as ColumnSchema) as Record<string, Json>);
     expectProjectionPartition("FilterSchema", projectFilter({} as FilterSchema));
     expectProjectionPartition("FormSchema", projectForm({} as FormSchema) as Record<string, Json>);

@@ -287,6 +287,86 @@ the UI-level `onRowClick`, `recordUrl`, `recordOnClick`, and finally the edit
 navigation. Clicks on controls inside a row (buttons, links, checkboxes,
 inputs) never navigate, and row clicks do nothing in `mock` preview mode.
 
+## Reordering records
+
+`list.reorder: true` makes the list sortable: every row gets up/down controls
+and the new order is posted to `POST /admin/{resource}/reorder`.
+
+```yaml
+list:
+  reorder: true
+  reorderColumn: sort_order # optional; default sort_order
+  defaultSort: { field: sort_order, dir: asc }
+  columns:
+    - { name: name, label: Name, type: text }
+    - { name: sort_order, label: Order, type: number, sortable: true }
+```
+
+- `reorderColumn` names the numeric column holding the sort value (the
+  October `Sortable` trait uses `sort_order`). It must be a plain identifier;
+  a resource with an invalid one is rejected when the schema loads. The
+  adapter checks that the column exists in the table on the first reorder
+  request (the schema loader has no database access): a missing column answers
+  `500` instead of failing inside the SQL.
+- Sort the list by that column (`defaultSort`) so the table shows the order
+  the controls change. When the list is sorted by a different column the
+  controls are hidden - moving rows of an arbitrarily sorted page would not
+  change what the user sees.
+- The controls render only when the user may manage and update the resource
+  (`list.reorder` plus `canManage` and `canUpdate`); the endpoint requires
+  `manage` and `modelUpdate`.
+- Moving a row updates the table immediately (optimistic); a failed request
+  reverts the order and shows an error toast. The controls are disabled while
+  a request is in flight.
+
+Ordering details: records are ordered by the sort value with ties broken by
+`id`. NULL sort values come first in MySQL and SQLite and last in Postgres
+under `ASC` - the database's own order. The reorder read runs inside the write
+transaction and locks the rows on Postgres/MySQL (`SELECT ... FOR UPDATE`), so
+two administrators cannot plan from the same snapshot; SQLite has no row locks
+and a conflicting write fails instead of silently losing an update.
+
+### HTTP protocol
+
+`POST /admin/{resource}/reorder` accepts a JSON object or a url-encoded form
+(PHP-style `ids[]=...` keys included) with exactly one of these forms:
+
+| Body                                                     | Meaning                                                                                                         |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `{"ids": [3, 1, 2]}`                                     | New order of the listed records. Their current sort values are permuted, so records on other pages keep theirs. |
+| `{"record_ids": [3, 2, 1], "sort_orders": [10, 20, 30]}` | October's `october.reorder.js` wire form: each record is written the posted sort value.                         |
+| `{"id": 3, "position": 1}`                               | Move one record to the absolute 1-based rank in the reorder column order.                                       |
+
+`ids` wins when several forms are present. The `ids` form preserves the
+multiset of existing sort values - a move swaps two values instead of
+renumbering the page - so records on other pages keep theirs. When those
+values are duplicated or NULL (an all-zero column), permuting them would be a
+no-op, and the whole table is renumbered along the resulting global order
+instead: records outside the request keep their relative order, and later
+moves take the cheap permutation path again. All ids must exist in the
+resource's table, positions must be in range, and ids must not repeat; an id
+must be a string or an integral number (a bool or an object is rejected).
+
+The writes run in one transaction: a failure leaves the previous order
+intact. The response is JSON:
+
+```json
+{ "ok": true, "ids": ["3", "1", "2"] }
+```
+
+Errors answer `{"ok": false, "error": "..."}`: `400` for a malformed request,
+a resource without `list.reorder`, or an out-of-range position; `404` for an
+unknown id; `501` when the repository cannot reorder or cannot run
+transactions; `413` for a body over 8 MiB. A missing permission answers `403`
+as the plain-text `forbidden` of the permission middleware, not the JSON
+envelope. An Inertia request (`X-Inertia: true`) is redirected back to the list
+with a flash message instead of receiving JSON.
+
+October's `ReorderController` is a separate reorder page using the
+`Sortable` trait; Quaestor folds it into the list and accepts October's
+`record_ids`/`sort_orders` pair as-is. Only simple (flat) sorting is
+supported - nested-set tree reordering is not.
+
 ## Import & export
 
 CSV import/export is opt-in per resource:
