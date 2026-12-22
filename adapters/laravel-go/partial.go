@@ -64,9 +64,11 @@ var partialExtensions = map[string]bool{".htm": true, ".html": true, ".php": tru
 // Leading slashes are stripped before resolution, so "/x.htm" and "//x.htm"
 // are relative to ResourceDir too - never to the filesystem root or a UNC
 // share. Drive-letter and UNC paths that carry a volume (C:\..., \\server\...)
-// are rejected, as are `..` traversal and links (symlinks or junctions) that
-// leave ResourceDir. The returned path is lexical; the renderer opens it
-// through an os.Root, which enforces the containment again on the real file.
+// are rejected, as are `..` traversal and links that leave ResourceDir. On
+// Windows os.Root refuses any reparse-point traversal, even a junction that
+// stays inside the root - a conservative refusal, not an escape. The returned
+// path is lexical; the renderer opens it through an os.Root, which enforces
+// the containment again on the real file.
 func (a *Adapter) ResolvePartialPath(path string) (string, error) {
 	root := strings.TrimSpace(a.ResourceDir)
 	if root == "" {

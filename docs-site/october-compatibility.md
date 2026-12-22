@@ -80,7 +80,8 @@ prop before the page is sent to the UI:
   single root, as does a path without a symbol. Leading slashes are stripped,
   so `/x.htm` and `//x.htm` are relative to the root too; drive-letter and UNC
   paths (`C:\...`, `\\server\...`) are rejected. Paths that escape the root
-  (traversal, symlinks, junctions) are rejected.
+  (traversal, symlinks, junctions) are rejected; on Windows any reparse-point
+  traversal is refused, even a junction that stays inside the root.
 - `.htm`, `.html` and `.php` files are read and rendered as Go
   `html/template` with this context: `.Path`, `.FieldName`, `.Field`,
   `.Record` (record values, empty on create), `.Resource` and `.Mode`
