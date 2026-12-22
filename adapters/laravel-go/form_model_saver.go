@@ -43,10 +43,24 @@ func SaveForm(ctx context.Context, repo Repository, hooks *Hooks, res *Resource,
 		// `clean` is computed once; `savedClean` snapshots it before persistence/hooks
 		// so afterSave sees pristine data (mirrors original recompute semantics).
 		clean, relData := splitRelationData(res, NormalizeSaveData(filterSaveDataForMode(res, saveData, mode)))
+		insertRes := res
+		if mode == SaveCreate {
+			// October persists read-only fields (only disabled/hidden ones are
+			// excluded); this adapter never accepts them from HTTP, so their
+			// schema default is applied server-side before the INSERT.
+			if defaults := readOnlyDefaults(res); len(defaults) > 0 {
+				for k, v := range defaults {
+					clean[k] = v
+				}
+				// SafeColumns drops read-only fields from INSERT; the view
+				// marks only the defaulted ones writable for this statement.
+				insertRes = writableDefaultsView(res, defaults)
+			}
+		}
 		savedClean = cloneMap(clean)
 		if tx != nil {
 			if mode == SaveCreate {
-				newID, err := tx.Create(ctx, res, clean)
+				newID, err := tx.Create(ctx, insertRes, clean)
 				if err != nil {
 					return err
 				}
@@ -131,7 +145,13 @@ func saveRelations(ctx context.Context, repo Repository, res *Resource, ownerID 
 			if err := saveRelationChildren(ctx, rr, rc, raw); err != nil {
 				return err
 			}
-		case "belongsTo":
+		case "hasOne":
+			if err := saveRelationChild(ctx, rr, rc, raw); err != nil {
+				return fmt.Errorf("relation %q: %w", name, err)
+			}
+		case "belongsTo", "morphTo":
+			// Both keep the link on the owner row: belongsTo a FK, morphTo a
+			// <morphName>_type/_id pair. Attaching binds it to the chosen id.
 			if id := relationID(raw); id != "" {
 				if err := rr.Attach(ctx, rc, id, nil); err != nil {
 					return err
@@ -215,6 +235,101 @@ func saveRelationChildren(ctx context.Context, rr RelationRepository, rc Relatio
 		}
 	}
 	return nil
+}
+
+// saveRelationChild saves the single record of a hasOne relation. The payload
+// is one object (or a one-element list): with an `id` it updates that child,
+// without one it creates a child bound to the owner.
+func saveRelationChild(ctx context.Context, rr RelationRepository, rc RelationContext, raw any) error {
+	if raw == nil {
+		return nil
+	}
+	var values map[string]any
+	switch v := raw.(type) {
+	case map[string]any:
+		values = v
+	case []any:
+		if len(v) == 0 {
+			return nil
+		}
+		if len(v) > 1 {
+			return fmt.Errorf("hasOne accepts a single record, got %d", len(v))
+		}
+		item, ok := v[0].(map[string]any)
+		if !ok {
+			return fmt.Errorf("hasOne record must be an object, got %T", v[0])
+		}
+		values = item
+	default:
+		return fmt.Errorf("hasOne payload must be an object, got %T", raw)
+	}
+	if id := toString(values["id"]); id != "" {
+		return rr.UpdateRelated(ctx, rc, id, values)
+	}
+	_, err := rr.CreateRelated(ctx, rc, values)
+	return err
+}
+
+// readOnlyDefaults returns the schema defaults of read-only fields for a
+// create. A submitted read-only value never reaches the database (the mode
+// filter drops it), and the default replaces it, so HTTP input cannot suppress
+// or override a server-owned value. Disabled/hidden fields are excluded, as in
+// October.
+func readOnlyDefaults(res *Resource) map[string]any {
+	fields := FlattenFields(res.Form)
+	out := map[string]any{}
+	for name, f := range fields {
+		if f.RelationManager != nil || !(f.Readonly || f.ReadOnly) || f.Default == nil {
+			continue
+		}
+		if f.Disabled || f.Hidden || f.Type == "section" || f.Type == "partial" {
+			continue
+		}
+		if !fieldVisibleForMode(f, SaveCreate) {
+			continue
+		}
+		out[name] = f.Default
+	}
+	return out
+}
+
+// writableDefaultsView returns a shallow resource copy whose form treats the
+// defaulted read-only fields as writable. It exists only so the INSERT
+// whitelist (SafeColumns) accepts the server-side defaults; hooks and callers
+// keep the original schema.
+func writableDefaultsView(res *Resource, defaults map[string]any) *Resource {
+	if res.Form == nil || len(defaults) == 0 {
+		return res
+	}
+	writable := func(fields map[string]FieldSchema) map[string]FieldSchema {
+		if fields == nil {
+			return nil
+		}
+		out := make(map[string]FieldSchema, len(fields))
+		for name, f := range fields {
+			if _, ok := defaults[name]; ok {
+				f.Readonly, f.ReadOnly = false, false
+			}
+			out[name] = f
+		}
+		return out
+	}
+	form := &FormSchema{Fields: writable(res.Form.Fields)}
+	if res.Form.Tabs != nil {
+		form.Tabs = make(map[string]map[string]FieldSchema, len(res.Form.Tabs))
+		for tab, fields := range res.Form.Tabs {
+			form.Tabs[tab] = writable(fields)
+		}
+	}
+	if res.Form.SecondaryTabs != nil {
+		form.SecondaryTabs = make(map[string]map[string]FieldSchema, len(res.Form.SecondaryTabs))
+		for tab, fields := range res.Form.SecondaryTabs {
+			form.SecondaryTabs[tab] = writable(fields)
+		}
+	}
+	view := *res
+	view.Form = form
+	return &view
 }
 
 // DeleteForm wraps delete + formAfterDelete.

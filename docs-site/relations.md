@@ -79,9 +79,10 @@ Implemented by the Go adapter:
 All table and column names are validated as identifiers, and all values are
 bound SQL parameters. For morph relations, the `<morphName>_type` column
 stores the owner's `ModelClass` when it is set, otherwise the owner resource
-name. `hasOne` and `morphTo` are accepted by the schema, but the Go repository
-does not implement them yet (the form saver ignores them) - use the other
-kinds or implement the repository methods.
+name. `hasOne` reads a single child row and saves a single payload (object or
+one-item list). `morphTo` reads and attaches the related record through the
+owner's `<morphName>_id`/`<morphName>_type` pair; creating a related record
+through it is rejected - attach an existing one or use its own resource.
 
 Every `pivotFields` entry must have a `name`: it is the pivot column read and
 written by that field. Entries without a name are skipped.

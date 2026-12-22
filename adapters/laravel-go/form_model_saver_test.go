@@ -512,6 +512,175 @@ func TestSaveFormRejectsUnsupportedPivotPayloadShape(t *testing.T) {
 	}
 }
 
+func TestSaveFormSavesHasOneChild(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, todo_id INTEGER, bio TEXT)`,
+		`INSERT INTO profiles (id, todo_id, bio) VALUES (9, 999, 'foreign')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"serial": {Type: "text"},
+		"profile": {Type: "nestedform", Form: map[string]FieldSchema{
+			"bio": {Type: "text"},
+		}, RelationManager: &RelationManager{
+			Kind: "hasOne", RelatedTable: "profiles", ForeignKey: "todo_id", LabelField: "bio",
+		}},
+	}}}
+	repo := NewSQLRepository(db, DialectMySQL)
+	ctx := context.Background()
+	id, err := SaveForm(ctx, repo, NewHooks(), res, map[string]any{
+		"serial":  "First",
+		"profile": map[string]any{"bio": "created"},
+	}, SaveCreate, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bio string
+	var ownerID int
+	var childID int
+	if err := db.QueryRow(`SELECT id, bio, todo_id FROM profiles WHERE todo_id = ?`, id).Scan(&childID, &bio, &ownerID); err != nil || bio != "created" || toString(ownerID) != toString(id) {
+		t.Fatalf("hasOne create id=%d bio=%q todo_id=%d err=%v", childID, bio, ownerID, err)
+	}
+
+	// A record with an id updates the existing child.
+	if _, err := SaveForm(ctx, repo, NewHooks(), res, map[string]any{
+		"serial":  "First",
+		"profile": []any{map[string]any{"id": toString(childID), "bio": "updated"}},
+	}, SaveUpdate, toString(id)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT bio FROM profiles WHERE id = ?`, childID).Scan(&bio); err != nil || bio != "updated" {
+		t.Fatalf("hasOne update bio=%q err=%v", bio, err)
+	}
+
+	// Another owner's child cannot be updated through this relation.
+	if _, err := SaveForm(ctx, repo, NewHooks(), res, map[string]any{
+		"serial":  "First",
+		"profile": map[string]any{"id": "9", "bio": "stolen"},
+	}, SaveUpdate, toString(id)); err == nil {
+		t.Fatal("want error updating another owner's hasOne child")
+	}
+	if err := db.QueryRow(`SELECT bio FROM profiles WHERE id = 9`).Scan(&bio); err != nil || bio != "foreign" {
+		t.Fatalf("foreign hasOne child mutated: bio=%q err=%v", bio, err)
+	}
+}
+
+func TestSaveFormAttachesMorphToID(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE comments (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT, subject_type TEXT, subject_id INTEGER)`,
+		`CREATE TABLE posts (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT)`,
+		`INSERT INTO posts (id, title) VALUES (1, 'First')`,
+		`INSERT INTO comments (id, body) VALUES (1, 'Comment')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := &Resource{Resource: "comments", Table: "comments", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"body": {Type: "text"},
+		"subject": {Type: "relation", RelationManager: &RelationManager{
+			Kind: "morphTo", RelatedTable: "posts", ForeignKey: "subject_id", MorphName: "subject", Model: "App\\Post",
+		}},
+	}}}
+	repo := NewSQLRepository(db, DialectMySQL)
+	if _, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
+		"body":    "Comment",
+		"subject": "1",
+	}, SaveUpdate, "1"); err != nil {
+		t.Fatal(err)
+	}
+	var typ string
+	var id int
+	if err := db.QueryRow(`SELECT subject_type, subject_id FROM comments WHERE id = 1`).Scan(&typ, &id); err != nil || typ != "App\\Post" || id != 1 {
+		t.Fatalf("morphTo save type=%q id=%d err=%v", typ, id, err)
+	}
+}
+
+func TestSaveFormReadOnlyDefaultOnCreate(t *testing.T) {
+	readOnlyRes := func(field FieldSchema) *Resource {
+		return &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
+			"serial": {Type: "text"},
+			"status": field,
+		}}}
+	}
+	ctx := context.Background()
+
+	// The schema default of a read-only field is saved on create.
+	repo := &fakeRepo{}
+	res := readOnlyRes(FieldSchema{Type: "text", ReadOnly: true, Default: "draft"})
+	if _, err := SaveForm(ctx, repo, NewHooks(), res, map[string]any{"serial": "SN-1"}, SaveCreate, ""); err != nil {
+		t.Fatal(err)
+	}
+	if repo.created["status"] != "draft" {
+		t.Fatalf("readOnly default not saved: %+v", repo.created)
+	}
+
+	// A read-only value submitted over HTTP is never accepted; the schema
+	// default stays authoritative.
+	repo = &fakeRepo{}
+	if _, err := SaveForm(ctx, repo, NewHooks(), res, map[string]any{"serial": "SN-2", "status": "hacked"}, SaveCreate, ""); err != nil {
+		t.Fatal(err)
+	}
+	if repo.created["status"] != "draft" {
+		t.Fatalf("HTTP readOnly value won: %+v", repo.created)
+	}
+
+	// Update mode injects no defaults.
+	repo = &fakeRepo{}
+	if _, err := SaveForm(ctx, repo, NewHooks(), res, map[string]any{"serial": "SN-3"}, SaveUpdate, "1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := repo.updated["status"]; ok {
+		t.Fatalf("readOnly default injected on update: %+v", repo.updated)
+	}
+
+	// Disabled and hidden read-only fields are not saved, default or not.
+	for _, field := range []FieldSchema{
+		{Type: "text", ReadOnly: true, Disabled: true, Default: "draft"},
+		{Type: "text", ReadOnly: true, Hidden: true, Default: "draft"},
+	} {
+		repo = &fakeRepo{}
+		if _, err := SaveForm(ctx, repo, NewHooks(), readOnlyRes(field), map[string]any{"serial": "SN-4"}, SaveCreate, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := repo.created["status"]; ok {
+			t.Fatalf("readOnly default of a disabled/hidden field saved: %+v", repo.created)
+		}
+	}
+}
+
+func TestSaveFormReadOnlyDefaultReachesSQLInsert(t *testing.T) {
+	// fakeRepo records the payload, but the real INSERT is whitelisted by
+	// SafeColumns, which drops read-only fields: prove the default survives it.
+	db := openTestDB(t)
+	if _, err := db.Exec(`ALTER TABLE todos ADD COLUMN status TEXT`); err != nil {
+		t.Fatal(err)
+	}
+	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"serial": {Type: "text"},
+		"status": {Type: "text", Readonly: true, Default: "draft"},
+	}}}
+	repo := NewSQLRepository(db, DialectMySQL)
+	for i, payload := range []map[string]any{
+		{"serial": "SN-1"},
+		{"serial": "SN-2", "status": "hacked"},
+	} {
+		id, err := SaveForm(context.Background(), repo, NewHooks(), res, payload, SaveCreate, "")
+		if err != nil {
+			t.Fatalf("create %d: %v", i, err)
+		}
+		var status any
+		if err := db.QueryRow(`SELECT status FROM todos WHERE id = ?`, id).Scan(&status); err != nil || toString(status) != "draft" {
+			t.Fatalf("create %d status=%v err=%v, want draft", i, status, err)
+		}
+	}
+}
+
 func TestDeleteFormCallsFormAfterDelete(t *testing.T) {
 	repo := &fakeRepo{}
 	hooks := NewHooks()

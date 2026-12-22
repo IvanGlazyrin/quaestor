@@ -3,6 +3,7 @@ package laravelgo
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -1026,6 +1027,168 @@ func TestRelationRepositoryAvailableSearchTreatsWildcardsLiterally(t *testing.T)
 		if fmt.Sprint(ids) != fmt.Sprint(tc.want) {
 			t.Fatalf("search %q -> %v, want %v", tc.search, ids, tc.want)
 		}
+	}
+}
+
+func TestRelationRepositoryHasOne(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE owners (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`CREATE TABLE profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id INTEGER, bio TEXT)`,
+		`INSERT INTO owners (id, name) VALUES (1, 'Owner'), (2, 'Other')`,
+		`INSERT INTO profiles (id, owner_id, bio) VALUES (1, 1, 'mine'), (2, 1, 'second'), (3, 2, 'foreign')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	ctx := context.Background()
+	m := RelationManager{Kind: "hasOne", RelatedTable: "profiles", ForeignKey: "owner_id", LabelField: "bio"}
+	relatedRes := &Resource{Resource: "profiles", Table: "profiles", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"bio":      {Type: "text"},
+		"owner_id": {Type: "number"},
+	}}}
+	rc := RelationContext{Manager: &m, Owner: &Resource{Resource: "owners", Table: "owners"}, OwnerID: "1", Related: relatedRes}
+
+	// hasOne is hasMany limited to a single row.
+	got, err := repo.Related(ctx, rc)
+	if err != nil || len(got) != 1 || toString(got[0]["bio"]) != "mine" {
+		t.Fatalf("hasOne related=%v err=%v", got, err)
+	}
+
+	// Create through the relation binds the owner FK, never the submitted one.
+	if _, err := repo.CreateRelated(ctx, rc, map[string]any{"bio": "new", "owner_id": "999"}); err != nil {
+		t.Fatal(err)
+	}
+	var ownerID int
+	if err := db.QueryRow(`SELECT owner_id FROM profiles WHERE bio = 'new'`).Scan(&ownerID); err != nil || ownerID != 1 {
+		t.Fatalf("hasOne create owner_id=%d err=%v", ownerID, err)
+	}
+
+	// Ownership is checked like hasMany: another owner's child is untouchable.
+	if err := repo.UpdateRelated(ctx, rc, "3", map[string]any{"bio": "stolen"}); err == nil {
+		t.Fatal("update foreign hasOne child: want error")
+	}
+	if err := repo.DeleteRelated(ctx, rc, "3"); err == nil {
+		t.Fatal("delete foreign hasOne child: want error")
+	}
+	var bio string
+	if err := db.QueryRow(`SELECT bio FROM profiles WHERE id = 3`).Scan(&bio); err != nil || bio != "foreign" {
+		t.Fatalf("foreign hasOne child mutated: bio=%q err=%v", bio, err)
+	}
+	if err := repo.UpdateRelated(ctx, rc, "2", map[string]any{"bio": "renamed"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.DeleteRelated(ctx, rc, "2"); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM profiles WHERE id = 2`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("owned hasOne child not deleted: count=%d err=%v", n, err)
+	}
+}
+
+func TestRelationRepositoryMorphTo(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE comments (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT, subject_type TEXT, subject_id INTEGER)`,
+		`CREATE TABLE posts (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT)`,
+		`INSERT INTO posts (id, title) VALUES (1, 'First'), (2, 'Second')`,
+		`INSERT INTO comments (id, body, subject_type, subject_id) VALUES (1, 'c1', 'App\Post', 1), (2, 'c2', 'App\Other', 1), (3, 'c3', 'App\Post', 2)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	ctx := context.Background()
+	m := RelationManager{Kind: "morphTo", RelatedTable: "posts", ForeignKey: "subject_id", MorphName: "subject", LabelField: "title"}
+	relatedRes := &Resource{Resource: "posts", Table: "posts", ModelClass: "App\\Post", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"title": {Type: "text"},
+	}}}
+	rc := RelationContext{
+		Manager: &m, Owner: &Resource{Resource: "comments", Table: "comments", ModelClass: "App\\Comment"},
+		OwnerID: "1", Related: relatedRes,
+	}
+
+	// belongsTo-like read through the owner's morph id, scoped by morph type.
+	got, err := repo.Related(ctx, rc)
+	if err != nil || len(got) != 1 || toString(got[0]["title"]) != "First" {
+		t.Fatalf("morphTo related=%v err=%v", got, err)
+	}
+	// Same id, other morph type: the type column must scope the read.
+	other := rc
+	other.OwnerID = "2"
+	if got, err = repo.Related(ctx, other); err != nil || len(got) != 0 {
+		t.Fatalf("morphTo wrong type related=%v err=%v", got, err)
+	}
+	// Without a known type value the read still resolves by id.
+	untyped := rc
+	untyped.Related = &Resource{Resource: "posts", Table: "posts"}
+	if got, err = repo.Related(ctx, untyped); err != nil || len(got) != 1 {
+		t.Fatalf("morphTo untyped related=%v err=%v", got, err)
+	}
+
+	// Ownership: owner 1 points at post 1 only.
+	if err := repo.UpdateRelated(ctx, rc, "2", map[string]any{"title": "stolen"}); err == nil {
+		t.Fatal("update morphTo row not referenced by owner: want error")
+	}
+	if err := repo.UpdateRelated(ctx, rc, "1", map[string]any{"title": "Renamed"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Attach rewrites the polymorphic pair on the owner; detach clears it.
+	if err := repo.Attach(ctx, rc, "2", nil); err != nil {
+		t.Fatal(err)
+	}
+	var typ string
+	var id int
+	if err := db.QueryRow(`SELECT subject_type, subject_id FROM comments WHERE id = 1`).Scan(&typ, &id); err != nil || typ != "App\\Post" || id != 2 {
+		t.Fatalf("morphTo attach type=%q id=%d err=%v", typ, id, err)
+	}
+	if err := repo.Detach(ctx, rc, "2"); err != nil {
+		t.Fatal(err)
+	}
+	var typNull, idNull any
+	if err := db.QueryRow(`SELECT subject_type, subject_id FROM comments WHERE id = 1`).Scan(&typNull, &idNull); err != nil || typNull != nil || idNull != nil {
+		t.Fatalf("morphTo detach type=%v id=%v err=%v", typNull, idNull, err)
+	}
+
+	// Attach without a resolvable morph type is an explicit error, not a
+	// half-written pair.
+	if err := repo.Attach(ctx, untyped, "1", nil); err == nil {
+		t.Fatal("morphTo attach without type: want error")
+	}
+
+	// Creating a morphTo target through the relation is rejected explicitly.
+	if _, err := repo.CreateRelated(ctx, rc, map[string]any{"title": "New"}); err == nil || !strings.Contains(err.Error(), "morphTo") {
+		t.Fatalf("morphTo create error = %v, want explicit morphTo message", err)
+	}
+}
+
+func TestRelationRepositoryMorphToDerivesIDColumnFromMorphName(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE comments (id INTEGER PRIMARY KEY AUTOINCREMENT, subject_type TEXT, subject_id INTEGER)`,
+		`CREATE TABLE posts (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT)`,
+		`INSERT INTO posts (id, title) VALUES (7, 'Seventh')`,
+		`INSERT INTO comments (id, subject_type, subject_id) VALUES (1, 'App\Post', 7)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	// foreignKey omitted: <morphName>_id is used.
+	m := RelationManager{Kind: "morphTo", RelatedTable: "posts", MorphName: "subject", LabelField: "title"}
+	rc := RelationContext{
+		Manager: &m, Owner: &Resource{Resource: "comments", Table: "comments"},
+		OwnerID: "1", Related: &Resource{Resource: "posts", Table: "posts", ModelClass: "App\\Post"},
+	}
+	got, err := repo.Related(context.Background(), rc)
+	if err != nil || len(got) != 1 || toString(got[0]["title"]) != "Seventh" {
+		t.Fatalf("derived morphTo related=%v err=%v", got, err)
 	}
 }
 

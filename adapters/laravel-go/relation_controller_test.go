@@ -277,6 +277,147 @@ func TestRelationControllerPagingAndSearch(t *testing.T) {
 	}
 }
 
+func TestRelationControllerHasOneEndpoints(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE owners (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`CREATE TABLE profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id INTEGER, bio TEXT)`,
+		`INSERT INTO owners (id, name) VALUES (10, 'Owner')`,
+		`INSERT INTO profiles (id, owner_id, bio) VALUES (1, 10, 'existing')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	yaml := `
+resource: owners
+table: owners
+label: Owners
+form:
+  fields:
+    profile:
+      type: nestedform
+      form:
+        bio: { type: text }
+      relationManager:
+        kind: hasOne
+        relatedTable: profiles
+        foreignKey: owner_id
+        labelField: bio
+`
+	if err := os.WriteFile(filepath.Join(dir, "owners.yaml"), []byte(yaml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loader := NewSchemaLoader(dir, false)
+	if err := loader.Load(); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	a := &Adapter{Loader: loader, Repo: NewSQLRepository(db, DialectMySQL), Hooks: NewHooks(), BaseURL: "/admin", Env: "local"}
+	a.RegisterRoutes(mux)
+
+	// GET lists the single attached child.
+	r := httptest.NewRequest("GET", "/admin/owners/10/profile", nil)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "existing") {
+		t.Fatalf("hasOne index -> %d %s", w.Code, w.Body.String())
+	}
+
+	// POST creates a child bound to the owner.
+	r = sameOriginRequest("POST", "/admin/owners/10/profile", strings.NewReader(`{"data":{"bio":"created"}}`))
+	r.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != 200 {
+		t.Fatalf("hasOne create -> %d %s", w.Code, w.Body.String())
+	}
+	var ownerID int
+	if err := db.QueryRow(`SELECT owner_id FROM profiles WHERE bio = 'created'`).Scan(&ownerID); err != nil || ownerID != 10 {
+		t.Fatalf("hasOne create owner_id=%d err=%v", ownerID, err)
+	}
+
+	// PUT updates the owned child.
+	r = sameOriginRequest("PUT", "/admin/owners/10/profile/1", strings.NewReader(`{"data":{"bio":"updated"}}`))
+	r.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != 200 {
+		t.Fatalf("hasOne update -> %d %s", w.Code, w.Body.String())
+	}
+	var bio string
+	if err := db.QueryRow(`SELECT bio FROM profiles WHERE id = 1`).Scan(&bio); err != nil || bio != "updated" {
+		t.Fatalf("hasOne update bio=%q err=%v", bio, err)
+	}
+
+	// DELETE removes the owned child.
+	r = sameOriginRequest("DELETE", "/admin/owners/10/profile/1", nil)
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != 200 {
+		t.Fatalf("hasOne delete -> %d %s", w.Code, w.Body.String())
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM profiles WHERE id = 1`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("hasOne child not deleted: count=%d err=%v", n, err)
+	}
+}
+
+func TestRelationControllerMorphToAttach(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE comments (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT, subject_type TEXT, subject_id INTEGER)`,
+		`CREATE TABLE posts (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT)`,
+		`INSERT INTO posts (id, title) VALUES (1, 'First')`,
+		`INSERT INTO comments (id, body) VALUES (5, 'Comment')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	yaml := `
+resource: comments
+table: comments
+label: Comments
+form:
+  fields:
+    subject:
+      type: relation
+      relationManager:
+        kind: morphTo
+        relatedTable: posts
+        foreignKey: subject_id
+        morphName: subject
+        model: App\Post
+        labelField: title
+`
+	if err := os.WriteFile(filepath.Join(dir, "comments.yaml"), []byte(yaml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loader := NewSchemaLoader(dir, false)
+	if err := loader.Load(); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	a := &Adapter{Loader: loader, Repo: NewSQLRepository(db, DialectMySQL), Hooks: NewHooks(), BaseURL: "/admin", Env: "local"}
+	a.RegisterRoutes(mux)
+
+	r := sameOriginRequest("POST", "/admin/comments/5/subject", strings.NewReader(`{"attach":["1"]}`))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != 200 {
+		t.Fatalf("morphTo attach -> %d %s", w.Code, w.Body.String())
+	}
+	var typ string
+	var id int
+	if err := db.QueryRow(`SELECT subject_type, subject_id FROM comments WHERE id = 5`).Scan(&typ, &id); err != nil || typ != "App\\Post" || id != 1 {
+		t.Fatalf("morphTo attach type=%q id=%d err=%v", typ, id, err)
+	}
+}
+
 func TestRelationPageParsing(t *testing.T) {
 	cases := []struct {
 		target string

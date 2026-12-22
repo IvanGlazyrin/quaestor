@@ -70,6 +70,13 @@ func (rc RelationContext) validate() error {
 		if !IsValidIdentifier(m.PivotTable) || !IsValidIdentifier(m.PivotForeignKey) || !IsValidIdentifier(m.PivotRelatedKey) {
 			return fmt.Errorf("relation: invalid pivot identifiers")
 		}
+	} else if m.Kind == "morphTo" {
+		// morphTo keeps the polymorphic pair on the owner: foreignKey is the
+		// morph id column (or derives from morphName), and morphName names the
+		// type column. The owner table is addressed by id, so it must be valid.
+		if !IsValidIdentifier(m.morphToIDColumn()) || !IsValidIdentifier(rc.Owner.Table) {
+			return fmt.Errorf("relation: invalid morphTo identifiers")
+		}
 	} else if !IsValidIdentifier(m.ForeignKey) {
 		return fmt.Errorf("relation: invalid foreignKey %q", m.ForeignKey)
 	}
@@ -82,6 +89,40 @@ func (rc RelationContext) validate() error {
 func isPivotKind(kind string) bool { return kind == "belongsToMany" || kind == "morphToMany" }
 
 func isMorphKind(kind string) bool { return kind == "morphMany" || kind == "morphToMany" }
+
+// morphToIDColumn is the owner column holding the polymorphic id: the declared
+// foreignKey, or <morphName>_id.
+func (m *RelationManager) morphToIDColumn() string {
+	if IsValidIdentifier(m.ForeignKey) {
+		return m.ForeignKey
+	}
+	if IsValidIdentifier(m.MorphName) {
+		return m.MorphName + "_id"
+	}
+	return ""
+}
+
+// morphToTypeColumn is the owner column holding the polymorphic type.
+func (m *RelationManager) morphToTypeColumn() string {
+	if IsValidIdentifier(m.MorphName) {
+		return m.MorphName + "_type"
+	}
+	return ""
+}
+
+// morphToTypeValue is the class name stored in <morphName>_type for this
+// relation: the related resource's modelClass (Laravel morph map value), else
+// the manager's model. Empty means unknown: reads still resolve by id, writes
+// refuse instead of writing a half pair.
+func (rc RelationContext) morphToTypeValue() string {
+	if rc.Related != nil && rc.Related.ModelClass != "" {
+		return rc.Related.ModelClass
+	}
+	if rc.Manager != nil {
+		return rc.Manager.Model
+	}
+	return ""
+}
 
 func (m *RelationManager) relatedKey() string {
 	if IsValidIdentifier(m.ValueField) {
@@ -186,9 +227,13 @@ func (rc RelationContext) relatedSafeColumns() map[string]bool {
 		}
 	}
 	add(m.LabelField)
-	add(m.ForeignKey)
-	if m.MorphName != "" {
-		add(m.MorphName + "_type")
+	if m.Kind != "morphTo" {
+		// For morphTo the FK and morph type live on the owner, not on the
+		// related table, so they are not related payload columns.
+		add(m.ForeignKey)
+		if m.MorphName != "" {
+			add(m.MorphName + "_type")
+		}
 	}
 	return out
 }
@@ -231,7 +276,7 @@ func (r *SQLRepository) Related(ctx context.Context, rc RelationContext) ([]map[
 		return shapePivotRows(records, m.PivotFields), nil
 	}
 	switch m.Kind {
-	case "hasMany", "morphMany":
+	case "hasMany", "hasOne", "morphMany":
 		sqlStr := fmt.Sprintf("SELECT * FROM %s WHERE %s = %s",
 			quoteIdent(d, m.RelatedTable), quoteIdent(d, m.ForeignKey), placeholder(d, 1))
 		args := []any{rc.OwnerID}
@@ -245,8 +290,13 @@ func (r *SQLRepository) Related(ctx context.Context, rc RelationContext) ([]map[
 		// by id). The manager's relatedKey is not used because it need not be
 		// unique.
 		sqlStr += " ORDER BY " + quoteIdent(d, "id")
-		limit, offset := rc.page()
-		sqlStr, args = appendLimit(d, sqlStr, args, limit, offset)
+		if m.Kind == "hasOne" {
+			// hasOne is the singular form: one row, no paging controls.
+			sqlStr += " LIMIT 1"
+		} else {
+			limit, offset := rc.page()
+			sqlStr, args = appendLimit(d, sqlStr, args, limit, offset)
+		}
 		rows, err := r.db().QueryContext(ctx, sqlStr, args...)
 		if err != nil {
 			return nil, err
@@ -257,6 +307,25 @@ func (r *SQLRepository) Related(ctx context.Context, rc RelationContext) ([]map[
 		sqlStr := fmt.Sprintf("SELECT r.* FROM %s r WHERE r.id = (SELECT o.%s FROM %s o WHERE o.id = %s)",
 			quoteIdent(d, m.RelatedTable), quoteIdent(d, m.ForeignKey), quoteIdent(d, rc.Owner.Table), placeholder(d, 1))
 		rows, err := r.db().QueryContext(ctx, sqlStr, rc.OwnerID)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		return scanRows(rows)
+	case "morphTo":
+		// The inverse of morphMany: the owner carries <morphName>_type/_id and
+		// the related row lives in RelatedTable. Type scoping is applied when
+		// the related model class is known.
+		idCol := m.morphToIDColumn()
+		sqlStr := fmt.Sprintf("SELECT r.* FROM %s r WHERE r.id = (SELECT o.%s FROM %s o WHERE o.id = %s",
+			quoteIdent(d, m.RelatedTable), quoteIdent(d, idCol), quoteIdent(d, rc.Owner.Table), placeholder(d, 1))
+		args := []any{rc.OwnerID}
+		if typeCol, typ := m.morphToTypeColumn(), rc.morphToTypeValue(); typeCol != "" && typ != "" {
+			sqlStr += fmt.Sprintf(" AND o.%s = %s", quoteIdent(d, typeCol), placeholder(d, 2))
+			args = append(args, typ)
+		}
+		sqlStr += ")"
+		rows, err := r.db().QueryContext(ctx, sqlStr, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -358,6 +427,9 @@ func (r *SQLRepository) Attach(ctx context.Context, rc RelationContext, relatedI
 		_, err := r.db().ExecContext(ctx, sqlStr, relatedID, rc.OwnerID)
 		return err
 	}
+	if rc.Manager.Kind == "morphTo" {
+		return r.attachMorphTo(ctx, rc, relatedID)
+	}
 	if !isPivotKind(rc.Manager.Kind) {
 		return fmt.Errorf("attach: not a pivot relation")
 	}
@@ -398,6 +470,9 @@ func (r *SQLRepository) Detach(ctx context.Context, rc RelationContext, relatedI
 			quoteIdent(d, rc.Owner.Table), quoteIdent(d, m.ForeignKey), placeholder(d, 1), placeholder(d, 2))
 		_, err := r.db().ExecContext(ctx, sqlStr, nil, rc.OwnerID)
 		return err
+	}
+	if rc.Manager.Kind == "morphTo" {
+		return r.detachMorphTo(ctx, rc)
 	}
 	if !isPivotKind(rc.Manager.Kind) {
 		return fmt.Errorf("detach: not a pivot relation")
@@ -529,7 +604,7 @@ func (r *SQLRepository) CreateRelated(ctx context.Context, rc RelationContext, d
 		}
 	}
 	switch m.Kind {
-	case "hasMany", "morphMany":
+	case "hasMany", "hasOne", "morphMany":
 		if !IsValidIdentifier(m.ForeignKey) {
 			return nil, fmt.Errorf("create related: invalid foreignKey %q", m.ForeignKey)
 		}
@@ -537,6 +612,12 @@ func (r *SQLRepository) CreateRelated(ctx context.Context, rc RelationContext, d
 		if m.Kind == "morphMany" && IsValidIdentifier(m.MorphName) {
 			values[m.MorphName+"_type"] = rc.ownerMorphType()
 		}
+	case "morphTo":
+		// A morphTo target is chosen from a heterogeneous set of tables: its
+		// type comes from the owner's existing morph type, not from the
+		// payload, so creating a row here could write the wrong pair. Attach an
+		// existing record instead (or create it through its own resource).
+		return nil, fmt.Errorf("create related: morphTo does not create records; attach an existing related record")
 	}
 	sqlStr, args := insertInto(m.RelatedTable, values, d)
 	if sqlStr == "" {
@@ -626,11 +707,11 @@ func (r *SQLRepository) ownsRelated(ctx context.Context, table, id string, scope
 	return true, nil
 }
 
-// ownerScope returns the owner predicates for hasMany/morphMany children:
-// the FK column, plus the morph type column for morphMany.
+// ownerScope returns the owner predicates for hasMany/hasOne/morphMany
+// children: the FK column, plus the morph type column for morphMany.
 func (rc RelationContext) ownerScope() []updateWhere {
 	m := rc.Manager
-	if m == nil || (m.Kind != "hasMany" && m.Kind != "morphMany") {
+	if m == nil || (m.Kind != "hasMany" && m.Kind != "hasOne" && m.Kind != "morphMany") {
 		return nil
 	}
 	scope := []updateWhere{{Column: m.ForeignKey, Value: rc.OwnerID}}
@@ -648,7 +729,7 @@ func (rc RelationContext) ownerScope() []updateWhere {
 func (r *SQLRepository) resolveOwnedRelated(ctx context.Context, rc RelationContext, relatedID string) (effectiveID, pivotID string, owned bool, err error) {
 	m := rc.Manager
 	switch {
-	case m.Kind == "hasMany" || m.Kind == "morphMany":
+	case m.Kind == "hasMany" || m.Kind == "hasOne" || m.Kind == "morphMany":
 		owned, err := r.ownsRelated(ctx, m.RelatedTable, relatedID, rc.ownerScope())
 		if err != nil {
 			return "", "", false, err
@@ -686,6 +767,12 @@ func (r *SQLRepository) resolveOwnedRelated(ctx context.Context, rc RelationCont
 			return "", "", false, err
 		}
 		return relatedID, relatedID, owned, nil
+	case m.Kind == "morphTo":
+		owned, err := r.morphToOwned(ctx, rc, relatedID)
+		if err != nil {
+			return "", "", false, err
+		}
+		return relatedID, relatedID, owned, nil
 	}
 	return "", "", false, fmt.Errorf("relation kind %q: not implemented", m.Kind)
 }
@@ -711,6 +798,78 @@ func (r *SQLRepository) belongsToOwned(ctx context.Context, rc RelationContext, 
 	return true, nil
 }
 
+// morphToOwned reports whether the owner's polymorphic pair currently points
+// at relatedID (and at the known morph type, when one is declared).
+func (r *SQLRepository) morphToOwned(ctx context.Context, rc RelationContext, relatedID string) (bool, error) {
+	m := rc.Manager
+	idCol := m.morphToIDColumn()
+	if rc.Owner == nil || !IsValidIdentifier(rc.Owner.Table) || !IsValidIdentifier(idCol) {
+		return false, fmt.Errorf("relation: invalid morphTo identifiers")
+	}
+	d := r.dialect()
+	sqlStr := fmt.Sprintf("SELECT 1 FROM %s WHERE id = %s AND %s = %s",
+		quoteIdent(d, rc.Owner.Table), placeholder(d, 1), quoteIdent(d, idCol), placeholder(d, 2))
+	args := []any{rc.OwnerID, relatedID}
+	if typeCol, typ := m.morphToTypeColumn(), rc.morphToTypeValue(); typeCol != "" && typ != "" {
+		sqlStr += fmt.Sprintf(" AND %s = %s", quoteIdent(d, typeCol), placeholder(d, 3))
+		args = append(args, typ)
+	}
+	sqlStr += " LIMIT 1"
+	var one int
+	err := r.db().QueryRowContext(ctx, sqlStr, args...).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// attachMorphTo points the owner's polymorphic pair at relatedID. The type is
+// required: writing an id without its type would corrupt the pair.
+func (r *SQLRepository) attachMorphTo(ctx context.Context, rc RelationContext, relatedID string) error {
+	m := rc.Manager
+	idCol := m.morphToIDColumn()
+	if rc.Owner == nil || !IsValidIdentifier(rc.Owner.Table) || !IsValidIdentifier(idCol) {
+		return fmt.Errorf("attach: invalid morphTo identifiers")
+	}
+	d := r.dialect()
+	sets := []string{quoteIdent(d, idCol) + " = " + placeholder(d, 1)}
+	args := []any{relatedID}
+	if typeCol := m.morphToTypeColumn(); typeCol != "" {
+		typ := rc.morphToTypeValue()
+		if typ == "" {
+			return fmt.Errorf("attach: morphTo type is unknown: set relationManager.model or the related resource modelClass")
+		}
+		sets = append(sets, quoteIdent(d, typeCol)+" = "+placeholder(d, 2))
+		args = append(args, typ)
+	}
+	args = append(args, rc.OwnerID)
+	sqlStr := fmt.Sprintf("UPDATE %s SET %s WHERE id = %s",
+		quoteIdent(d, rc.Owner.Table), joinComma(sets), placeholder(d, len(args)))
+	_, err := r.db().ExecContext(ctx, sqlStr, args...)
+	return err
+}
+
+// detachMorphTo clears the owner's polymorphic pair.
+func (r *SQLRepository) detachMorphTo(ctx context.Context, rc RelationContext) error {
+	m := rc.Manager
+	idCol := m.morphToIDColumn()
+	if rc.Owner == nil || !IsValidIdentifier(rc.Owner.Table) || !IsValidIdentifier(idCol) {
+		return fmt.Errorf("detach: invalid morphTo identifiers")
+	}
+	d := r.dialect()
+	sets := []string{quoteIdent(d, idCol) + " = NULL"}
+	if typeCol := m.morphToTypeColumn(); typeCol != "" {
+		sets = append(sets, quoteIdent(d, typeCol)+" = NULL")
+	}
+	sqlStr := fmt.Sprintf("UPDATE %s SET %s WHERE id = %s",
+		quoteIdent(d, rc.Owner.Table), joinComma(sets), placeholder(d, 1))
+	_, err := r.db().ExecContext(ctx, sqlStr, rc.OwnerID)
+	return err
+}
+
 func (r *SQLRepository) DeleteRelated(ctx context.Context, rc RelationContext, relatedID string) error {
 	if err := rc.validate(); err != nil {
 		return err
@@ -729,9 +888,9 @@ func (r *SQLRepository) DeleteRelated(ctx context.Context, rc RelationContext, r
 		if err := r.Detach(ctx, rc, pivotID); err != nil {
 			return err
 		}
-	} else if rc.Manager.Kind == "belongsTo" {
-		// Clear the owner FK first, then remove the related row. Ownership
-		// was verified above, so the FK is known to point at this row.
+	} else if rc.Manager.Kind == "belongsTo" || rc.Manager.Kind == "morphTo" {
+		// Clear the owner FK/morph pair first, then remove the related row.
+		// Ownership was verified above, so it is known to point at this row.
 		if err := r.Detach(ctx, rc, effectiveID); err != nil {
 			return err
 		}
