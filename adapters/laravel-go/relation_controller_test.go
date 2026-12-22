@@ -325,17 +325,18 @@ form:
 		t.Fatalf("hasOne index -> %d %s", w.Code, w.Body.String())
 	}
 
-	// POST creates a child bound to the owner.
+	// POST does not create a second child while one exists: hasOne is
+	// singular, and silently adding a row would break the relation.
 	r = sameOriginRequest("POST", "/admin/owners/10/profile", strings.NewReader(`{"data":{"bio":"created"}}`))
 	r.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
-	if w.Code != 200 {
-		t.Fatalf("hasOne create -> %d %s", w.Code, w.Body.String())
+	if w.Code != 400 {
+		t.Fatalf("hasOne second create -> %d, want 400 (%s)", w.Code, w.Body.String())
 	}
-	var ownerID int
-	if err := db.QueryRow(`SELECT owner_id FROM profiles WHERE bio = 'created'`).Scan(&ownerID); err != nil || ownerID != 10 {
-		t.Fatalf("hasOne create owner_id=%d err=%v", ownerID, err)
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM profiles WHERE owner_id = 10`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("hasOne children after refused create: count=%d err=%v", n, err)
 	}
 
 	// PUT updates the owned child.
@@ -358,9 +359,21 @@ form:
 	if w.Code != 200 {
 		t.Fatalf("hasOne delete -> %d %s", w.Code, w.Body.String())
 	}
-	var n int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM profiles WHERE id = 1`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("hasOne child not deleted: count=%d err=%v", n, err)
+	}
+
+	// With no child left, POST creates one bound to the owner.
+	r = sameOriginRequest("POST", "/admin/owners/10/profile", strings.NewReader(`{"data":{"bio":"created"}}`))
+	r.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != 200 {
+		t.Fatalf("hasOne create -> %d %s", w.Code, w.Body.String())
+	}
+	var ownerID int
+	if err := db.QueryRow(`SELECT owner_id FROM profiles WHERE bio = 'created'`).Scan(&ownerID); err != nil || ownerID != 10 {
+		t.Fatalf("hasOne create owner_id=%d err=%v", ownerID, err)
 	}
 }
 

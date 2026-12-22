@@ -1,13 +1,14 @@
 package laravelgo
 
 import (
+	"database/sql/driver"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // Dialect controls placeholder + identifier quoting.
@@ -361,26 +362,49 @@ func writeColumns(data map[string]any, spec writeSpec) []string {
 	return cols
 }
 
-// bindValue prepares one value for a SQL placeholder. JSON request bodies
-// decode structured fields (repeater, nested form, pivot payloads) to
-// []any/map[string]any, which database/sql rejects as an argument; anything
-// that is not a scalar is marshaled to its JSON text first. The Builder
-// creates JSON/JSONB columns for those fields, and MySQL/Postgres/SQLite all
-// accept a string binding for them.
+// bindValue prepares one value for a SQL placeholder. Values database/sql
+// already understands reach the driver untouched: driver.Valuer
+// implementations (sql.NullString, custom column types) are invoked by
+// database/sql itself, pointers to scalars are dereferenced by it, and scalars
+// (including named types) are converted by reflection. Pointers to maps/slices
+// and structured values - JSON request bodies decode structured fields
+// (repeater, nested form, pivot payloads) to []any/map[string]any, which
+// database/sql rejects as an argument - are marshaled to their JSON text: the
+// pointer is resolved first (database/sql only dereferences pointers down to
+// scalar kinds) and the pointee is encoded. The Builder creates JSON/JSONB
+// columns for those fields, and MySQL/Postgres/SQLite all accept a string
+// binding for them. Byte slices ([]byte and named types like json.RawMessage)
+// stay raw bytes: they are detected by kind, not by the exact []byte type.
 func bindValue(v any) any {
-	switch v.(type) {
-	case nil, bool, string, []byte,
-		int, int8, int16, int32, int64,
-		uint, uint8, uint16, uint32, uint64,
-		float32, float64,
-		json.Number, time.Time:
+	if v == nil {
+		return nil
+	}
+	if _, ok := v.(driver.Valuer); ok {
 		return v
 	}
-	b, err := json.Marshal(v)
-	if err != nil {
-		return v // let the driver report the unsupported type
+	rv := reflect.ValueOf(v)
+	target := rv
+	for target.Kind() == reflect.Ptr {
+		if target.IsNil() {
+			return nil
+		}
+		target = target.Elem()
 	}
-	return string(b)
+	// A named byte slice (type blob []byte) is a blob, not a JSON array:
+	// database/sql converts any slice of uint8 to []byte, while json.Marshal
+	// would base64-encode it.
+	if target.Kind() == reflect.Slice && target.Type().Elem().Kind() == reflect.Uint8 {
+		return v
+	}
+	switch target.Kind() {
+	case reflect.Map, reflect.Slice:
+		b, err := json.Marshal(target.Interface())
+		if err != nil {
+			return v // let the driver report the unsupported type
+		}
+		return string(b)
+	}
+	return v
 }
 
 // buildInsert is the single INSERT implementation shared by resource and
@@ -458,23 +482,54 @@ func BuildDelete(res *Resource, id any, dialect Dialect) (sql string, args []any
 }
 
 // jsonValueFields returns the columns whose UI widget expects a structured
-// value (repeater/nested form), taken from the form schema and repeater list
-// columns. These are the columns stored as JSON text.
+// value (array or object), taken from the form schema and list columns. These
+// are the columns stored as JSON text: the widgets hand back arrays, and the
+// write path (bindValue) JSON-encodes them, so reads must decode them back.
 func jsonValueFields(res *Resource) map[string]bool {
 	out := map[string]bool{}
 	for name, f := range FlattenFields(res.Form) {
-		if f.Type == "repeater" || f.Type == "nestedform" {
+		if fieldStoresJSON(f) {
 			out[name] = true
 		}
 	}
 	if res.List != nil {
 		for _, c := range res.List.Columns {
-			if c.Type == "repeater" && !strings.Contains(c.Name, ".") {
+			if listColumnStoresJSON(c) && !strings.Contains(c.Name, ".") {
 				out[c.Name] = true
 			}
 		}
 	}
 	return out
+}
+
+// fieldStoresJSON reports whether a form widget's value is an array/object
+// rather than a scalar, so its column holds JSON text:
+//   - repeater / nestedform: arrays of rows / objects;
+//   - taglist and checkboxlist: WidgetProps<string[]> in the UI;
+//   - balloon-selector: an alias of checkboxlist;
+//   - fileupload with mode=multiple: string[] of uploaded paths;
+//   - relation with multiple: true: string[] of selected ids (a single
+//     relation stays a scalar id).
+func fieldStoresJSON(f FieldSchema) bool {
+	switch f.Type {
+	case "repeater", "nestedform", "taglist", "checkboxlist", "balloon-selector":
+		return true
+	case "fileupload":
+		return strings.EqualFold(f.Mode, "multiple")
+	case "relation":
+		return f.Multiple
+	}
+	return false
+}
+
+// listColumnStoresJSON is the list-column counterpart of fieldStoresJSON. A
+// fileupload column carries no mode, so it is not included.
+func listColumnStoresJSON(c Column) bool {
+	switch c.Type {
+	case "repeater", "taglist", "checkboxlist", "balloon-selector":
+		return true
+	}
+	return false
 }
 
 // DecodeJSONFields turns JSON column text back into the arrays/objects the
@@ -490,16 +545,22 @@ func DecodeJSONFields(res *Resource, record map[string]any) {
 		if !ok {
 			continue
 		}
-		s, ok := raw.(string)
-		if !ok || s == "" {
-			continue
-		}
-		var decoded any
-		if err := json.Unmarshal([]byte(s), &decoded); err != nil {
-			continue
-		}
-		record[name] = decoded
+		record[name] = decodeJSONValue(raw)
 	}
+}
+
+// decodeJSONValue decodes one stored JSON string. Non-strings (already-decoded
+// values, numbers), empty strings and invalid JSON are returned unchanged.
+func decodeJSONValue(v any) any {
+	s, ok := v.(string)
+	if !ok || s == "" {
+		return v
+	}
+	var decoded any
+	if err := json.Unmarshal([]byte(s), &decoded); err != nil {
+		return v
+	}
+	return decoded
 }
 
 func quoteCols(dialect Dialect, cols []string) string {

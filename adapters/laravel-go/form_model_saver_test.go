@@ -1,8 +1,12 @@
 package laravelgo
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log/slog"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -681,6 +685,49 @@ func TestSaveFormReadOnlyDefaultReachesSQLInsert(t *testing.T) {
 	}
 }
 
+// A beforeCreate hook wins over a read-only schema default: the default is a
+// server-owned fallback, an explicit hook decision is the server speaking.
+func TestSaveFormHookWinsOverReadOnlyDefault(t *testing.T) {
+	repo := &fakeRepo{}
+	hooks := NewHooks()
+	hooks.FormBeforeCreate("todos", func(res *Resource, data map[string]any) {
+		data["status"] = "published"
+	})
+	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"serial": {Type: "text"},
+		"status": {Type: "text", ReadOnly: true, Default: "draft"},
+	}}}
+	if _, err := SaveForm(context.Background(), repo, hooks, res, map[string]any{"serial": "SN"}, SaveCreate, ""); err != nil {
+		t.Fatal(err)
+	}
+	if repo.created["status"] != "published" {
+		t.Fatalf("hook value lost to the default: %+v", repo.created)
+	}
+}
+
+// A read-only field with a default that is not a real column (a virtual/display
+// field) is not inserted: the default would become an unknown SQL column.
+func TestSaveFormReadOnlyDefaultSkipsVirtualColumn(t *testing.T) {
+	db := openTestDB(t)
+	if _, err := db.Exec(`ALTER TABLE todos ADD COLUMN status TEXT`); err != nil {
+		t.Fatal(err)
+	}
+	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"serial":  {Type: "text"},
+		"status":  {Type: "text", ReadOnly: true, Default: "draft"},
+		"summary": {Type: "text", ReadOnly: true, Default: "computed"},
+	}}}
+	repo := NewSQLRepository(db, DialectMySQL)
+	id, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{"serial": "SN"}, SaveCreate, "")
+	if err != nil {
+		t.Fatalf("virtual read-only default broke the insert: %v", err)
+	}
+	var status any
+	if err := db.QueryRow(`SELECT status FROM todos WHERE id = ?`, id).Scan(&status); err != nil || toString(status) != "draft" {
+		t.Fatalf("status=%v err=%v, want draft", status, err)
+	}
+}
+
 func TestDeleteFormCallsFormAfterDelete(t *testing.T) {
 	repo := &fakeRepo{}
 	hooks := NewHooks()
@@ -692,5 +739,62 @@ func TestDeleteFormCallsFormAfterDelete(t *testing.T) {
 	}
 	if !called {
 		t.Fatal("formAfterDelete not called")
+	}
+}
+
+// errColumnRepo is a Repository with the ColumnChecker capability that always
+// fails: the saver must log the failure instead of silently dropping defaults.
+type errColumnRepo struct{ fakeRepo }
+
+func (e *errColumnRepo) HasColumn(ctx context.Context, table, column string) (bool, error) {
+	return false, errors.New("column check exploded")
+}
+
+func TestSaveFormLogsColumnCheckError(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	repo := &errColumnRepo{}
+	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"serial": {Type: "text"},
+		"status": {Type: "text", ReadOnly: true, Default: "draft"},
+	}}}
+	if _, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{"serial": "SN"}, SaveCreate, ""); err != nil {
+		t.Fatal(err)
+	}
+	if log := buf.String(); !strings.Contains(log, "status") || !strings.Contains(log, "column") {
+		t.Fatalf("HasColumn error was not logged: %q", log)
+	}
+}
+
+// Read-only values set by hooks are server-owned on update too: the create path
+// already opens exactly those for writing, update must be symmetric. HTTP
+// values for read-only fields stay dropped in both modes.
+func TestSaveFormReadOnlyHookValueOnUpdate(t *testing.T) {
+	db := openTestDB(t)
+	if _, err := db.Exec(`ALTER TABLE todos ADD COLUMN status TEXT`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO todos (serial, status) VALUES ('SN-1', 'draft')`); err != nil {
+		t.Fatal(err)
+	}
+	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"serial": {Type: "text"},
+		"status": {Type: "text", ReadOnly: true},
+	}}}
+	hooks := NewHooks()
+	hooks.FormBeforeUpdate("todos", func(res *Resource, data map[string]any) {
+		data["status"] = "published"
+	})
+	repo := NewSQLRepository(db, DialectMySQL)
+	if _, err := SaveForm(context.Background(), repo, hooks, res,
+		map[string]any{"serial": "SN-2", "status": "hacked"}, SaveUpdate, "1"); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	if err := db.QueryRow(`SELECT status FROM todos WHERE id = 1`).Scan(&status); err != nil || status != "published" {
+		t.Fatalf("status=%q err=%v, want published (hook value, not the HTTP one)", status, err)
 	}
 }

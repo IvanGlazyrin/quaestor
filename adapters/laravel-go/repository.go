@@ -29,6 +29,14 @@ type RelationOptionsRepository interface {
 	RelationOptions(ctx context.Context, model, labelField, valueField, search string, limit int) ([]Option, error)
 }
 
+// ColumnChecker is the optional capability for verifying that a schema field
+// is a physical column of a table before a server-side default is written.
+// SQLRepository implements it; repositories that cannot answer keep the
+// schema-only behavior.
+type ColumnChecker interface {
+	HasColumn(ctx context.Context, table, column string) (bool, error)
+}
+
 // Repository combines CRUD + relations.
 type Repository interface {
 	CRUDRepository
@@ -43,6 +51,10 @@ type SQLRepository struct {
 	// Logger receives best-effort failures (e.g. relation preloads);
 	// slog.Default() when nil.
 	Logger *slog.Logger
+	// Schemas optionally resolves resource schemas for related rows the
+	// repository reads (preloaded belongsTo records). The Adapter wires its
+	// SchemaLoader here in RegisterRoutes; nil leaves related rows as stored.
+	Schemas *SchemaLoader
 }
 
 func NewSQLRepository(db *sql.DB, dialect Dialect) *SQLRepository {
@@ -54,6 +66,30 @@ func (r *SQLRepository) dialect() Dialect {
 		return DialectPostgres
 	}
 	return r.Dialect
+}
+
+// HasColumn implements ColumnChecker: the column set of a table comes from a
+// zero-row query, so no per-dialect information_schema SQL is needed. Both
+// identifiers are validated schema names.
+func (r *SQLRepository) HasColumn(ctx context.Context, table, column string) (bool, error) {
+	if !IsValidIdentifier(table) || !IsValidIdentifier(column) {
+		return false, fmt.Errorf("invalid identifier %q.%q", table, column)
+	}
+	rows, err := r.db().QueryContext(ctx, fmt.Sprintf("SELECT * FROM %s WHERE 1 = 0", quoteIdent(r.dialect(), table)))
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		return false, err
+	}
+	for _, c := range cols {
+		if c == column {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // logger returns the repository's logger or the process default.
@@ -90,7 +126,7 @@ func (r *SQLRepository) InTransaction(ctx context.Context, fn func(Repository) e
 	if err != nil {
 		return err
 	}
-	txRepo := &SQLRepository{DB: r.DB, Tx: tx, Dialect: r.Dialect, Logger: r.Logger}
+	txRepo := &SQLRepository{DB: r.DB, Tx: tx, Dialect: r.Dialect, Logger: r.Logger, Schemas: r.Schemas}
 	if err := fn(txRepo); err != nil {
 		_ = tx.Rollback()
 		return err
@@ -289,12 +325,14 @@ func (r *SQLRepository) preloadRelations(ctx context.Context, res *Resource, rec
 		candidates := preloadTableCandidates(rel, tables[rel])
 		var rows *sql.Rows
 		var lastErr error
+		usedTable := ""
 		for _, tableName := range candidates {
 			table := quoteIdent(r.dialect(), tableName)
 			sqlStr, args := inQuery(table, idList, r.dialect())
 			r2, err := r.db().QueryContext(ctx, sqlStr, args...)
 			if err == nil {
 				rows = r2
+				usedTable = tableName
 				break
 			}
 			lastErr = err
@@ -312,6 +350,14 @@ func (r *SQLRepository) preloadRelations(ctx context.Context, res *Resource, rec
 			errs = append(errs, fmt.Errorf("preload %s: scan: %w", rel, err))
 			continue
 		}
+		// The related rows are records of their own resource: decode their
+		// JSON columns (repeater/taglist/...) so the UI gets arrays, like
+		// top-level records. The schema is resolved by relation name, then by
+		// the table that actually answered the query.
+		relatedRes := r.resolveRelatedResource(rel, usedTable)
+		for _, rr := range related {
+			DecodeJSONFields(relatedRes, rr)
+		}
 		byID := map[string]map[string]any{}
 		for _, rr := range related {
 			byID[toString(rr["id"])] = rr
@@ -325,6 +371,36 @@ func (r *SQLRepository) preloadRelations(ctx context.Context, res *Resource, rec
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// resolveRelatedResource returns the schema for a related row set: the loaded
+// resource whose table is the one the query actually used, else the resource
+// named like the relation - but only when it reads that same table. A resource
+// named like the relation may be a different model on another table, and its
+// schema would decode unrelated columns. nil means the schema is unknown and
+// rows stay as stored (best effort, like the preload itself).
+func (r *SQLRepository) resolveRelatedResource(rel, table string) *Resource {
+	if r.Schemas == nil {
+		return nil
+	}
+	if table != "" {
+		for _, res := range r.Schemas.Resources() {
+			if res.Table == table {
+				return res
+			}
+		}
+	}
+	if rel == "" {
+		return nil
+	}
+	res, ok := r.Schemas.Get(rel)
+	if !ok {
+		return nil
+	}
+	if table != "" && res.Table != table {
+		return nil // same name, different table: it does not describe these rows
+	}
+	return res
 }
 
 // relationPreloadTables maps preloaded relation names to the related tables

@@ -1,7 +1,9 @@
 package laravelgo
 
 import (
+	"fmt"
 	"sort"
+	"strings"
 	"sync"
 )
 
@@ -220,20 +222,41 @@ func (h *Hooks) FormValidate(resource string, fn FormValidateFn) {
 
 // RunFormValidation invokes the validation hooks and merges their messages
 // into one field -> messages map (wildcard hooks first, then the resource's).
-func (h *Hooks) RunFormValidation(res *Resource, data map[string]any, mode string) map[string][]string {
-	errs := map[string][]string{}
+// Blank messages are dropped: a hook returning []string{""} must not fail the
+// request with an empty 422 text. A panicking hook is recovered and returned
+// as an error so the transport answers 500 (and logs) instead of crashing.
+func (h *Hooks) RunFormValidation(res *Resource, data map[string]any, mode string) (errs map[string][]string, err error) {
+	errs = map[string][]string{}
 	if res == nil {
-		return errs
+		return errs, nil
 	}
 	for _, fn := range merged(h.formValidationHooks, res.Resource) {
-		for field, msgs := range fn(res, data, mode) {
-			if len(msgs) == 0 {
-				continue // an empty message list must not fail the request
+		msgs, err := callFormValidation(fn, res, data, mode)
+		if err != nil {
+			return errs, err
+		}
+		for field, list := range msgs {
+			for _, msg := range list {
+				if strings.TrimSpace(msg) == "" {
+					continue // an empty message must not fail the request
+				}
+				errs[field] = append(errs[field], msg)
 			}
-			errs[field] = append(errs[field], msgs...)
 		}
 	}
-	return errs
+	return errs, nil
+}
+
+// callFormValidation runs one validation hook, converting a panic into an
+// error (the hook is third-party code, so its failure must not kill the
+// request).
+func callFormValidation(fn FormValidateFn, res *Resource, data map[string]any, mode string) (msgs map[string][]string, err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			err = fmt.Errorf("form validation hook panicked: %v", rec)
+		}
+	}()
+	return fn(res, data, mode), nil
 }
 
 // FormExtendFields registers October `formExtendFields`.

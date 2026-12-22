@@ -1,17 +1,30 @@
 package laravelgo
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"reflect"
 	"testing"
+	"time"
 
 	_ "modernc.org/sqlite" // test-only pure-Go SQL driver, as in integration_test.go
 )
 
+// status is a named scalar: reflect.Kind is string, so database/sql can bind it
+// directly and it must not be JSON-quoted.
+type status string
+
+// blob is a named byte slice: reflect.Kind is a slice of uint8, so database/sql
+// binds it as a blob. Matching only the exact []byte type would JSON-marshal it
+// to a base64 string instead.
+type blob []byte
+
 // repeaterResource declares the structured fields the Builder creates
-// JSON/JSONB columns for: a repeater and a nested form.
+// JSON/JSONB columns for: a repeater and a nested form in the form, plus a
+// repeater that exists only as a list column (list columns decode on their
+// own, without a matching form field).
 func repeaterResource() *Resource {
 	return &Resource{
 		Resource: "pages",
@@ -21,6 +34,7 @@ func repeaterResource() *Resource {
 			{Name: "id", Sortable: true},
 			{Name: "title"},
 			{Name: "blocks", Type: "repeater"},
+			{Name: "list_only", Type: "repeater"},
 		}},
 		Form: &FormSchema{Fields: map[string]FieldSchema{
 			"title": {Type: "text"},
@@ -104,6 +118,183 @@ func TestBuildWriteKeepsScalarBindings(t *testing.T) {
 	}
 }
 
+// driver.Valuer implementations (sql.NullString...), pointers (*time.Time) and
+// named scalar types are values database/sql handles itself: it calls Value()
+// and dereferences pointers. JSON-marshaling them would store the wrapper
+// struct or a quoted string instead of the column value.
+func TestBuildWriteKeepsDriverValues(t *testing.T) {
+	res := &Resource{Resource: "events", Table: "events", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"note":  {Type: "text"},
+		"at":    {Type: "datetime"},
+		"flag":  {Type: "switch"},
+		"state": {Type: "select"},
+		"tags":  {Type: "taglist"},
+	}}}
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	note := sql.NullString{String: "hello", Valid: true}
+	flag := sql.NullBool{Bool: true, Valid: true}
+	_, args := BuildInsert(res, map[string]any{
+		"at":    &at,
+		"flag":  flag,
+		"note":  note,
+		"state": status("active"),
+		"tags":  []string{"a", "b"},
+	}, DialectPostgres)
+	// Sorted columns: at, flag, note, state, tags. Only the slice is JSON text.
+	want := []any{&at, flag, note, status("active"), `["a","b"]`}
+	if !reflect.DeepEqual(args, want) {
+		t.Fatalf("args:\n got: %#v\nwant: %#v", args, want)
+	}
+}
+
+// Pointers to maps/slices are not bindings database/sql accepts: it
+// dereferences pointers only down to scalar kinds, so a *[]string or *map
+// still reaches the driver as an unsupported type. The write path resolves the
+// pointers itself and JSON-encodes the pointee, while pointers to scalars and
+// pointer-receiver driver.Valuers stay untouched.
+func TestBuildWriteResolvesStructuredPointers(t *testing.T) {
+	res := &Resource{Resource: "docs", Table: "docs", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"ids":  {Type: "taglist"},
+		"meta": {Type: "nestedform"},
+		"note": {Type: "text"},
+		"raw":  {Type: "text"},
+	}}}
+	ids := []string{"a", "b"}
+	meta := map[string]any{"seo": "x"}
+	note := status("hi")
+	raw := blob{0x00, 0x01, 0xff}
+	_, args := BuildInsert(res, map[string]any{
+		"ids": &ids, "meta": &meta, "note": &note, "raw": raw,
+	}, DialectPostgres)
+	// Sorted columns: ids, meta, note, raw.
+	want := []any{`["a","b"]`, `{"seo":"x"}`, &note, raw}
+	if !reflect.DeepEqual(args, want) {
+		t.Fatalf("args:\n got: %#v\nwant: %#v", args, want)
+	}
+
+	var nilIDs *[]string
+	_, args = BuildInsert(res, map[string]any{"ids": nilIDs}, DialectPostgres)
+	if len(args) != 1 || args[0] != nil {
+		t.Fatalf("nil pointer to slice = %#v, want a single nil binding", args)
+	}
+}
+
+// End-to-end proof that the driver accepts a pointer-to-slice and a named byte
+// slice: the first was an "unsupported type" error, the second was stored as
+// base64 JSON text instead of raw bytes.
+func TestIntegrationStructuredPointerAndBlobBinding(t *testing.T) {
+	db := openPagesDB(t)
+	if _, err := db.Exec(`ALTER TABLE pages ADD COLUMN raw BLOB`); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	res := repeaterResource()
+	res.Form.Fields["raw"] = FieldSchema{Type: "text"}
+	ids := []string{"a", "b"}
+	raw := blob{0x00, 0x01, 0xff}
+	id, err := SaveForm(context.Background(), repo, nil, res, map[string]any{
+		"title": "T", "blocks": &ids, "raw": raw,
+	}, SaveCreate, "")
+	if err != nil {
+		t.Fatalf("save pointer-to-slice / named blob: %v", err)
+	}
+	var gotRaw []byte
+	if err := db.QueryRow(`SELECT raw FROM pages WHERE id = ?`, id).Scan(&gotRaw); err != nil || !bytes.Equal(gotRaw, raw) {
+		t.Fatalf("raw = %v err=%v, want %v", gotRaw, err, []byte(raw))
+	}
+	var blocks string
+	if err := db.QueryRow(`SELECT blocks FROM pages WHERE id = ?`, id).Scan(&blocks); err != nil {
+		t.Fatal(err)
+	}
+	var decoded []string
+	if err := json.Unmarshal([]byte(blocks), &decoded); err != nil || len(decoded) != 2 {
+		t.Fatalf("blocks = %q err=%v, want a JSON array", blocks, err)
+	}
+}
+
+// A driver.Valuer survives the whole database/sql path: the driver stores the
+// Value() result, not a JSON rendering of the wrapper.
+func TestIntegrationDriverValuerBinding(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewSQLRepository(db, DialectMySQL)
+	res := &Resource{Resource: "todos", Table: "todos", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"serial":   {Type: "text"},
+		"location": {Type: "text"},
+	}}}
+	id, err := SaveForm(context.Background(), repo, NewHooks(), res, map[string]any{
+		"serial":   "S",
+		"location": sql.NullString{String: "here", Valid: true},
+	}, SaveCreate, "")
+	if err != nil {
+		t.Fatalf("save with a driver.Valuer: %v", err)
+	}
+	var location string
+	if err := db.QueryRow(`SELECT location FROM todos WHERE id = ?`, id).Scan(&location); err != nil || location != "here" {
+		t.Fatalf("location=%q err=%v, want here", location, err)
+	}
+}
+
+// Array-valued widgets store arrays: the UI widgets for taglist,
+// checkboxlist/balloon-selector and multiple fileupload are typed
+// WidgetProps<string[]> (or build a string[] internally), and the write path
+// JSON-encodes any array. The read path must decode them too, or the widget
+// receives one JSON string instead of the list.
+func TestDecodeJSONFieldsArrayWidgets(t *testing.T) {
+	res := &Resource{Resource: "posts", Table: "posts", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"tags":  {Type: "taglist"},
+		"roles": {Type: "checkboxlist"},
+		"files": {Type: "fileupload", Mode: "multiple"},
+		"one":   {Type: "fileupload"},
+	}}}
+	rec := map[string]any{
+		"tags":  `["a","b"]`,
+		"roles": `["admin"]`,
+		"files": `["/x.pdf","/y.pdf"]`,
+		"one":   `"/z.pdf"`,
+	}
+	DecodeJSONFields(res, rec)
+	if got, ok := rec["tags"].([]any); !ok || len(got) != 2 {
+		t.Fatalf("tags = %T %v, want []any of 2", rec["tags"], rec["tags"])
+	}
+	if got, ok := rec["roles"].([]any); !ok || len(got) != 1 {
+		t.Fatalf("roles = %T %v, want []any of 1", rec["roles"], rec["roles"])
+	}
+	if got, ok := rec["files"].([]any); !ok || len(got) != 2 {
+		t.Fatalf("files = %T %v, want []any of 2", rec["files"], rec["files"])
+	}
+	// A single fileupload is a scalar path: it stays a string.
+	if rec["one"] != `"/z.pdf"` {
+		t.Fatalf("single fileupload decoded: %#v", rec["one"])
+	}
+}
+
+// End-to-end: save a form with array widgets into sqlite and read the arrays
+// back through Find.
+func TestIntegrationArrayWidgetRoundTrip(t *testing.T) {
+	db := openPagesDB(t)
+	if _, err := db.Exec(`ALTER TABLE pages ADD COLUMN tags JSON`); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	res := repeaterResource()
+	res.Form.Fields["tags"] = FieldSchema{Type: "taglist"}
+	ctx := context.Background()
+	id, err := SaveForm(ctx, repo, NewHooks(), res, map[string]any{
+		"title": "T",
+		"tags":  []any{"a", "b"},
+	}, SaveCreate, "")
+	if err != nil {
+		t.Fatalf("save tags: %v", err)
+	}
+	rec, err := repo.Find(ctx, res, idString(id))
+	if err != nil {
+		t.Fatalf("find: %v", err)
+	}
+	if got, ok := rec["tags"].([]any); !ok || len(got) != 2 {
+		t.Fatalf("tags round trip = %T %v, want []any of 2", rec["tags"], rec["tags"])
+	}
+}
+
 // End-to-end: save a form with a repeater of objects into a sqlite JSON column
 // and read it back through Find as the array the repeater widget expects.
 func TestIntegrationRepeaterJSONRoundTrip(t *testing.T) {
@@ -165,13 +356,16 @@ func TestIntegrationRepeaterJSONRoundTrip(t *testing.T) {
 }
 
 // Only structured columns are decoded: text that merely looks like JSON stays
-// a string, and invalid JSON is left as stored.
+// a string, and invalid JSON is left as stored. The title value is *valid*
+// JSON on purpose - an invalid string would stay untouched even without the
+// column-type filter and the test would pin nothing.
 func TestDecodeJSONFieldsOnlyStructuredColumns(t *testing.T) {
 	res := repeaterResource()
 	rec := map[string]any{
-		"title":  `[not a repeater]`,
-		"blocks": `[{"type":"hero"}]`,
-		"meta":   `{"seo":"x"}`,
+		"title":     `[1,2]`,
+		"blocks":    `[{"type":"hero"}]`,
+		"meta":      `{"seo":"x"}`,
+		"list_only": `[{"a":1}]`,
 	}
 	DecodeJSONFields(res, rec)
 	if _, ok := rec["blocks"].([]any); !ok {
@@ -180,7 +374,11 @@ func TestDecodeJSONFieldsOnlyStructuredColumns(t *testing.T) {
 	if _, ok := rec["meta"].(map[string]any); !ok {
 		t.Fatalf("meta = %T, want map[string]any", rec["meta"])
 	}
-	if rec["title"] != `[not a repeater]` {
+	// A repeater declared only as a list column decodes too.
+	if _, ok := rec["list_only"].([]any); !ok {
+		t.Fatalf("list_only = %T, want []any (list-column branch)", rec["list_only"])
+	}
+	if rec["title"] != `[1,2]` {
 		t.Fatalf("plain text column decoded: %#v", rec["title"])
 	}
 
@@ -188,5 +386,54 @@ func TestDecodeJSONFieldsOnlyStructuredColumns(t *testing.T) {
 	DecodeJSONFields(res, broken)
 	if broken["blocks"] != `{broken` {
 		t.Fatalf("invalid JSON must stay as stored, got %#v", broken["blocks"])
+	}
+}
+
+// A relation field with multiple: true hands back string[] (the relation widget
+// renders badges), so its column is JSON text like the other array widgets; a
+// single relation is a scalar id and must stay untouched.
+func TestRelationMultipleStoresJSON(t *testing.T) {
+	res := &Resource{Resource: "posts", Table: "posts", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"tags":  {Type: "relation", Multiple: true, Relation: "tags"},
+		"owner": {Type: "relation", Relation: "owner"},
+	}}}
+	rec := map[string]any{"tags": `["1","2"]`, "owner": `1`}
+	DecodeJSONFields(res, rec)
+	if got, ok := rec["tags"].([]any); !ok || len(got) != 2 {
+		t.Fatalf("multiple relation = %T %v, want []any of 2", rec["tags"], rec["tags"])
+	}
+	if rec["owner"] != `1` {
+		t.Fatalf("single relation decoded as JSON: %#v", rec["owner"])
+	}
+}
+
+// End-to-end round trip of a multiple relation: the widget's array is saved as
+// JSON text and comes back as an array, while a single relation stays a scalar.
+func TestIntegrationRelationMultipleRoundTrip(t *testing.T) {
+	db := openTestDB(t)
+	execAll(t, db,
+		`ALTER TABLE todos ADD COLUMN tags JSON`,
+		`ALTER TABLE todos ADD COLUMN owner TEXT`,
+	)
+	repo := NewSQLRepository(db, DialectMySQL)
+	res := intResource()
+	res.Form.Fields["tags"] = FieldSchema{Type: "relation", Multiple: true, Relation: "tags"}
+	res.Form.Fields["owner"] = FieldSchema{Type: "relation", Relation: "owner"}
+	ctx := context.Background()
+	id, err := SaveForm(ctx, repo, nil, res, map[string]any{
+		"serial": "S", "tags": []any{"1", "2"}, "owner": "7",
+	}, SaveCreate, "")
+	if err != nil {
+		t.Fatalf("save multiple relation: %v", err)
+	}
+	rec, err := repo.Find(ctx, res, idString(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := rec["tags"].([]any); !ok || len(got) != 2 {
+		t.Fatalf("tags round trip = %T %v, want []any of 2", rec["tags"], rec["tags"])
+	}
+	if toString(rec["owner"]) != "7" {
+		t.Fatalf("owner = %#v, want scalar 7", rec["owner"])
 	}
 }

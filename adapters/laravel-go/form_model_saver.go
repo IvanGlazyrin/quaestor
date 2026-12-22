@@ -3,6 +3,7 @@ package laravelgo
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 )
@@ -33,40 +34,61 @@ func SaveForm(ctx context.Context, repo Repository, hooks *Hooks, res *Resource,
 	var savedClean map[string]any
 
 	work := func(tx Repository) error {
-		hooks.RunFormBeforeSave(res, saveData)
+		// Field filtering first (October's getSaveData): read-only, hidden and
+		// mode-excluded HTTP values never reach the defaults or the hooks.
+		filtered := filterSaveDataForMode(res, saveData, mode)
+
 		if mode == SaveCreate {
-			runFormSaveHooks(hooks.beforeCreateHooks, res, saveData)
+			// October persists read-only fields (only disabled/hidden ones are
+			// excluded); this adapter never accepts them from HTTP, so their
+			// schema default is applied server-side. A default fills only keys
+			// the request did not provide, and only real columns: a virtual
+			// display field would become an unknown INSERT column. Hooks run
+			// after this and may override the default.
+			defaults := existingColumns(ctx, tx, res.Table, readOnlyDefaults(res))
+			for k, v := range defaults {
+				if _, ok := filtered[k]; !ok {
+					filtered[k] = v
+				}
+			}
+		}
+
+		hooks.RunFormBeforeSave(res, filtered)
+		if mode == SaveCreate {
+			runFormSaveHooks(hooks.beforeCreateHooks, res, filtered)
 		} else {
-			runFormSaveHooks(hooks.beforeUpdateHooks, res, saveData)
+			runFormSaveHooks(hooks.beforeUpdateHooks, res, filtered)
+		}
+
+		// Read-only values present now are server-owned: HTTP ones were
+		// filtered out, hooks may add more. Make exactly those writable for the
+		// write (SafeColumns otherwise drops read-only fields) - on create and
+		// update alike, so a hook's value is not silently lost on update.
+		serverValues := map[string]any{}
+		fields := FlattenFields(res.Form)
+		for k, v := range filtered {
+			if f, ok := fields[k]; ok && (f.Readonly || f.ReadOnly) {
+				serverValues[k] = v
+			}
+		}
+		writeRes := res
+		if len(serverValues) > 0 {
+			writeRes = writableDefaultsView(res, serverValues)
 		}
 
 		// `clean` is computed once; `savedClean` snapshots it before persistence/hooks
 		// so afterSave sees pristine data (mirrors original recompute semantics).
-		clean, relData := splitRelationData(res, NormalizeSaveData(filterSaveDataForMode(res, saveData, mode)))
-		insertRes := res
-		if mode == SaveCreate {
-			// October persists read-only fields (only disabled/hidden ones are
-			// excluded); this adapter never accepts them from HTTP, so their
-			// schema default is applied server-side before the INSERT.
-			if defaults := readOnlyDefaults(res); len(defaults) > 0 {
-				for k, v := range defaults {
-					clean[k] = v
-				}
-				// SafeColumns drops read-only fields from INSERT; the view
-				// marks only the defaulted ones writable for this statement.
-				insertRes = writableDefaultsView(res, defaults)
-			}
-		}
+		clean, relData := splitRelationData(res, NormalizeSaveData(filtered))
 		savedClean = cloneMap(clean)
 		if tx != nil {
 			if mode == SaveCreate {
-				newID, err := tx.Create(ctx, insertRes, clean)
+				newID, err := tx.Create(ctx, writeRes, clean)
 				if err != nil {
 					return err
 				}
 				savedID = newID
 			} else {
-				if err := tx.Update(ctx, res, id, clean); err != nil {
+				if err := tx.Update(ctx, writeRes, id, clean); err != nil {
 					return err
 				}
 			}
@@ -274,7 +296,8 @@ func saveRelationChild(ctx context.Context, rr RelationRepository, rc RelationCo
 // create. A submitted read-only value never reaches the database (the mode
 // filter drops it), and the default replaces it, so HTTP input cannot suppress
 // or override a server-owned value. Disabled/hidden fields are excluded, as in
-// October.
+// October. Hooks run after the defaults, so a hook that sets the same field
+// wins.
 func readOnlyDefaults(res *Resource) map[string]any {
 	fields := FlattenFields(res.Form)
 	out := map[string]any{}
@@ -293,10 +316,47 @@ func readOnlyDefaults(res *Resource) map[string]any {
 	return out
 }
 
+// existingColumns drops defaults whose field is not a physical column of table
+// when the repository can tell (SQLRepository implements ColumnChecker). A
+// virtual display field would otherwise become an unknown INSERT column.
+// Without the capability the schema is trusted as before.
+func existingColumns(ctx context.Context, repo Repository, table string, defaults map[string]any) map[string]any {
+	cc, ok := repo.(ColumnChecker)
+	if !ok || len(defaults) == 0 {
+		return defaults
+	}
+	out := make(map[string]any, len(defaults))
+	for k, v := range defaults {
+		has, err := cc.HasColumn(ctx, table, k)
+		if err != nil {
+			// Never break the write over an unverifiable default, but never
+			// lose the failure silently either.
+			repositoryLogger(repo).Warn("form save: column check failed, dropping default",
+				"table", table, "column", k, "error", err)
+			continue
+		}
+		if !has {
+			continue // not a column: never break the INSERT
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// repositoryLogger returns the repository's own logger when it has one, else
+// the process default.
+func repositoryLogger(repo Repository) *slog.Logger {
+	if r, ok := repo.(*SQLRepository); ok {
+		return r.logger()
+	}
+	return slog.Default()
+}
+
 // writableDefaultsView returns a shallow resource copy whose form treats the
-// defaulted read-only fields as writable. It exists only so the INSERT
-// whitelist (SafeColumns) accepts the server-side defaults; hooks and callers
-// keep the original schema.
+// given server-owned read-only fields as writable. It exists only so the
+// INSERT whitelist (SafeColumns) accepts values the server itself decided
+// (schema defaults, hook-provided read-only data); hooks and callers keep the
+// original schema.
 func writableDefaultsView(res *Resource, defaults map[string]any) *Resource {
 	if res.Form == nil || len(defaults) == 0 {
 		return res

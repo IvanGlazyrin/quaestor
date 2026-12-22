@@ -26,9 +26,20 @@ $res = [
             'meta' => ['type' => 'repeater', 'form' => ['fields' => ['value' => ['type' => 'number']]]],
             'relation.name' => ['type' => 'text'],
             'plain' => 'text',
+            'tags' => ['type' => 'taglist'],
+            'roles' => ['type' => 'checkboxlist'],
+            'files' => ['type' => 'fileupload', 'mode' => 'multiple'],
+            'one' => ['type' => 'fileupload'],
+            'related' => ['type' => 'relation', 'multiple' => true],
+            'single' => ['type' => 'relation'],
         ],
         'tabs' => [
             'main' => ['body' => ['type' => 'textarea']],
+        ],
+    ],
+    'list' => [
+        'columns' => [
+            ['name' => 'listonly', 'type' => 'repeater'],
         ],
     ],
 ];
@@ -166,10 +177,28 @@ if (! method_exists(QueryBuilder::class, 'decodeRecord')) {
 }
 $decoded = QueryBuilder::decodeRecord($res, [
     'meta' => '[{"value":1}]',
-    'title' => '[not a repeater]',
+    'title' => '[1,2]',
+    'listonly' => '[{"a":1}]',
+    'tags' => '["a","b"]',
+    'roles' => '["admin"]',
+    'files' => '["/x.pdf","/y.pdf"]',
+    'one' => '"/z.pdf"',
+    'related' => '["1","2"]',
+    'single' => '1',
 ]);
 assert(is_array($decoded['meta']) && $decoded['meta'][0]['value'] === 1, 'a repeater column is decoded back to an array');
-assert($decoded['title'] === '[not a repeater]', 'only structured columns are decoded');
+// The title value is valid JSON on purpose: without the column-type filter it
+// would decode and this assertion would fail.
+assert($decoded['title'] === '[1,2]', 'only structured columns are decoded');
+assert(is_array($decoded['listonly']), 'a repeater declared only as a list column is decoded');
+assert($decoded['tags'] === ['a', 'b'], 'taglist arrays are decoded');
+assert($decoded['roles'] === ['admin'], 'checkboxlist arrays are decoded');
+assert($decoded['files'] === ['/x.pdf', '/y.pdf'], 'multiple fileupload arrays are decoded');
+assert($decoded['one'] === '"/z.pdf"', 'a single fileupload stays a scalar');
+assert($decoded['related'] === ['1', '2'], 'a multiple relation array is decoded');
+assert($decoded['single'] === '1', 'a single relation id stays a scalar');
+$roundTrip = QueryBuilder::decodeRecord($res, QueryBuilder::encodeValues(['related' => ['1', '2']]));
+assert($roundTrip['related'] === ['1', '2'], 'a multiple relation round-trips through encode/decode');
 assert(QueryBuilder::decodeRecord($res, ['meta' => '{broken'])['meta'] === '{broken', 'invalid JSON stays as stored');
 
 echo "OK\n";

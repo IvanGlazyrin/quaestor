@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -197,5 +199,64 @@ func TestPreloadRelationsLogsMissingRelatedTable(t *testing.T) {
 	}
 	if got := buf.String(); !strings.Contains(got, "widget") {
 		t.Fatalf("failed preload was not logged, log = %q", got)
+	}
+}
+
+// The resource that actually answered the preload query decides the related
+// schema: a loaded resource named like the relation but reading another table
+// must not be used to decode those rows.
+func TestPreloadResolvesSchemaByTableNotRelationName(t *testing.T) {
+	db := openTestDB(t)
+	execAll(t, db,
+		`CREATE TABLE authors (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, blocks JSON)`,
+		`INSERT INTO authors (id, name, blocks) VALUES (1, 'Ada', '[{"type":"bio"}]')`,
+		`ALTER TABLE todos ADD COLUMN author_id INTEGER`,
+		`INSERT INTO todos (id, serial, author_id) VALUES (1, 'T1', 1)`,
+	)
+	dir := t.TempDir()
+	files := map[string]string{
+		"authors.yaml": `
+resource: authors
+table: authors
+label: Authors
+form:
+  fields:
+    name:
+      type: text
+    blocks:
+      type: repeater
+`,
+		// Decoy: same name as the relation, different table.
+		"author.yaml": `
+resource: author
+table: people
+label: Author
+form:
+  fields:
+    title:
+      type: text
+`,
+	}
+	for name, yaml := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(yaml), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loader := NewSchemaLoader(dir, false)
+	if err := loader.Load(); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	repo.Schemas = loader
+	res := intResource()
+	res.List.Columns = append(res.List.Columns, Column{Name: "author.name", Relation: "author"})
+
+	rows, _, err := repo.List(context.Background(), res, ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{}})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	author := assertPreloaded(t, rows, "author")
+	if _, ok := author["blocks"].([]any); !ok {
+		t.Fatalf("preloaded blocks = %T, want []any (decoded with the authors schema)", author["blocks"])
 	}
 }

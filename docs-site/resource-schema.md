@@ -58,6 +58,17 @@ October uses - in every adapter, Go included; options are never re-sorted
 alphabetically. A `section` field with `collapsible: true` groups the following
 fields into a collapsible accordion block (see [Widgets](/widgets)).
 
+### Read-only fields on save
+
+Read-only fields never accept HTTP values: the adapter drops them from the
+payload on create and update. On create it writes the field's schema `default`
+server-side, and read-only values set by form hooks are saved on create and
+update. Before a default is written, the SQL repository checks that the field
+is a real column of the table; a custom `Repository` that does not implement
+`ColumnChecker` cannot answer that, so the adapter trusts the schema - a
+read-only `default` on a virtual (non-column) field would then reach the
+INSERT and fail there.
+
 ## Contract-only keys
 
 The shared contract (`spec/inertia-contract.ts` + JSON Schema) is broader than

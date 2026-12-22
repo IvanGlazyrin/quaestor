@@ -263,6 +263,40 @@ func TestCustomValidationHookReturns422(t *testing.T) {
 	}
 }
 
+// A panicking validation hook (third-party code) answers 500 and persists
+// nothing; blank messages from a hook do not produce an empty 422.
+func TestValidationHookPanicAndBlankMessages(t *testing.T) {
+	repo := &fakeRepo{}
+	a, mux := newTestAdapter(t, repo, nil)
+	submit := func() *httptest.ResponseRecorder {
+		r := sameOriginRequest("POST", "/admin/todos", strings.NewReader(`{"serial":"SN-1"}`))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w
+	}
+
+	// []string{""} is no message: the request proceeds.
+	a.Hooks.FormValidate("todos", func(*Resource, map[string]any, string) map[string][]string {
+		return map[string][]string{"serial": {""}}
+	})
+	if w := submit(); w.Code != http.StatusSeeOther {
+		t.Fatalf("blank hook message -> %d, want 303 (%s)", w.Code, w.Body.String())
+	}
+
+	// A panic is recovered: 500, nothing persisted.
+	repo.created = nil
+	a.Hooks.FormValidate("todos", func(*Resource, map[string]any, string) map[string][]string {
+		panic("boom")
+	})
+	if w := submit(); w.Code != http.StatusInternalServerError {
+		t.Fatalf("panicking hook -> %d, want 500 (%s)", w.Code, w.Body.String())
+	}
+	if repo.created != nil {
+		t.Fatalf("panicking hook persisted data: %+v", repo.created)
+	}
+}
+
 func TestPermissionsMiddleware(t *testing.T) {
 	repo := &fakeRepo{list: nil, total: 0}
 	// deny all
@@ -291,6 +325,17 @@ func TestPermissionsMiddleware(t *testing.T) {
 	mux.ServeHTTP(w, r)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("manage should be forbidden, got %d", w.Code)
+	}
+}
+
+// RegisterRoutes hands the adapter's loader to the SQL repository so related
+// rows (preloads) can be JSON-decoded.
+func TestRegisterRoutesWiresLoaderIntoRepository(t *testing.T) {
+	repo := NewSQLRepository(nil, DialectMySQL)
+	a := &Adapter{Loader: NewSchemaLoader(t.TempDir(), false), Repo: repo, Env: "local"}
+	a.RegisterRoutes(http.NewServeMux())
+	if repo.Schemas != a.Loader {
+		t.Fatalf("repo.Schemas = %v, want the adapter loader", repo.Schemas)
 	}
 }
 

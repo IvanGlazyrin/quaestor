@@ -153,6 +153,23 @@ func TestValidateRelationManagerMetadata(t *testing.T) {
 	}
 }
 
+// morphTo keeps the polymorphic pair on the owner: without morphName there is
+// no type column, so an attach would write an id without its type.
+func TestValidateRelationManagerMorphToRequiresMorphName(t *testing.T) {
+	m := &RelationManager{Kind: "morphTo", RelatedTable: "posts", ForeignKey: "subject_id"}
+	if err := validateRelationManager(m); err == nil {
+		t.Fatal("morphTo without morphName: want error")
+	}
+	m.MorphName = "subject"
+	if err := validateRelationManager(m); err != nil {
+		t.Fatalf("morphTo with morphName: %v", err)
+	}
+	// morphName is enough: the id column derives as <morphName>_id.
+	if err := validateRelationManager(&RelationManager{Kind: "morphTo", RelatedTable: "posts", MorphName: "subject"}); err != nil {
+		t.Fatalf("morphTo with derived id column: %v", err)
+	}
+}
+
 func TestHotReloadDev(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "x.yaml")

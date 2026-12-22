@@ -384,9 +384,20 @@ func validateRelationManager(m *RelationManager) error {
 		return nil
 	}
 	switch m.Kind {
-	case "hasMany", "hasOne", "belongsTo", "morphMany", "morphTo":
+	case "hasMany", "hasOne", "belongsTo", "morphMany":
 		if !IsValidIdentifier(m.RelatedTable) || !IsValidIdentifier(m.ForeignKey) {
 			return fmt.Errorf("relation kind %q: relatedTable and foreignKey must be identifiers", m.Kind)
+		}
+	case "morphTo":
+		// morphTo keeps the polymorphic pair on the owner: morphName names both
+		// columns (<morphName>_type/_id), foreignKey may override the id column.
+		// Without morphName there is no type column and attach would write a
+		// half pair.
+		if !IsValidIdentifier(m.RelatedTable) || !IsValidIdentifier(m.MorphName) {
+			return fmt.Errorf("relation kind %q: relatedTable and morphName must be identifiers", m.Kind)
+		}
+		if m.ForeignKey != "" && !IsValidIdentifier(m.ForeignKey) {
+			return fmt.Errorf("relation kind %q: invalid foreignKey %q", m.Kind, m.ForeignKey)
 		}
 	case "belongsToMany", "morphToMany":
 		if !IsValidIdentifier(m.RelatedTable) || !IsValidIdentifier(m.PivotTable) ||

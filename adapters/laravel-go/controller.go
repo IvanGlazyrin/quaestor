@@ -118,6 +118,11 @@ func (a *Adapter) RegisterRoutes(mux *http.ServeMux) {
 		a.logger().Error("invalid adapter configuration", "error", err)
 		panic("laravelgo: " + err.Error())
 	}
+	// The SQL repository decodes JSON columns of related rows (preloads) when
+	// it can resolve their resource schema: give it this adapter's loader.
+	if sr, ok := a.Repo.(*SQLRepository); ok && sr != nil && sr.Schemas == nil {
+		sr.Schemas = a.Loader
+	}
 	a.warnUnknownHookTargets()
 	base := a.baseURL()
 
@@ -340,7 +345,12 @@ func (a *Adapter) ResourceStore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := readBody(r)
-	if errs := a.validateFormWithHooks(res, data, SaveCreate); len(errs) > 0 {
+	errs, err := a.validateFormWithHooks(res, data, SaveCreate)
+	if err != nil {
+		a.fail(w, r, http.StatusInternalServerError, "validation hook error", err)
+		return
+	}
+	if len(errs) > 0 {
 		a.respondValidationErrors(w, r, errs)
 		return
 	}
@@ -362,7 +372,12 @@ func (a *Adapter) ResourceUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	data := readBody(r)
-	if errs := a.validateFormWithHooks(res, data, SaveUpdate); len(errs) > 0 {
+	errs, err := a.validateFormWithHooks(res, data, SaveUpdate)
+	if err != nil {
+		a.fail(w, r, http.StatusInternalServerError, "validation hook error", err)
+		return
+	}
+	if len(errs) > 0 {
 		a.respondValidationErrors(w, r, errs)
 		return
 	}
@@ -453,18 +468,23 @@ func (a *Adapter) Builder(w http.ResponseWriter, r *http.Request) {
 
 // validateFormWithHooks runs the schema rules and then the FormValidate hooks,
 // merging their messages into the standard field -> errors map that feeds the
-// 422 response.
-func (a *Adapter) validateFormWithHooks(res *Resource, data map[string]any, mode SaveMode) map[string][]string {
+// 422 response. A panicking hook comes back as an error (500), never as a
+// crash.
+func (a *Adapter) validateFormWithHooks(res *Resource, data map[string]any, mode SaveMode) (map[string][]string, error) {
 	var errs map[string][]string
 	if mode == SaveUpdate {
 		errs = ValidateFormUpdate(res.Form, data)
 	} else {
 		errs = ValidateFormCreate(res.Form, data)
 	}
-	for field, msgs := range a.hooks().RunFormValidation(res, data, string(mode)) {
+	hookErrs, err := a.hooks().RunFormValidation(res, data, string(mode))
+	if err != nil {
+		return nil, err
+	}
+	for field, msgs := range hookErrs {
 		errs[field] = append(errs[field], msgs...)
 	}
-	return errs
+	return errs, nil
 }
 
 func (a *Adapter) respondValidationErrors(w http.ResponseWriter, r *http.Request, errs map[string][]string) {

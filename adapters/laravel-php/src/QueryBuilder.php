@@ -210,8 +210,12 @@ class QueryBuilder
     }
 
     /**
-     * Columns the UI renders as structured widgets (repeater/nested form):
-     * their DB value is JSON text, so writes must encode and reads decode it.
+     * Columns the UI renders as structured widgets: their DB value is JSON
+     * text, so writes must encode and reads decode it. Besides repeater and
+     * nested form this covers array-valued widgets (taglist, checkboxlist /
+     * balloon-selector, multiple fileupload, multiple relation): the UI hands
+     * them string[] and encodeValues() JSON-encodes any array. A single
+     * relation is a scalar id and stays out.
      *
      * @return array<string,true>
      */
@@ -221,10 +225,17 @@ class QueryBuilder
         foreach (self::flattenFields($res['form'] ?? null) as $name => $field) {
             if (! is_array($field)) continue;
             $type = $field['type'] ?? '';
-            if ($type === 'repeater' || $type === 'nestedform') $cols[$name] = true;
+            if (in_array($type, ['repeater', 'nestedform', 'taglist', 'checkboxlist', 'balloon-selector'], true)) {
+                $cols[$name] = true;
+            } elseif ($type === 'fileupload' && strtolower((string) ($field['mode'] ?? '')) === 'multiple') {
+                $cols[$name] = true;
+            } elseif ($type === 'relation' && (bool) ($field['multiple'] ?? false)) {
+                $cols[$name] = true;
+            }
         }
         foreach ($res['list']['columns'] ?? [] as $c) {
-            if (! is_array($c) || ($c['type'] ?? '') !== 'repeater') continue;
+            if (! is_array($c)) continue;
+            if (! in_array($c['type'] ?? '', ['repeater', 'taglist', 'checkboxlist', 'balloon-selector'], true)) continue;
             $name = $c['name'] ?? null;
             if (is_string($name) && $name !== '' && ! str_contains($name, '.')) $cols[$name] = true;
         }

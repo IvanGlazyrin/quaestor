@@ -191,6 +191,8 @@ $pagesLoader = new class extends SchemaLoader {
                 ['name' => 'id'],
                 ['name' => 'title'],
                 ['name' => 'blocks', 'type' => 'repeater'],
+                // List-only repeater: decoded without a matching form field.
+                ['name' => 'notes', 'type' => 'repeater'],
             ]],
             'permissions' => [],
         ] : null;
@@ -234,11 +236,13 @@ $props = $pages->edit($listRequest, 'pages', '3');
 check(is_array($props['record']['blocks'] ?? null), 'edit must decode the repeater record, got ' . get_debug_type($props['record']['blocks'] ?? null));
 check(($props['record']['blocks'][0]['type'] ?? null) === 'hero', 'edit keeps the row values');
 
-// index(): list rows are decoded for repeater columns too.
-\Illuminate\Support\Facades\DB::$selectRows = [[(object) ['id' => 3, 'title' => 'Landing', 'blocks' => $blocksJson]]];
+// index(): list rows are decoded for repeater columns too, including a
+// repeater declared only as a list column.
+\Illuminate\Support\Facades\DB::$selectRows = [[(object) ['id' => 3, 'title' => 'Landing', 'blocks' => $blocksJson, 'notes' => '[{"a":1}]']]];
 \Illuminate\Support\Facades\DB::$selectOneRows = [(object) ['COUNT(*)' => 1]];
 $props = $pages->index($listRequest, 'pages');
 check(is_array($props['records']['data'][0]['blocks'] ?? null), 'index must decode repeater list values, got ' . get_debug_type($props['records']['data'][0]['blocks'] ?? null));
+check(is_array($props['records']['data'][0]['notes'] ?? null), 'index must decode list-only repeater values, got ' . get_debug_type($props['records']['data'][0]['notes'] ?? null));
 
 checkSummary();
 

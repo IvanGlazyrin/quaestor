@@ -3,6 +3,8 @@ package laravelgo
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -1035,8 +1037,8 @@ func TestRelationRepositoryHasOne(t *testing.T) {
 	for _, q := range []string{
 		`CREATE TABLE owners (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
 		`CREATE TABLE profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id INTEGER, bio TEXT)`,
-		`INSERT INTO owners (id, name) VALUES (1, 'Owner'), (2, 'Other')`,
-		`INSERT INTO profiles (id, owner_id, bio) VALUES (1, 1, 'mine'), (2, 1, 'second'), (3, 2, 'foreign')`,
+		`INSERT INTO owners (id, name) VALUES (1, 'Owner'), (2, 'Other'), (3, 'Fresh')`,
+		`INSERT INTO profiles (id, owner_id, bio) VALUES (1, 1, 'mine'), (2, 2, 'foreign')`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -1057,34 +1059,45 @@ func TestRelationRepositoryHasOne(t *testing.T) {
 		t.Fatalf("hasOne related=%v err=%v", got, err)
 	}
 
+	// hasOne is singular: a second child for the same owner is refused instead
+	// of silently violating the relation.
+	if _, err := repo.CreateRelated(ctx, rc, map[string]any{"bio": "second"}); err == nil {
+		t.Fatal("hasOne second create: want error")
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM profiles WHERE owner_id = 1`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("hasOne children after refused create: count=%d err=%v", n, err)
+	}
+
 	// Create through the relation binds the owner FK, never the submitted one.
-	if _, err := repo.CreateRelated(ctx, rc, map[string]any{"bio": "new", "owner_id": "999"}); err != nil {
+	fresh := rc
+	fresh.OwnerID = "3"
+	if _, err := repo.CreateRelated(ctx, fresh, map[string]any{"bio": "new", "owner_id": "999"}); err != nil {
 		t.Fatal(err)
 	}
 	var ownerID int
-	if err := db.QueryRow(`SELECT owner_id FROM profiles WHERE bio = 'new'`).Scan(&ownerID); err != nil || ownerID != 1 {
+	if err := db.QueryRow(`SELECT owner_id FROM profiles WHERE bio = 'new'`).Scan(&ownerID); err != nil || ownerID != 3 {
 		t.Fatalf("hasOne create owner_id=%d err=%v", ownerID, err)
 	}
 
 	// Ownership is checked like hasMany: another owner's child is untouchable.
-	if err := repo.UpdateRelated(ctx, rc, "3", map[string]any{"bio": "stolen"}); err == nil {
+	if err := repo.UpdateRelated(ctx, rc, "2", map[string]any{"bio": "stolen"}); err == nil {
 		t.Fatal("update foreign hasOne child: want error")
 	}
-	if err := repo.DeleteRelated(ctx, rc, "3"); err == nil {
+	if err := repo.DeleteRelated(ctx, rc, "2"); err == nil {
 		t.Fatal("delete foreign hasOne child: want error")
 	}
 	var bio string
-	if err := db.QueryRow(`SELECT bio FROM profiles WHERE id = 3`).Scan(&bio); err != nil || bio != "foreign" {
+	if err := db.QueryRow(`SELECT bio FROM profiles WHERE id = 2`).Scan(&bio); err != nil || bio != "foreign" {
 		t.Fatalf("foreign hasOne child mutated: bio=%q err=%v", bio, err)
 	}
-	if err := repo.UpdateRelated(ctx, rc, "2", map[string]any{"bio": "renamed"}); err != nil {
+	if err := repo.UpdateRelated(ctx, rc, "1", map[string]any{"bio": "renamed"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.DeleteRelated(ctx, rc, "2"); err != nil {
+	if err := repo.DeleteRelated(ctx, rc, "1"); err != nil {
 		t.Fatal(err)
 	}
-	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM profiles WHERE id = 2`).Scan(&n); err != nil || n != 0 {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM profiles WHERE id = 1`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("owned hasOne child not deleted: count=%d err=%v", n, err)
 	}
 }
@@ -1123,11 +1136,19 @@ func TestRelationRepositoryMorphTo(t *testing.T) {
 	if got, err = repo.Related(ctx, other); err != nil || len(got) != 0 {
 		t.Fatalf("morphTo wrong type related=%v err=%v", got, err)
 	}
-	// Without a known type value the read still resolves by id.
+	// Without a known type value nothing may be resolved by id alone: a read
+	// could return (and an update/delete could mutate) a row of another morph
+	// type, so every operation is refused.
 	untyped := rc
 	untyped.Related = &Resource{Resource: "posts", Table: "posts"}
-	if got, err = repo.Related(ctx, untyped); err != nil || len(got) != 1 {
-		t.Fatalf("morphTo untyped related=%v err=%v", got, err)
+	if got, err = repo.Related(ctx, untyped); err == nil {
+		t.Fatalf("morphTo untyped related=%v, want error", got)
+	}
+	if err := repo.UpdateRelated(ctx, untyped, "1", map[string]any{"title": "x"}); err == nil {
+		t.Fatal("morphTo untyped update: want error")
+	}
+	if err := repo.DeleteRelated(ctx, untyped, "1"); err == nil {
+		t.Fatal("morphTo untyped delete: want error")
 	}
 
 	// Ownership: owner 1 points at post 1 only.
@@ -1192,6 +1213,80 @@ func TestRelationRepositoryMorphToDerivesIDColumnFromMorphName(t *testing.T) {
 	}
 }
 
+// A morphTo without morphName has no type column: reads and attach must
+// refuse instead of addressing the related row by id alone.
+func TestRelationRepositoryMorphToWithoutMorphNameRefused(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE comments (id INTEGER PRIMARY KEY AUTOINCREMENT, subject_id INTEGER)`,
+		`CREATE TABLE posts (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT)`,
+		`INSERT INTO posts (id, title) VALUES (1, 'First')`,
+		`INSERT INTO comments (id, subject_id) VALUES (1, 1)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	m := RelationManager{Kind: "morphTo", RelatedTable: "posts", ForeignKey: "subject_id"}
+	rc := RelationContext{
+		Manager: &m,
+		Owner:   &Resource{Resource: "comments", Table: "comments"},
+		OwnerID: "1",
+		Related: &Resource{Resource: "posts", Table: "posts", ModelClass: "App\\Post"},
+	}
+	ctx := context.Background()
+	if _, err := repo.Related(ctx, rc); err == nil {
+		t.Fatal("morphTo read without morphName: want error")
+	}
+	if err := repo.Attach(ctx, rc, "1", nil); err == nil {
+		t.Fatal("morphTo attach without morphName: want error")
+	}
+}
+
+// Pivot values go through the same binding as column values: a structured
+// pivot payload (array/object) must be stored as JSON text instead of being
+// handed to the driver raw.
+func TestRelationRepositoryPivotBindValues(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`CREATE TABLE todo_tag (todo_id INTEGER, tag_id INTEGER, meta JSON)`,
+		`INSERT INTO tags (id, name) VALUES (1, 'North')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	m := RelationManager{Kind: "belongsToMany", RelatedTable: "tags", LabelField: "name", ValueField: "id",
+		PivotTable: "todo_tag", PivotForeignKey: "todo_id", PivotRelatedKey: "tag_id",
+		PivotFields: []FieldSchema{{Name: "meta", Type: "repeater"}}}
+	rc := RelationContext{Manager: &m, Owner: &Resource{Resource: "todos", Table: "todos"}, OwnerID: "1"}
+	ctx := context.Background()
+
+	if err := repo.Attach(ctx, rc, "1", map[string]any{"meta": []any{"a", "b"}}); err != nil {
+		t.Fatalf("attach with a structured pivot value: %v", err)
+	}
+	var raw string
+	if err := db.QueryRow(`SELECT meta FROM todo_tag WHERE todo_id = 1 AND tag_id = 1`).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if raw != `["a","b"]` {
+		t.Fatalf("attached pivot meta = %q, want JSON text", raw)
+	}
+
+	if err := repo.UpdatePivot(ctx, rc, "1", map[string]any{"meta": map[string]any{"x": float64(1)}}); err != nil {
+		t.Fatalf("update pivot with a structured value: %v", err)
+	}
+	if err := db.QueryRow(`SELECT meta FROM todo_tag WHERE todo_id = 1 AND tag_id = 1`).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if raw != `{"x":1}` {
+		t.Fatalf("updated pivot meta = %q, want JSON text", raw)
+	}
+}
+
 func TestRelationRepositoryMorphMany(t *testing.T) {
 	db := openTestDB(t)
 	for _, q := range []string{
@@ -1213,5 +1308,192 @@ func TestRelationRepositoryMorphMany(t *testing.T) {
 	got, err := repo.Related(context.Background(), rc)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("morph related=%v err=%v", got, err)
+	}
+}
+
+// Related rows are JSON-decoded like top-level records: a repeater/taglist
+// column must reach the relation manager UI as an array, not JSON text.
+func TestRelationRepositoryDecodesRelatedJSON(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE articles (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, blocks JSON)`,
+		`CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, article_id INTEGER, body TEXT, tags JSON)`,
+		`INSERT INTO articles (id, title, blocks) VALUES (1, 'A', '[{"type":"hero"}]')`,
+		`INSERT INTO notes (id, article_id, body, tags) VALUES (1, 1, 'n', '["a","b"]')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	ctx := context.Background()
+	articles := &Resource{Resource: "articles", Table: "articles", ModelClass: "App\\Article", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"title":  {Type: "text"},
+		"blocks": {Type: "repeater"},
+	}}}
+	notes := &Resource{Resource: "notes", Table: "notes", Form: &FormSchema{Fields: map[string]FieldSchema{
+		"body": {Type: "text"},
+		"tags": {Type: "taglist"},
+	}}}
+
+	// hasMany child rows.
+	m := RelationManager{Kind: "hasMany", RelatedTable: "notes", ForeignKey: "article_id"}
+	rows, err := repo.Related(ctx, RelationContext{Manager: &m, Owner: articles, OwnerID: "1", Related: notes})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("hasMany related=%v err=%v", rows, err)
+	}
+	if _, ok := rows[0]["tags"].([]any); !ok {
+		t.Fatalf("hasMany tags = %T, want []any", rows[0]["tags"])
+	}
+
+	// belongsTo row.
+	bm := RelationManager{Kind: "belongsTo", RelatedTable: "articles", ForeignKey: "article_id"}
+	rows, err = repo.Related(ctx, RelationContext{Manager: &bm, Owner: notes, OwnerID: "1", Related: articles})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("belongsTo related=%v err=%v", rows, err)
+	}
+	if _, ok := rows[0]["blocks"].([]any); !ok {
+		t.Fatalf("belongsTo blocks = %T, want []any", rows[0]["blocks"])
+	}
+
+	// morphTo row.
+	if _, err := db.Exec(`ALTER TABLE notes ADD COLUMN subject_type TEXT`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`ALTER TABLE notes ADD COLUMN subject_id INTEGER`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE notes SET subject_type = 'App\Article', subject_id = 1 WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	mm := RelationManager{Kind: "morphTo", RelatedTable: "articles", MorphName: "subject"}
+	rows, err = repo.Related(ctx, RelationContext{Manager: &mm, Owner: notes, OwnerID: "1", Related: articles})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("morphTo related=%v err=%v", rows, err)
+	}
+	if _, ok := rows[0]["blocks"].([]any); !ok {
+		t.Fatalf("morphTo blocks = %T, want []any", rows[0]["blocks"])
+	}
+}
+
+// Preloaded belongsTo rows (list columns like author.name) are decoded too: the
+// repository resolves the related schema through the loader.
+func TestRepositoryPreloadDecodesJSON(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE authors (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, blocks JSON)`,
+		`INSERT INTO authors (id, name, blocks) VALUES (1, 'Ada', '[{"type":"bio"}]')`,
+		`ALTER TABLE todos ADD COLUMN author_id INTEGER`,
+		`INSERT INTO todos (id, serial, author_id) VALUES (1, 'T1', 1)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	yaml := `
+resource: authors
+table: authors
+label: Authors
+form:
+  fields:
+    name:
+      type: text
+    blocks:
+      type: repeater
+`
+	if err := os.WriteFile(filepath.Join(dir, "authors.yaml"), []byte(yaml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loader := NewSchemaLoader(dir, false)
+	if err := loader.Load(); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	repo.Schemas = loader
+	res := &Resource{Resource: "todos", Table: "todos", List: &ListSchema{Columns: []Column{
+		{Name: "id"}, {Name: "author.name"},
+	}}}
+	rows, _, err := repo.List(context.Background(), res, ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{}})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("list rows=%v err=%v", rows, err)
+	}
+	author, ok := rows[0]["author"].(map[string]any)
+	if !ok {
+		t.Fatalf("author = %T, want preloaded map", rows[0]["author"])
+	}
+	if _, ok := author["blocks"].([]any); !ok {
+		t.Fatalf("preloaded blocks = %T, want []any", author["blocks"])
+	}
+}
+
+// Pivot values are written as JSON text (bindValue), so the read path must
+// decode them back by field type: a repeater pivot arrives at the UI as an
+// array, a scalar pivot stays scalar.
+func TestRelationRepositoryPivotJSONValues(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{
+		`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`,
+		`CREATE TABLE todo_tag (todo_id INTEGER, tag_id INTEGER, meta TEXT, weight INTEGER)`,
+		`INSERT INTO tags (id, name) VALUES (1, 'urgent'), (2, 'later')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewSQLRepository(db, DialectMySQL)
+	m := RelationManager{Kind: "belongsToMany", RelatedTable: "tags", LabelField: "name", ValueField: "id",
+		PivotTable: "todo_tag", PivotForeignKey: "todo_id", PivotRelatedKey: "tag_id",
+		PivotFields: []FieldSchema{
+			{Name: "meta", Type: "repeater"},
+			{Name: "weight", Type: "number"},
+		}}
+	rc := RelationContext{Manager: &m, Owner: &Resource{Resource: "todos", Table: "todos"}, OwnerID: "10"}
+	ctx := context.Background()
+
+	// Write the pivot through Attach (JSON text in the column) and read it back.
+	if err := repo.Attach(ctx, rc, "1", map[string]any{"meta": []any{"a", "b"}, "weight": 5}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := repo.Related(ctx, rc)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("related rows=%v err=%v", rows, err)
+	}
+	pivot, ok := rows[0]["_pivot"].(map[string]any)
+	if !ok {
+		t.Fatalf("_pivot = %T, want map", rows[0]["_pivot"])
+	}
+	if got, ok := pivot["meta"].([]any); !ok || len(got) != 2 {
+		t.Fatalf("repeater pivot = %T %v, want []any of 2", pivot["meta"], pivot["meta"])
+	}
+	if toString(pivot["weight"]) != "5" {
+		t.Fatalf("scalar pivot = %#v, want 5", pivot["weight"])
+	}
+	if _, leaked := rows[0]["__pivot_meta"]; leaked {
+		t.Fatal("internal pivot alias leaked into the record")
+	}
+}
+
+// CreateRelated must not leave a related row behind when a later step of the
+// same operation fails: the insert and the pivot attach run in one transaction.
+func TestRelationRepositoryCreateRelatedRollsBackOnAttachError(t *testing.T) {
+	db := openTestDB(t)
+	if _, err := db.Exec(`CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	// todo_tag is intentionally missing: Attach fails after the tag insert.
+	repo := NewSQLRepository(db, DialectMySQL)
+	m := RelationManager{Kind: "belongsToMany", RelatedTable: "tags", LabelField: "name", ValueField: "id",
+		PivotTable: "todo_tag", PivotForeignKey: "todo_id", PivotRelatedKey: "tag_id"}
+	rc := RelationContext{Manager: &m, Owner: &Resource{Resource: "todos", Table: "todos"}, OwnerID: "1",
+		Related: &Resource{Resource: "tags", Table: "tags", Form: &FormSchema{Fields: map[string]FieldSchema{
+			"name": {Type: "text"},
+		}}}}
+	if _, err := repo.CreateRelated(context.Background(), rc, map[string]any{"name": "orphan"}); err == nil {
+		t.Fatal("create related with a missing pivot table: want error")
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM tags`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("related row survived a failed attach: count=%d err=%v", n, err)
 	}
 }
