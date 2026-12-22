@@ -23,6 +23,12 @@ type FormAfterSaveFn func(res *Resource, id any, data map[string]any)
 // FormAfterDeleteFn is called after deletion.
 type FormAfterDeleteFn func(res *Resource, id any)
 
+// FormValidateFn validates submitted form data after the schema rules run.
+// mode is SaveCreate or SaveUpdate ("create"/"update"). Returned messages are
+// merged into the standard field -> messages 422 response, mirroring October
+// custom `Rule` classes.
+type FormValidateFn func(res *Resource, data map[string]any, mode string) map[string][]string
+
 // Hooks holds registered extensions keyed by resource name (or "*" for all).
 type Hooks struct {
 	formHooks               map[string][]ExtendFormFn
@@ -35,6 +41,7 @@ type Hooks struct {
 	afterUpdateHooks        map[string][]FormAfterSaveFn
 	afterDeleteHooks        map[string][]FormAfterDeleteFn
 	afterSaveRelationsHooks map[string][]FormAfterSaveFn
+	formValidationHooks     map[string][]FormValidateFn
 
 	warned sync.Map // resource names already reported as unknown
 }
@@ -53,6 +60,7 @@ func (h *Hooks) Targets() []string {
 	addTargets(seen, h.afterUpdateHooks)
 	addTargets(seen, h.afterDeleteHooks)
 	addTargets(seen, h.afterSaveRelationsHooks)
+	addTargets(seen, h.formValidationHooks)
 	delete(seen, "*")
 	names := make([]string, 0, len(seen))
 	for name := range seen {
@@ -104,6 +112,7 @@ func NewHooks() *Hooks {
 		afterSaveHooks: map[string][]FormAfterSaveFn{}, afterCreateHooks: map[string][]FormAfterSaveFn{},
 		afterUpdateHooks: map[string][]FormAfterSaveFn{}, afterDeleteHooks: map[string][]FormAfterDeleteFn{},
 		afterSaveRelationsHooks: map[string][]FormAfterSaveFn{},
+		formValidationHooks:     map[string][]FormValidateFn{},
 	}
 }
 
@@ -200,6 +209,31 @@ func (h *Hooks) FormAfterDelete(resource string, fn FormAfterDeleteFn) {
 // FormAfterSaveRelations registers October `backend.form.afterSaveRelations` / `formAfterSaveRelations`.
 func (h *Hooks) FormAfterSaveRelations(resource string, fn FormAfterSaveFn) {
 	register(&h.afterSaveRelationsHooks, resource, fn)
+}
+
+// FormValidate registers a custom validation hook for a resource ("*" = all).
+// Hooks run after the schema rules; their messages join the standard 422
+// response, mirroring October custom Rule classes (e.g. DeviceUniqueRule).
+func (h *Hooks) FormValidate(resource string, fn FormValidateFn) {
+	register(&h.formValidationHooks, resource, fn)
+}
+
+// RunFormValidation invokes the validation hooks and merges their messages
+// into one field -> messages map (wildcard hooks first, then the resource's).
+func (h *Hooks) RunFormValidation(res *Resource, data map[string]any, mode string) map[string][]string {
+	errs := map[string][]string{}
+	if res == nil {
+		return errs
+	}
+	for _, fn := range merged(h.formValidationHooks, res.Resource) {
+		for field, msgs := range fn(res, data, mode) {
+			if len(msgs) == 0 {
+				continue // an empty message list must not fail the request
+			}
+			errs[field] = append(errs[field], msgs...)
+		}
+	}
+	return errs
 }
 
 // FormExtendFields registers October `formExtendFields`.

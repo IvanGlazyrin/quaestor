@@ -153,9 +153,9 @@ func (a *Adapter) RegisterRoutes(mux *http.ServeMux) {
 	a.handleMutation(mux, "POST "+base+"/{resource}/import", a.RequireManage(a.RequireModel("create", http.HandlerFunc(a.ResourceImport))))
 	a.handleMutation(mux, "POST "+base+"/upload", http.HandlerFunc(a.Upload))
 	page("GET "+base+"/{resource}/{id}/{relation}", a.RequireManage(http.HandlerFunc(a.RelationIndex)))
-	a.handleMutation(mux, "POST "+base+"/{resource}/{id}/{relation}", a.RequireManage(http.HandlerFunc(a.RelationStore)))
-	a.handleMutation(mux, "PUT "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(http.HandlerFunc(a.RelationUpdate)))
-	a.handleMutation(mux, "DELETE "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(http.HandlerFunc(a.RelationDestroy)))
+	a.handleMutation(mux, "POST "+base+"/{resource}/{id}/{relation}", a.RequireManage(a.RequireModel("create", http.HandlerFunc(a.RelationStore))))
+	a.handleMutation(mux, "PUT "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(a.RequireModel("update", http.HandlerFunc(a.RelationUpdate))))
+	a.handleMutation(mux, "DELETE "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(a.RequireModel("delete", http.HandlerFunc(a.RelationDestroy))))
 	// Only register the local serve route for path-based URLs; an absolute
 	// UploadURL (CDN/domain) is served elsewhere and would panic ServeMux.
 	if up := a.uploadURL(); strings.HasPrefix(up, "/") {
@@ -340,7 +340,7 @@ func (a *Adapter) ResourceStore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := readBody(r)
-	if errs := ValidateFormCreate(res.Form, data); len(errs) > 0 {
+	if errs := a.validateFormWithHooks(res, data, SaveCreate); len(errs) > 0 {
 		a.respondValidationErrors(w, r, errs)
 		return
 	}
@@ -362,7 +362,7 @@ func (a *Adapter) ResourceUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	data := readBody(r)
-	if errs := ValidateFormUpdate(res.Form, data); len(errs) > 0 {
+	if errs := a.validateFormWithHooks(res, data, SaveUpdate); len(errs) > 0 {
 		a.respondValidationErrors(w, r, errs)
 		return
 	}
@@ -449,6 +449,22 @@ func (a *Adapter) Builder(w http.ResponseWriter, r *http.Request) {
 		"tab":            r.URL.Query().Get("tab"),
 	})
 	a.render(w, r, "Builder", props)
+}
+
+// validateFormWithHooks runs the schema rules and then the FormValidate hooks,
+// merging their messages into the standard field -> errors map that feeds the
+// 422 response.
+func (a *Adapter) validateFormWithHooks(res *Resource, data map[string]any, mode SaveMode) map[string][]string {
+	var errs map[string][]string
+	if mode == SaveUpdate {
+		errs = ValidateFormUpdate(res.Form, data)
+	} else {
+		errs = ValidateFormCreate(res.Form, data)
+	}
+	for field, msgs := range a.hooks().RunFormValidation(res, data, string(mode)) {
+		errs[field] = append(errs[field], msgs...)
+	}
+	return errs
 }
 
 func (a *Adapter) respondValidationErrors(w http.ResponseWriter, r *http.Request, errs map[string][]string) {

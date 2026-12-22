@@ -195,6 +195,74 @@ func TestValidationRejected(t *testing.T) {
 	}
 }
 
+// A FormValidate hook behaves like an October Rule class: its errors are
+// merged into the standard 422 response, it sees the save mode, and a valid
+// value is persisted normally.
+func TestCustomValidationHookReturns422(t *testing.T) {
+	repo := &fakeRepo{}
+	a, mux := newTestAdapter(t, repo, nil)
+	var modes []string
+	a.Hooks.FormValidate("todos", func(res *Resource, data map[string]any, mode string) map[string][]string {
+		modes = append(modes, mode)
+		if data["serial"] == "DUPLICATE" {
+			return map[string][]string{"serial": {"Серийный номер уже занят."}}
+		}
+		return nil
+	})
+
+	submit := func(method, target, body string) *httptest.ResponseRecorder {
+		r := sameOriginRequest(method, target, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w
+	}
+
+	// Invalid value: 422 with the hook message, nothing persisted.
+	w := submit("POST", "/admin/todos", `{"serial":"DUPLICATE"}`)
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("create with duplicate -> %d, want 422 (%s)", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Errors map[string][]string `json:"errors"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Errors["serial"]) != 1 || resp.Errors["serial"][0] != "Серийный номер уже занят." {
+		t.Fatalf("hook error missing from 422 body: %#v", resp.Errors)
+	}
+	if repo.created != nil {
+		t.Fatal("invalid data must not be persisted")
+	}
+
+	// Valid value: the hook passes and the record is saved.
+	w = submit("POST", "/admin/todos", `{"serial":"SN-1"}`)
+	if w.Code != http.StatusSeeOther || repo.created["serial"] != "SN-1" {
+		t.Fatalf("create with valid serial -> %d %+v", w.Code, repo.created)
+	}
+
+	// Updates run the same hook with mode=update.
+	w = submit("PUT", "/admin/todos/1", `{"serial":"DUPLICATE"}`)
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("update with duplicate -> %d, want 422", w.Code)
+	}
+	w = submit("PUT", "/admin/todos/1", `{"serial":"SN-2"}`)
+	if w.Code != http.StatusSeeOther || repo.updated["serial"] != "SN-2" {
+		t.Fatalf("update with valid serial -> %d %+v", w.Code, repo.updated)
+	}
+
+	want := []string{"create", "create", "update", "update"}
+	if len(modes) != len(want) {
+		t.Fatalf("hook modes = %v, want %v", modes, want)
+	}
+	for i := range want {
+		if modes[i] != want[i] {
+			t.Fatalf("hook modes = %v, want %v", modes, want)
+		}
+	}
+}
+
 func TestPermissionsMiddleware(t *testing.T) {
 	repo := &fakeRepo{list: nil, total: 0}
 	// deny all
