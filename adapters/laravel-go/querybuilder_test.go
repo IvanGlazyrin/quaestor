@@ -152,3 +152,244 @@ func TestInvalidIdentifierRejected(t *testing.T) {
 		t.Fatal("valid identifier rejected")
 	}
 }
+
+// conditionsResource exercises every supported `conditions` shape: a string
+// with :filtered on a relation filter, :value on a select, :after/:before on a
+// daterange, and the two-branch switch array.
+func conditionsResource() *Resource {
+	return &Resource{
+		Resource: "items",
+		Table:    "items",
+		Label:    "Items",
+		List: &ListSchema{
+			Searchable: []string{"status"},
+			Columns: []Column{
+				{Name: "id"}, {Name: "region_id"}, {Name: "status"},
+				{Name: "created_at"}, {Name: "is_active"},
+			},
+			Filters: []Filter{
+				{Name: "region_id", Type: "relation", Conditions: "region_id in (:filtered)"},
+				{Name: "status", Type: "select", Conditions: "status = :value"},
+				{Name: "created_at", Type: "daterange", Conditions: "created_at >= :after AND created_at <= :before"},
+				{Name: "is_active", Type: "switch", Conditions: []any{"is_active = 1", "is_active <> 1"}},
+				{Name: "plain", Type: "text"},
+				{Name: "legacy", Type: "select", Conditions: "legacy in (':filtered')"},
+				{Name: "mystery", Type: "select", Conditions: "mystery = :nope"},
+				{Name: "casted", Type: "text", Conditions: "created_at::date = ':value'"},
+				{Name: "liked", Type: "text", Conditions: "status LIKE %:value%"},
+				{Name: "flagged", Type: "checkbox", Conditions: "flagged = 1"},
+				{Name: "arr", Type: "select", Conditions: []any{"arr = 1", "arr = 2"}},
+			},
+		},
+	}
+}
+
+// captureConditionWarnings swaps the package warning hook for a collector.
+func captureConditionWarnings(t *testing.T) *[]string {
+	t.Helper()
+	prev := warnFilterCondition
+	var got []string
+	warnFilterCondition = func(msg string, args ...any) {
+		got = append(got, msg)
+	}
+	t.Cleanup(func() { warnFilterCondition = prev })
+	return &got
+}
+
+func TestBuildSelectConditionsFilteredExpandsToBinds(t *testing.T) {
+	res := conditionsResource()
+
+	q := ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{"region_id": "1, 2,3"}}
+	sql, countSQL, args, countArgs := BuildSelect(res, q, DialectPostgres)
+	if !strings.Contains(sql, "region_id in ($1, $2, $3)") {
+		t.Fatalf("filtered condition not applied: %s", sql)
+	}
+	if !strings.Contains(countSQL, "region_id in ($1, $2, $3)") {
+		t.Fatalf("count query lost the condition: %s", countSQL)
+	}
+	if len(args) != 5 || args[0] != "1" || args[1] != "2" || args[2] != "3" {
+		t.Fatalf("args = %#v", args)
+	}
+	if len(countArgs) != 3 {
+		t.Fatalf("count args = %#v", countArgs)
+	}
+
+	// A single value collapses to one bind.
+	q.Filters["region_id"] = "42"
+	sql, _, args, _ = BuildSelect(res, q, DialectPostgres)
+	if !strings.Contains(sql, "region_id in ($1)") {
+		t.Fatalf("single filtered value: %s", sql)
+	}
+	if len(args) != 3 || args[0] != "42" {
+		t.Fatalf("args = %#v", args)
+	}
+}
+
+func TestBuildSelectConditionsSwitchBranches(t *testing.T) {
+	res := conditionsResource()
+	build := func(v string) (string, []any) {
+		q := ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{"is_active": v}}
+		sql, _, args, _ := BuildSelect(res, q, DialectMySQL)
+		return sql, args
+	}
+
+	sql, _ := build("1")
+	if !strings.Contains(sql, "is_active = 1") || strings.Contains(sql, "is_active <> 1") {
+		t.Fatalf("checked branch: %s", sql)
+	}
+
+	// October's switch value 2 is the unchecked branch.
+	sql, _ = build("2")
+	if !strings.Contains(sql, "is_active <> 1") || strings.Contains(sql, "is_active = 1") {
+		t.Fatalf("unchecked branch: %s", sql)
+	}
+
+	// The boolean UI encoding maps false to the second branch as well.
+	sql, _ = build("0")
+	if !strings.Contains(sql, "is_active <> 1") {
+		t.Fatalf("falsy branch: %s", sql)
+	}
+
+	// No filter value: no switch predicate at all.
+	q := ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{}}
+	sql, _, _, _ = BuildSelect(res, q, DialectMySQL)
+	if strings.Contains(sql, "is_active") {
+		t.Fatalf("inactive switch leaked: %s", sql)
+	}
+}
+
+func TestBuildSelectConditionsValueAndStatic(t *testing.T) {
+	res := conditionsResource()
+	q := ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{"status": "open", "flagged": "1"}}
+	sql, _, args, _ := BuildSelect(res, q, DialectMySQL)
+	if !strings.Contains(sql, "status = ?") {
+		t.Fatalf(":value condition missing: %s", sql)
+	}
+	if !strings.Contains(sql, "flagged = 1") {
+		t.Fatalf("static condition missing: %s", sql)
+	}
+	if len(args) < 1 || args[0] != "open" {
+		t.Fatalf("args = %#v", args)
+	}
+	// The static fragment carries no bind of its own.
+	if len(args) != 3 {
+		t.Fatalf("static condition added args: %#v", args)
+	}
+}
+
+func TestBuildSelectConditionsDateRange(t *testing.T) {
+	res := conditionsResource()
+	q := ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{"created_at": "2024-01-01|2024-01-31"}}
+	sql, _, args, _ := BuildSelect(res, q, DialectPostgres)
+	if !strings.Contains(sql, "created_at >= $1 AND created_at <= $2") {
+		t.Fatalf("daterange condition missing: %s", sql)
+	}
+	if len(args) < 2 || args[0] != "2024-01-01" || args[1] != "2024-01-31" {
+		t.Fatalf("args = %#v", args)
+	}
+
+	// A half-open range cannot be half-applied: the whole condition is skipped.
+	warnings := captureConditionWarnings(t)
+	q.Filters["created_at"] = "2024-01-01|"
+	sql, _, args, _ = BuildSelect(res, q, DialectPostgres)
+	if strings.Contains(sql, "created_at >=") || strings.Contains(sql, "created_at <=") {
+		t.Fatalf("half-open daterange applied: %s", sql)
+	}
+	if len(args) != 2 { // pagination only
+		t.Fatalf("args = %#v", args)
+	}
+	if len(*warnings) != 1 {
+		t.Fatalf("warnings = %#v", *warnings)
+	}
+}
+
+func TestBuildSelectConditionsInactiveFilterNotApplied(t *testing.T) {
+	res := conditionsResource()
+	q := ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{"plain": "x"}}
+	sql, _, _, _ := BuildSelect(res, q, DialectMySQL)
+	for _, frag := range []string{"region_id in", "status =", "created_at >=", "is_active"} {
+		if strings.Contains(sql, frag) {
+			t.Fatalf("inactive condition %q leaked: %s", frag, sql)
+		}
+	}
+}
+
+func TestBuildSelectConditionsValueStaysParameter(t *testing.T) {
+	res := conditionsResource()
+	evil := "1); DROP TABLE items; --"
+	q := ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{"region_id": evil}}
+	sql, _, args, _ := BuildSelect(res, q, DialectMySQL)
+	if strings.Contains(sql, "DROP") {
+		t.Fatalf("filter value inlined: %s", sql)
+	}
+	if !strings.Contains(sql, "region_id in (?)") {
+		t.Fatalf("condition missing: %s", sql)
+	}
+	found := false
+	for _, a := range args {
+		if a == evil {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("filter value not bound as an arg: %#v", args)
+	}
+}
+
+func TestBuildSelectConditionsUnknownPlaceholderSkipped(t *testing.T) {
+	res := conditionsResource()
+	warnings := captureConditionWarnings(t)
+	q := ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{"mystery": "x", "status": "open"}}
+	sql, _, args, _ := BuildSelect(res, q, DialectPostgres)
+	if strings.Contains(sql, "mystery") {
+		t.Fatalf("unknown placeholder applied: %s", sql)
+	}
+	if !strings.Contains(sql, "status = $1") {
+		t.Fatalf("sibling filter lost its numbering: %s", sql)
+	}
+	if len(*warnings) != 1 {
+		t.Fatalf("warnings = %#v", *warnings)
+	}
+	if len(args) < 1 || args[0] != "open" {
+		t.Fatalf("args = %#v", args)
+	}
+}
+
+func TestBuildSelectConditionsCastQuotedAndLike(t *testing.T) {
+	res := conditionsResource()
+	q := ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{"casted": "2024-02-03", "liked": "ab"}}
+	sql, _, args, _ := BuildSelect(res, q, DialectPostgres)
+	if !strings.Contains(sql, "created_at::date = $1") {
+		t.Fatalf(":: cast or quoted placeholder mishandled: %s", sql)
+	}
+	if !strings.Contains(sql, "status LIKE $2") {
+		t.Fatalf("percent-wrapped placeholder mishandled: %s", sql)
+	}
+	if len(args) < 2 || args[0] != "2024-02-03" || args[1] != "%ab%" {
+		t.Fatalf("args = %#v", args)
+	}
+}
+
+func TestBuildSelectConditionsLegacyQuotedFiltered(t *testing.T) {
+	res := conditionsResource()
+	q := ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{"legacy": "5"}}
+	sql, _, args, _ := BuildSelect(res, q, DialectMySQL)
+	if !strings.Contains(sql, "legacy in (?)") {
+		t.Fatalf("quoted :filtered not adapted: %s", sql)
+	}
+	if len(args) < 1 || args[0] != "5" {
+		t.Fatalf("args = %#v", args)
+	}
+}
+
+func TestBuildSelectConditionsArrayFallsBackOutsideSwitch(t *testing.T) {
+	res := conditionsResource()
+	q := ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{"arr": "x"}}
+	sql, _, args, _ := BuildSelect(res, q, DialectMySQL)
+	if !strings.Contains(sql, "`items`.`arr` = ?") {
+		t.Fatalf("non-switch array conditions should fall back to column equality: %s", sql)
+	}
+	if len(args) < 1 || args[0] != "x" {
+		t.Fatalf("args = %#v", args)
+	}
+}

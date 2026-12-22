@@ -290,6 +290,65 @@ describe("FilterEngine", () => {
     expect(screen.getByText("Метаданные")).toHaveAttribute("id", group.getAttribute("aria-labelledby"));
   });
 
+  it("hides a filter whose conditions are not met by the current filter values", () => {
+    const conditional: FilterSchema[] = [
+      { name: "status", label: "Статус", type: "select", options: ["open", "done"] },
+      { name: "reason", label: "Причина", type: "text", conditions: { status: "done" } },
+    ];
+    const { rerender } = render(<FilterEngine filters={conditional} value={{ status: "open" }} onChange={() => {}} />);
+    expect(screen.queryByText("Причина")).not.toBeInTheDocument();
+
+    rerender(<FilterEngine filters={conditional} value={{ status: "done" }} onChange={() => {}} />);
+    expect(screen.getByText("Причина")).toBeInTheDocument();
+  });
+
+  it("supports field[value1,value2] and AND arrays in filter conditions", () => {
+    const conditional: FilterSchema[] = [
+      { name: "status", label: "Статус", type: "select", options: ["open", "done"] },
+      { name: "kind", label: "Вид", type: "select", options: ["a", "b"] },
+      { name: "extra", label: "Доп", type: "text", conditions: "status[open,done]" },
+      { name: "both", label: "Оба", type: "text", conditions: ["status[done]", "kind[b]"] },
+    ];
+    const { rerender } = render(
+      <FilterEngine filters={conditional} value={{ status: "open", kind: "a" }} onChange={() => {}} />,
+    );
+    expect(screen.getByText("Доп")).toBeInTheDocument();
+    expect(screen.queryByText("Оба")).not.toBeInTheDocument();
+
+    rerender(<FilterEngine filters={conditional} value={{ status: "done", kind: "b" }} onChange={() => {}} />);
+    expect(screen.getByText("Доп")).toBeInTheDocument();
+    expect(screen.getByText("Оба")).toBeInTheDocument();
+  });
+
+  it("hides a whole group when the group condition is not met", () => {
+    const conditional: FilterSchema[] = [
+      { name: "mode", label: "Режим", type: "select", options: ["simple", "advanced"] },
+      {
+        name: "advanced",
+        label: "Расширенные",
+        type: "group",
+        conditions: "mode[advanced]",
+        filters: [{ name: "code", label: "Код", type: "text" }],
+      },
+    ];
+    const { rerender } = render(<FilterEngine filters={conditional} value={{ mode: "simple" }} onChange={() => {}} />);
+    expect(screen.queryByText("Расширенные")).not.toBeInTheDocument();
+
+    rerender(<FilterEngine filters={conditional} value={{ mode: "advanced" }} onChange={() => {}} />);
+    expect(screen.getByText("Расширенные")).toBeInTheDocument();
+    expect(screen.getByText("Код")).toBeInTheDocument();
+  });
+
+  it("keeps SQL-fragment conditions visible - the UI never parses SQL", () => {
+    const sqlFilters: FilterSchema[] = [
+      { name: "region_id", label: "Регион", type: "relation", conditions: "region_id in (:filtered)" },
+      { name: "switch", label: "Переключатель", type: "switch", conditions: ["active <> 1", "active = 1"] },
+    ];
+    render(<FilterEngine filters={sqlFilters} value={{}} onChange={() => {}} />);
+    expect(screen.getByText("Регион")).toBeInTheDocument();
+    expect(screen.getByText("Переключатель")).toBeInTheDocument();
+  });
+
   it("keeps control ids unique across two FilterEngine instances (N3)", async () => {
     const user = userEvent.setup();
     const single: FilterSchema[] = [{ name: "q", label: "Поиск", type: "text" }];

@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import { getPath, humanize } from "@/lib/format";
+import { matchesConditions } from "@/lib/conditional";
 import { useT, useLocale } from "@/lib/i18n";
 import { toggleSort } from "./list-query";
 import { renderCell } from "./render-cell";
@@ -63,9 +64,13 @@ export function useServerTable(args: {
         header: () => sortableHeader(col, query.sort === col.name ? query.dir : undefined, onSort, showSorting),
         enableSorting: showSorting && Boolean(col.sortable),
         size: parseWidth(col.width),
-        cell: ({ getValue, row }) => (
-          <span className={col.cssClass}>{renderCell(getValue(), col, row.original, locale)}</span>
-        ),
+        cell: ({ getValue, row }) => {
+          const value = getValue();
+          // October column conditions gate the cell against record values;
+          // the header stays so the table keeps its shape.
+          if (!matchesConditions(col.conditions, (name) => getPath(row.original, name), value)) return null;
+          return <span className={col.cssClass}>{renderCell(value, col, row.original, locale)}</span>;
+        },
       });
     }
     return defs;

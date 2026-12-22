@@ -4,6 +4,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"sort"
@@ -231,6 +232,16 @@ func BuildSelect(res *Resource, q ListQuery, dialect Dialect) (sql, countSQL str
 		}
 		col := quoteIdent(dialect, res.Table+"."+name)
 		val := q.Filters[name]
+		// October's `conditions` replace the scope's default predicate. A
+		// handled condition either contributed SQL or was skipped on purpose;
+		// the default branch only runs when conditions did not decide.
+		if condSQL, condArgs, handled := filterConditionSQL(f, val, dialect, len(wargs)+1); handled {
+			if condSQL != "" {
+				where = append(where, "("+condSQL+")")
+				wargs = append(wargs, condArgs...)
+			}
+			continue
+		}
 		switch f.Type {
 		case "group":
 			continue
@@ -310,6 +321,284 @@ func splitDateRange(s string) (string, string) {
 		to = strings.TrimSpace(parts[1])
 	}
 	return from, to
+}
+
+// warnFilterCondition reports a filter condition that was skipped because it
+// could not be compiled (unknown placeholder, a placeholder without a value,
+// or a missing switch branch). A broken fragment must not break the listing:
+// the condition is dropped. It is a package variable so tests can capture the
+// messages; the default logs through slog.
+var warnFilterCondition = func(msg string, args ...any) {
+	slog.Warn(msg, args...)
+}
+
+// filterConditionSQL compiles October's filter `conditions` into a WHERE
+// fragment. handled reports that the conditions decided the predicate: when
+// the SQL is empty the condition was skipped on purpose, so the caller must not
+// run the default column predicate. With handled=false the caller keeps the
+// default predicate (no conditions, or a shape October also ignores).
+//
+// Semantics mirror Backend\Widgets\Filter::applyScopeToQuery():
+//   - checkbox/switch: an array holds two branches, [0] for the checked value
+//     and [1] for the unchecked one; a string applies when checked;
+//   - other types: a string condition applies when the filter has a value;
+//     array/map conditions fall through to the default column predicate.
+func filterConditionSQL(f Filter, value string, d Dialect, start int) (sql string, args []any, handled bool) {
+	if f.Conditions == nil {
+		return "", nil, false
+	}
+	var fragment string
+	switch f.Type {
+	case "checkbox", "switch":
+		if value == "" {
+			return "", nil, true // unset scope: October applies nothing
+		}
+		active := boolFromStr(value)
+		if branches, ok := conditionBranches(f.Conditions); ok {
+			idx := 1
+			if active {
+				idx = 0
+			}
+			if idx >= len(branches) {
+				warnFilterCondition("filter condition branch missing",
+					"filter", f.Name, "branch", idx, "branches", len(branches))
+				return "", nil, true
+			}
+			fragment = branches[idx]
+		} else if s, ok := f.Conditions.(string); ok {
+			if !active {
+				return "", nil, true // October: string condition only when checked
+			}
+			fragment = s
+		} else {
+			return "", nil, false
+		}
+	default:
+		s, ok := f.Conditions.(string)
+		if !ok {
+			return "", nil, false // October: non-string conditions fall back
+		}
+		if value == "" {
+			return "", nil, true // October: dropdown condition needs a value
+		}
+		fragment = s
+	}
+	if strings.TrimSpace(fragment) == "" {
+		return "", nil, true
+	}
+	compiled, cargs, ok := compileConditionFragment(fragment, f, value, d, start)
+	if !ok {
+		return "", nil, true
+	}
+	return compiled, cargs, true
+}
+
+// conditionBranches reads a switch conditions array (YAML decodes it to
+// []any; programmatic schemas may use []string).
+func conditionBranches(v any) ([]string, bool) {
+	switch list := v.(type) {
+	case []string:
+		return list, true
+	case []any:
+		out := make([]string, len(list))
+		for i, item := range list {
+			s, ok := item.(string)
+			if !ok {
+				return nil, false
+			}
+			out[i] = s
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+// conditionValues resolves the placeholders a fragment may use:
+//   - :value    the raw filter value (a daterange keeps its from|to form);
+//   - :filtered the comma-separated list the UI sends for array filters, each
+//     element becoming its own bind (for `in (...)`);
+//   - :after / :before the from/to sides of a daterange.
+func conditionValues(f Filter, value string) map[string][]any {
+	vals := map[string][]any{}
+	if value != "" {
+		vals["value"] = []any{value}
+	}
+	if parts := splitConditionList(value); len(parts) > 0 {
+		list := make([]any, len(parts))
+		for i, p := range parts {
+			list[i] = p
+		}
+		vals["filtered"] = list
+	}
+	if f.Type == "daterange" {
+		from, to := splitDateRange(value)
+		if from != "" {
+			vals["after"] = []any{from}
+		}
+		if to != "" {
+			vals["before"] = []any{to}
+		}
+	}
+	return vals
+}
+
+func splitConditionList(value string) []string {
+	var out []string
+	for _, part := range strings.Split(value, ",") {
+		if p := strings.TrimSpace(part); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func isConditionPlaceholder(name string) bool {
+	switch name {
+	case "value", "filtered", "after", "before":
+		return true
+	}
+	return false
+}
+
+// compileConditionFragment replaces condition placeholders with dialect bind
+// placeholders starting at index start. Values are only ever appended as
+// args: the fragment is trusted YAML, the filter value is HTTP input.
+//
+// Supported forms: :name, ':name' (a whole quoted literal) and %:name% (a
+// LIKE pattern, the percent signs move into the bound value). A doubled colon
+// (postgres cast, `created_at::date`) is left untouched. Unknown placeholders
+// and placeholders without a value make the whole condition unusable (ok
+// false): half an SQL expression is worse than no predicate.
+func compileConditionFragment(fragment string, f Filter, value string, d Dialect, start int) (string, []any, bool) {
+	values := conditionValues(f, value)
+	out := make([]byte, 0, len(fragment))
+	args := make([]any, 0, 2)
+	n := start
+
+	bind := func(name string, pctBefore, pctAfter bool) bool {
+		vals, ok := values[name]
+		if !ok || len(vals) == 0 {
+			warnFilterCondition("filter condition placeholder has no value",
+				"filter", f.Name, "placeholder", ":"+name)
+			return false
+		}
+		for k, v := range vals {
+			if k > 0 {
+				// Multi-value :filtered feeds `in (...)`: keep the binds a list.
+				out = append(out, ',', ' ')
+			}
+			s := toString(v)
+			if pctBefore {
+				s = "%" + s
+			}
+			if pctAfter {
+				s = s + "%"
+			}
+			out = append(out, placeholder(d, n)...)
+			n++
+			args = append(args, s)
+		}
+		return true
+	}
+
+	for i := 0; i < len(fragment); {
+		c := fragment[i]
+		// A quoted literal: ':value' and '%:filtered%' adapt, other text stays.
+		if c == '\'' {
+			j := i + 1
+			for j < len(fragment) {
+				if fragment[j] == '\'' {
+					if j+1 < len(fragment) && fragment[j+1] == '\'' {
+						j += 2
+						continue
+					}
+					break
+				}
+				j++
+			}
+			if j >= len(fragment) {
+				out = append(out, fragment[i:]...)
+				break
+			}
+			if name, before, after, ok := quotedPlaceholder(fragment[i+1 : j]); ok && isConditionPlaceholder(name) {
+				if !bind(name, before, after) {
+					return "", nil, false
+				}
+				i = j + 1
+				continue
+			}
+			out = append(out, fragment[i:j+1]...)
+			i = j + 1
+			continue
+		}
+		// `::` is a cast, not a placeholder.
+		if c == ':' && i+1 < len(fragment) && fragment[i+1] == ':' {
+			out = append(out, ':', ':')
+			i += 2
+			continue
+		}
+		if c == ':' {
+			j := i + 1
+			for j < len(fragment) && isPlaceholderByte(fragment[j]) {
+				j++
+			}
+			if j == i+1 {
+				out = append(out, ':')
+				i++
+				continue
+			}
+			name := fragment[i+1 : j]
+			if !isConditionPlaceholder(name) {
+				warnFilterCondition("unknown filter condition placeholder",
+					"filter", f.Name, "placeholder", ":"+name)
+				return "", nil, false
+			}
+			pctBefore := len(out) > 0 && out[len(out)-1] == '%'
+			if pctBefore {
+				out = out[:len(out)-1]
+			}
+			pctAfter := j < len(fragment) && fragment[j] == '%'
+			if pctAfter {
+				j++
+			}
+			if !bind(name, pctBefore, pctAfter) {
+				return "", nil, false
+			}
+			i = j
+			continue
+		}
+		out = append(out, c)
+		i++
+	}
+	return string(out), args, true
+}
+
+// quotedPlaceholder recognizes the whole content of a SQL string literal as
+// an optionally percent-wrapped placeholder.
+func quotedPlaceholder(inner string) (name string, pctBefore, pctAfter, ok bool) {
+	s := strings.TrimSpace(inner)
+	if strings.HasPrefix(s, "%") {
+		pctBefore = true
+		s = s[1:]
+	}
+	if strings.HasSuffix(s, "%") {
+		pctAfter = true
+		s = s[:len(s)-1]
+	}
+	if len(s) < 2 || s[0] != ':' {
+		return "", false, false, false
+	}
+	name = s[1:]
+	for i := 0; i < len(name); i++ {
+		if !isPlaceholderByte(name[i]) {
+			return "", false, false, false
+		}
+	}
+	return name, pctBefore, pctAfter, true
+}
+
+func isPlaceholderByte(b byte) bool {
+	return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
 }
 
 // SafeColumns returns the set of whitelisted column names for INSERT/UPDATE,

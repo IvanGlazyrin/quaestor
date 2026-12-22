@@ -74,6 +74,7 @@ list:
 | `searchable`                               | include in the search box                                                                           |
 | `renderer`                                 | column renderer name - built-in (`badge`, `avatar`) or custom (see [Customization](/customization)) |
 | `invisible`, `cssClass`, `width`, `format` | October-compatible display options                                                                  |
+| `conditions`                               | per-record visibility predicate (see [Conditions](#conditions))                                     |
 
 ### Column types
 
@@ -141,7 +142,89 @@ list:
 `daterange` sends `from|to`, `number` sends the raw value, and `group` renders
 its nested `filters` (recursively). Relation filters get their options
 preloaded from `model` + `labelField`, including inside groups. `emptyOption`
-sets the placeholder of a select filter.
+sets the placeholder of a select filter. `conditions` gates the control
+against the current filter values and is also applied as a parameterized SQL
+predicate by the server (see [Conditions](#conditions)).
+
+## Conditions
+
+`conditions` is October metadata carried by columns and filter scopes. In
+October a filter's `conditions` is a raw SQL fragment that the **backend**
+applies when the filter is active (`region_id in (:filtered)`, `active = 1`,
+a `CASE ...` expression); on a column it is opaque backend metadata. The UI
+never executes SQL.
+
+Quaestor's UI evaluates the subset that is a pure predicate over data and
+leaves everything else to the backend:
+
+```yaml
+list:
+  columns:
+    - { name: secret, label: Secret, conditions: is_active[1] }
+    - { name: note, label: Note, conditions: { status: [draft, review] } }
+  filters:
+    - { name: status, label: Status, type: select, options: [open, rejected] }
+    - { name: reason, label: Reason, type: text, conditions: status[rejected] }
+```
+
+| Form                                                                    | Meaning                                                                                             |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `field[value1,value2]`                                                  | the field equals one of the values                                                                  |
+| `field`                                                                 | the field is truthy                                                                                 |
+| `{ field: expected }`                                                   | every entry matches: scalar equality, array membership, `true`/`false` truthiness, `null` emptiness |
+| array of conditions                                                     | all of them must match (AND)                                                                        |
+| `checked`, `unchecked`, `empty`, `notEmpty`, `value[...]`, `regex[...]` | October trigger keywords, evaluated against the control's own value                                 |
+
+How the result is used:
+
+- **Columns** are evaluated per record. A cell whose condition does not match
+  renders empty; the column header stays, so the table keeps its shape.
+- **Filters** are evaluated against the current filter values. A filter whose
+  condition does not match is not rendered. Its value is not cleared: hiding
+  is presentational, so an already-set filter value still travels to the
+  server (which owns any SQL `conditions`).
+
+Opaque conditions never hide anything: SQL fragments, backend named scopes
+(`isActive`) and bare names the data does not contain count as satisfied.
+Explicit `field[...]` and map comparisons against a missing field do not
+match. Values compare as strings, with booleans written as `1`/`0` (the
+October form convention), so `is_active[1]` matches both `1` and `true`.
+
+### Server-side SQL conditions
+
+The Go adapter compiles a filter's `conditions` into the list `WHERE` clause
+when the filter is active. The YAML fragment is trusted schema text, and every
+request value is bound as a SQL parameter - never concatenated into the
+statement:
+
+```yaml
+list:
+  filters:
+    - { name: region_id, type: relation, conditions: "region_id in (:filtered)" }
+    - { name: status, type: select, conditions: "status = :value" }
+    - { name: created_at, type: daterange, conditions: "created_at >= :after AND created_at <= :before" }
+    - { name: is_active, type: switch, conditions: ["is_active = 1", "is_active <> 1"] }
+```
+
+| Placeholder         | Bound value                                                                   |
+| ------------------- | ----------------------------------------------------------------------------- |
+| `:filtered`         | the filter value split on commas - one bind per element, for `in (:filtered)` |
+| `:value`            | the raw filter value (a daterange keeps its `from`/`to` form)                 |
+| `:after`, `:before` | the `from` / `to` side of a daterange                                         |
+
+- A string `conditions` replaces the filter's default predicate while the
+  filter is active.
+- An array `conditions` on a `switch`/`checkbox` holds two SQL branches: the
+  first for a checked value (`1`/`true`), the second for an unchecked one
+  (`2`/`0`/`false`). On other filter types the default column predicate stays,
+  as in October.
+- `':value'` (a quoted placeholder) and `%:value%` (a LIKE pattern) are adapted
+  too; a `::` cast such as `created_at::date` is not a placeholder.
+- A condition that cannot be compiled - an unknown placeholder, a placeholder
+  with no value (for example a half-open daterange), or a missing switch
+  branch - is skipped with a server warning instead of failing the request.
+- The fragment is otherwise used verbatim, so qualify columns when the
+  generated query needs it (`items.region_id`).
 
 ## Search, sorting, pagination
 

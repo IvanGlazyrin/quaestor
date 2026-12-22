@@ -32,6 +32,82 @@ function Harness({ query, onNavigate }: { query: ListQuery; onNavigate: (url: st
   return <ListTable table={table} columnCount={columnCount} />;
 }
 
+function ColumnsHarness({ columns: cols, data }: { columns: ColumnSchema[]; data: ResourceRecord[] }) {
+  const paginated: Paginated<ResourceRecord> = {
+    data,
+    total: data.length,
+    perPage: 15,
+    currentPage: 1,
+    lastPage: 1,
+    from: 1,
+    to: data.length,
+  };
+  const { table, columnCount } = useServerTable({
+    columns: cols,
+    records: paginated,
+    query: { page: 1, perPage: 15, filters: {} },
+    onSort: () => {},
+    showCheckboxes: false,
+  });
+  return <ListTable table={table} columnCount={columnCount} />;
+}
+
+describe("useServerTable column conditions", () => {
+  it("renders a cell only when the column condition matches the record", () => {
+    render(
+      <ColumnsHarness
+        columns={[
+          { name: "title", label: "Title", type: "text" },
+          { name: "secret", label: "Secret", type: "text", conditions: "is_active[1]" },
+        ]}
+        data={[
+          { id: 1, title: "A", secret: "visible", is_active: 1 },
+          { id: 2, title: "B", secret: "hidden", is_active: 0 },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("visible")).toBeInTheDocument();
+    expect(screen.queryByText("hidden")).not.toBeInTheDocument();
+    // The column itself stays: only the non-matching cell is empty.
+    expect(screen.getByRole("columnheader", { name: "Secret" })).toBeInTheDocument();
+  });
+
+  it("supports several allowed values and map conditions", () => {
+    render(
+      <ColumnsHarness
+        columns={[
+          { name: "a", label: "A", type: "text", conditions: "status[draft,published]" },
+          { name: "b", label: "B", type: "text", conditions: { is_active: 1, status: "published" } },
+        ]}
+        data={[
+          { id: 1, a: "a-pub", b: "b-ok", status: "published", is_active: 1 },
+          { id: 2, a: "a-arch", b: "b-no", status: "archived", is_active: 1 },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("a-pub")).toBeInTheDocument();
+    expect(screen.queryByText("a-arch")).not.toBeInTheDocument();
+    expect(screen.getByText("b-ok")).toBeInTheDocument();
+    expect(screen.queryByText("b-no")).not.toBeInTheDocument();
+  });
+
+  it("keeps every cell when a column has no conditions", () => {
+    render(
+      <ColumnsHarness
+        columns={[{ name: "title", label: "Title", type: "text" }]}
+        data={[
+          { id: 1, title: "one" },
+          { id: 2, title: "two" },
+        ]}
+      />,
+    );
+    expect(screen.getByText("one")).toBeInTheDocument();
+    expect(screen.getByText("two")).toBeInTheDocument();
+  });
+});
+
 describe("useServerTable sorting", () => {
   it("sorts with the query as of the click, not the one captured when the columns were built", () => {
     const onNavigate = vi.fn();

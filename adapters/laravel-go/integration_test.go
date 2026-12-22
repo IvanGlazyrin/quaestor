@@ -200,6 +200,94 @@ func TestIntegrationPermissionsAndValidation(t *testing.T) {
 	}
 }
 
+// TestIntegrationFilterConditions runs the SQL `conditions` fragments against
+// a real SQLite database: the YAML fragment filters rows while every HTTP
+// value stays a bind parameter.
+func TestIntegrationFilterConditions(t *testing.T) {
+	db := openTestDB(t)
+	if _, err := db.Exec(`CREATE TABLE items (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		region_id INTEGER,
+		status TEXT,
+		created_at TEXT,
+		is_active INTEGER,
+		flagged INTEGER,
+		plain TEXT
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		region       int
+		status       string
+		created      string
+		active, flag int
+	}{
+		{1, "open", "2024-01-05", 1, 1},
+		{1, "done", "2024-02-10", 0, 0},
+		{2, "open", "2024-03-15", 1, 0},
+		{3, "open", "2024-04-20", 0, 1},
+	} {
+		if _, err := db.Exec(
+			`INSERT INTO items (region_id, status, created_at, is_active, flagged, plain) VALUES (?, ?, ?, ?, ?, ?)`,
+			row.region, row.status, row.created, row.active, row.flag, "plain-"+row.status,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	repo := NewSQLRepository(db, DialectMySQL) // sqlite accepts ? placeholders
+	ctx := context.Background()
+	res := conditionsResource()
+	list := func(filters map[string]string) int {
+		t.Helper()
+		_, total, err := repo.List(ctx, res, ListQuery{Page: 1, PerPage: 15, Filters: filters})
+		if err != nil {
+			t.Fatalf("list %v: %v", filters, err)
+		}
+		return total
+	}
+
+	// region_id in (:filtered) - comma list expands to several binds.
+	if got := list(map[string]string{"region_id": "1,2"}); got != 3 {
+		t.Fatalf("region in (1,2) = %d rows, want 3", got)
+	}
+	if got := list(map[string]string{"region_id": "3"}); got != 1 {
+		t.Fatalf("region in (3) = %d rows, want 1", got)
+	}
+	// :value
+	if got := list(map[string]string{"status": "open"}); got != 3 {
+		t.Fatalf("status open = %d rows, want 3", got)
+	}
+	// :after / :before
+	if got := list(map[string]string{"created_at": "2024-02-01|2024-03-31"}); got != 2 {
+		t.Fatalf("daterange = %d rows, want 2", got)
+	}
+	// switch branch [1] for the unchecked value
+	if got := list(map[string]string{"is_active": "2"}); got != 2 {
+		t.Fatalf("switch off = %d rows, want 2", got)
+	}
+	// static condition and no-condition default stay intact
+	if got := list(map[string]string{"flagged": "1"}); got != 2 {
+		t.Fatalf("static condition = %d rows, want 2", got)
+	}
+	if got := list(map[string]string{"plain": "open"}); got != 3 {
+		t.Fatalf("plain default filter = %d rows, want 3", got)
+	}
+
+	// An injection attempt in the value stays a parameter.
+	evil := "1); DROP TABLE items; --"
+	if got := list(map[string]string{"region_id": evil}); got != 0 {
+		t.Fatalf("injection matched %d rows, want 0", got)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM items`).Scan(&n); err != nil {
+		t.Fatalf("items table dropped: %v", err)
+	}
+	if n != 4 {
+		t.Fatalf("rows after injection = %d, want 4", n)
+	}
+}
+
 func idString(v any) string {
 	switch x := v.(type) {
 	case int64:

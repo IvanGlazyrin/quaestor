@@ -116,3 +116,91 @@ export function getterFrom(values: Record<string, unknown>): ValueGetter {
     return getPath(values, name);
   };
 }
+
+/**
+ * Raw October `conditions` metadata carried by a column or filter schema:
+ * a single predicate, a list of them, or a `{ field: expected }` map.
+ */
+export type ConditionsValue = string | Record<string, unknown> | ConditionsValue[] | null | undefined;
+
+/** A plain field path: `status`, `project.name`. */
+const FIELD_PATH = /^[\w$-]+(?:\.[\w$-]+)*$/;
+
+/**
+ * Evaluate October-style `conditions` metadata against a value source.
+ *
+ * Supported subset (everything else is opaque and counts as satisfied):
+ * - `field[value1,value2]` - the field equals one of the values;
+ * - a bare `field` - the field is truthy (an unknown name is treated as a
+ *   backend named scope and stays visible);
+ * - October trigger keywords (`checked`, `unchecked`, `empty`, `notEmpty`,
+ *   `value[...]`, `regex[...]`) - evaluated against `subject`, the control's
+ *   own value;
+ * - `{ field: expected }` - every entry matches; an array of expected values
+ *   is membership, `true`/`false` is truthiness, `null` is emptiness;
+ * - an array of conditions - all of them must match (AND).
+ *
+ * SQL fragments (`status in (:filtered)`, `CASE ...`) are backend-owned: the
+ * UI never parses SQL and never hides a control because of one.
+ */
+export function matchesConditions(conditions: ConditionsValue, getValue: ValueGetter, subject?: unknown): boolean {
+  if (conditions == null) return true;
+
+  if (typeof conditions === "string") return matchesConditionString(conditions, getValue, subject);
+
+  if (Array.isArray(conditions)) {
+    return conditions.every((entry) => matchesConditions(entry, getValue, subject));
+  }
+
+  if (typeof conditions === "object") {
+    return Object.entries(conditions).every(([field, expected]) =>
+      valueMatches(getValue(stripBrackets(field)), expected),
+    );
+  }
+
+  return true;
+}
+
+function matchesConditionString(raw: string, getValue: ValueGetter, subject: unknown): boolean {
+  const cond = raw.trim();
+  if (cond === "") return true;
+
+  // October trigger keywords apply to the control's own value.
+  if (/^(checked|unchecked|empty|notEmpty)$/.test(cond) || /^(?:regex|value)\[/.test(cond)) {
+    return evalCondition(cond, subject);
+  }
+
+  // field[value1,value2] - the field is part of the condition itself.
+  const fieldMatch = cond.match(/^([^[\]]+)\[(.*)\]$/);
+  if (fieldMatch && FIELD_PATH.test(fieldMatch[1]!.trim())) {
+    const wanted = fieldMatch[2]!.split(",").map((s) => s.trim());
+    return valueMatches(getValue(stripBrackets(fieldMatch[1]!.trim())), wanted);
+  }
+
+  // A bare name is a field when the source has it; otherwise it may be a
+  // backend named scope, which the UI leaves alone.
+  if (FIELD_PATH.test(cond)) {
+    const value = getValue(stripBrackets(cond));
+    return value === undefined ? true : isTruthy(value);
+  }
+
+  // SQL fragments and anything else stay backend-owned: never hide on them.
+  return true;
+}
+
+function valueMatches(actual: unknown, expected: unknown): boolean {
+  if (Array.isArray(expected)) return expected.some((entry) => valueMatches(actual, entry));
+  if (expected === true) return isTruthy(actual);
+  if (expected === false) return !isTruthy(actual);
+  if (expected == null) return isEmptyVal(actual);
+  // A shape the UI cannot compare (daterange object, ...): fail open.
+  if (typeof expected === "object") return true;
+  // October form/filter values compare as strings: 1 == "1", true == 1.
+  return scalar(actual) === scalar(expected);
+}
+
+function scalar(value: unknown): string {
+  if (value == null) return "";
+  if (typeof value === "boolean") return value ? "1" : "0";
+  return String(value);
+}

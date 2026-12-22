@@ -6,6 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { normalizeRawOptions, type RawOptions } from "@/lib/options";
+import { getterFrom, matchesConditions } from "@/lib/conditional";
 import { useT } from "@/lib/i18n";
 import { parseDateRange } from "@/widgets/date-widgets";
 import type { FilterSchema, SelectOption } from "@quaestor/spec";
@@ -99,6 +100,9 @@ export function FilterEngine({ filters, value, onChange, relationOptions }: Filt
   return (
     <div className="flex flex-wrap items-end gap-3 rounded-lg border bg-muted/30 p-3">
       {filters.map((f, i) => {
+        // Conditions gate the control against the current filter values. SQL
+        // fragments stay opaque (see matchesConditions), so nothing hides on them.
+        if (!matchesConditions(f.conditions, getterFrom(value), value[f.name])) return null;
         const label = f.label ?? humanize(f.name);
         const cur = value[f.name];
         const controlId = `${baseId}-${f.name}`;
