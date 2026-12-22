@@ -63,6 +63,43 @@ example a bare `max`) instead of panicking.
 | `regex:/^[a-z]+$/` | `"ABC"`    | ❌ error |
 | `max:5`            | `"abcdef"` | ❌ error |
 
+## Database rules: `unique` and `exists`
+
+`unique` and `exists` check the database, so they run only on the server: the
+browser validator treats them as a no-op, and the Go/PHP adapter enforces them
+(its 422 error appears under the field). Both are skipped for empty optional
+values.
+
+```yaml
+form:
+  fields:
+    email: { label: Email, type: email, rules: "required|email|unique:users,email" }
+    region_id: { label: Region, type: relation, rules: "required|exists:regions,id" }
+```
+
+| Rule                           | Meaning                               |
+| ------------------------------ | ------------------------------------- |
+| `unique:table,column`          | error if the value is already stored  |
+| `unique:table,column,exceptId` | same, but ignore the row with this id |
+| `exists:table,column`          | error if the value is not stored      |
+
+- The column defaults to the field name: `unique:users` on field `email`
+  checks `users.email`.
+- On update the Go adapter automatically ignores the record being edited (the
+  `id` from the URL), so re-saving an unchanged value is not a false
+  duplicate. The third parameter overrides that id.
+- Table and column names must be plain identifiers
+  (`[A-Za-z_][A-Za-z0-9_]*`); the value is passed as a bound parameter, never
+  into SQL text.
+- If the check itself fails (unknown table or column, database error) the
+  request fails with a 500 and the error is logged - a value is never accepted
+  because it could not be checked.
+- Nested `repeater`/`nestedform` children are not checked by these rules.
+
+The PHP adapter evaluates them too through
+`Validation::validate($form, $data, $mode, $currentId)`; pass `'update'` and
+the record id to get the same self-exclusion.
+
 ## More YAML examples
 
 ### Regex and enumerated values

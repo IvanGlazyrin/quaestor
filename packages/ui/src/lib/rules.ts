@@ -10,6 +10,10 @@
  * its semantics are documented in spec/rule-vectors.md; the shared cases are
  * asserted by all three stacks from spec/rule-vectors.json.
  *
+ * `unique` and `exists` are server-only: they need the database, which the
+ * browser does not have. They are an explicit no-op here (never an error) and
+ * are enforced by the Go/PHP adapters - see spec/rule-vectors.md.
+ *
  * Messages go through the i18n layer: callers that have a locale-bound
  * translator (the form resolver) pass it as `t`; direct callers get the
  * Russian default, exactly like the rest of the UI.
@@ -165,6 +169,12 @@ function checkRule(value: unknown, rule: ParsedRule, label: string, t: TFunction
       if (!re) return null;
       return !re.test(str) ? null : t("validation.notRegex", { label });
     }
+    case "unique":
+    case "exists":
+      // Server-only: the client cannot query the database. Deliberately a
+      // no-op (not an "unknown rule" fallthrough) so the intent is explicit;
+      // the Go/PHP adapters enforce it (spec/rule-vectors.md).
+      return null;
     default:
       // Unknown rule: don't block (backend will re-validate).
       return null;

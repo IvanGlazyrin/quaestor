@@ -345,9 +345,9 @@ func (a *Adapter) ResourceStore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := readBody(r)
-	errs, err := a.validateFormWithHooks(res, data, SaveCreate)
+	errs, err := a.validateFormWithHooks(r.Context(), res, data, SaveCreate, "")
 	if err != nil {
-		a.fail(w, r, http.StatusInternalServerError, "validation hook error", err)
+		a.fail(w, r, http.StatusInternalServerError, "validation error", err)
 		return
 	}
 	if len(errs) > 0 {
@@ -372,9 +372,9 @@ func (a *Adapter) ResourceUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	data := readBody(r)
-	errs, err := a.validateFormWithHooks(res, data, SaveUpdate)
+	errs, err := a.validateFormWithHooks(r.Context(), res, data, SaveUpdate, id)
 	if err != nil {
-		a.fail(w, r, http.StatusInternalServerError, "validation hook error", err)
+		a.fail(w, r, http.StatusInternalServerError, "validation error", err)
 		return
 	}
 	if len(errs) > 0 {
@@ -466,16 +466,24 @@ func (a *Adapter) Builder(w http.ResponseWriter, r *http.Request) {
 	a.render(w, r, "Builder", props)
 }
 
-// validateFormWithHooks runs the schema rules and then the FormValidate hooks,
-// merging their messages into the standard field -> errors map that feeds the
-// 422 response. A panicking hook comes back as an error (500), never as a
-// crash.
-func (a *Adapter) validateFormWithHooks(res *Resource, data map[string]any, mode SaveMode) (map[string][]string, error) {
-	var errs map[string][]string
-	if mode == SaveUpdate {
-		errs = ValidateFormUpdate(res.Form, data)
-	} else {
-		errs = ValidateFormCreate(res.Form, data)
+// validateFormWithHooks runs the schema rules (including the database-backed
+// unique/exists when the repository can check values), then the FormValidate
+// hooks, merging their messages into the standard field -> errors map that
+// feeds the 422 response. currentID is the record being updated, excluded from
+// unique checks. A failing database check or a panicking hook comes back as an
+// error (500), never as a silently accepted value or a crash.
+func (a *Adapter) validateFormWithHooks(ctx context.Context, res *Resource, data map[string]any, mode SaveMode, currentID string) (map[string][]string, error) {
+	var checker ValueChecker
+	if c, ok := a.Repo.(ValueChecker); ok {
+		checker = c
+	}
+	var current any
+	if currentID != "" {
+		current = currentID
+	}
+	errs, err := ValidateFormWithChecker(ctx, res.Form, data, mode, current, checker)
+	if err != nil {
+		return nil, err
 	}
 	hookErrs, err := a.hooks().RunFormValidation(res, data, string(mode))
 	if err != nil {

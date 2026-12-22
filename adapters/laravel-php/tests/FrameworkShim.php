@@ -82,6 +82,12 @@ namespace Illuminate\Support\Facades {
             /** @var list<array{table:string,op:string,values:array}> Recorded writes. */
             public static array $writes = [];
 
+            /** @var list<bool> Results returned by successive exists() calls. */
+            public static array $existsResults = [];
+
+            /** @var list<array{table:string,wheres:list<array{0:string,1:string,2:mixed}>}> Recorded exists() queries. */
+            public static array $queries = [];
+
             public static function select(string $sql, array $bindings = []): array
             {
                 return array_shift(self::$selectRows) ?? [];
@@ -99,21 +105,35 @@ namespace Illuminate\Support\Facades {
             }
         }
 
-        /** Minimal query builder recording insert/update/delete calls. */
+        /** Minimal query builder recording insert/update/delete/exists calls. */
         class DBTable
         {
+            /** @var list<array{0:string,1:string,2:mixed}> */
+            private array $wheres = [];
+
             public function __construct(public string $table)
             {
             }
 
-            public function where($column, $value = null): static
+            public function where($column, $operator = null, $value = null): static
             {
+                if (func_num_args() === 2) {
+                    $value = $operator;
+                    $operator = '=';
+                }
+                $this->wheres[] = [$column, $operator, $value];
                 return $this;
             }
 
             public function whereIn($column, array $values): static
             {
                 return $this;
+            }
+
+            public function exists(): bool
+            {
+                DB::$queries[] = ['table' => $this->table, 'wheres' => $this->wheres];
+                return array_shift(DB::$existsResults) ?? false;
             }
 
             public function insert(array $values): bool

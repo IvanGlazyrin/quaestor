@@ -37,6 +37,16 @@ type ColumnChecker interface {
 	HasColumn(ctx context.Context, table, column string) (bool, error)
 }
 
+// ValueChecker is the optional capability behind the server-only validation
+// rules (`unique`, `exists`): it answers whether table.column already holds
+// value, ignoring the row with id exceptID when exceptID is not nil. The
+// identifiers are schema names (whitelisted by the implementation); the value
+// and the excluded id are always bind parameters. SQLRepository implements it;
+// a nil checker keeps the rules as no-ops.
+type ValueChecker interface {
+	ValueExists(ctx context.Context, table, column string, value any, exceptID any) (bool, error)
+}
+
 // Repository combines CRUD + relations.
 type Repository interface {
 	CRUDRepository
@@ -90,6 +100,34 @@ func (r *SQLRepository) HasColumn(ctx context.Context, table, column string) (bo
 		}
 	}
 	return false, nil
+}
+
+// ValueExists implements ValueChecker: whether table.column holds value,
+// optionally ignoring the row with id exceptID (the record being updated).
+// Both identifiers are validated schema names and quoted per dialect; the
+// value and the excluded id are bind parameters, never SQL text.
+func (r *SQLRepository) ValueExists(ctx context.Context, table, column string, value any, exceptID any) (bool, error) {
+	if !IsValidIdentifier(table) || !IsValidIdentifier(column) {
+		return false, fmt.Errorf("invalid identifier %q.%q", table, column)
+	}
+	d := r.dialect()
+	query := fmt.Sprintf("SELECT 1 FROM %s WHERE %s = %s",
+		quoteIdent(d, table), quoteIdent(d, column), placeholder(d, 1))
+	args := []any{value}
+	if exceptID != nil {
+		query += fmt.Sprintf(" AND %s <> %s", quoteIdent(d, "id"), placeholder(d, 2))
+		args = append(args, exceptID)
+	}
+	query += " LIMIT 1"
+	var one int
+	err := r.db().QueryRowContext(ctx, query, args...).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // logger returns the repository's logger or the process default.

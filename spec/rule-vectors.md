@@ -57,6 +57,68 @@ and aligned semantics (strict decimal parameters, end-of-string `$`, ASCII
 | regex, not_regex                         | yes | yes | yes |
 | same, accepted                           | no  | no  | no  |
 
+## Server-only rules (`unique`, `exists`)
+
+`unique` and `exists` need a database, so they are **not** part of the shared
+subset above and have no vectors in `spec/rule-vectors.json`: the TypeScript
+engine documents them as an explicit no-op, and the Go/PHP adapters enforce
+them server-side. The UI still submits and shows the adapter's 422 error.
+
+Syntax (Laravel-style, pipe-separated like every other rule):
+
+```text
+unique:table,column[,exceptId]
+exists:table,column
+```
+
+- `column` defaults to the field name (`unique:users` on field `email` checks
+  `users.email`).
+- Quoted parameters (`unique:"users","email"`) are unquoted by the shared
+  parameter splitter.
+- Anything beyond this grammar (`unique:users,email,7,id`,
+  `exists:users,id,deleted_at,0`, a `connection.table` prefix) is an error, not
+  a silently ignored constraint.
+
+Semantics:
+
+- An empty optional value (`null`, `""`, whitespace, `[]`) is skipped, exactly
+  like the other non-`required` rules. `required|unique:...` still fails on
+  empty first.
+- `unique`: invalid when a row already has `column = value`. The row with
+  `id = exceptId` is ignored: an explicit third parameter wins, otherwise the
+  id of the record being updated is used, otherwise nothing is excluded.
+- `exists`: invalid when no row has `column = value`.
+- Values are compared by the database using `=`, so the column type decides
+  (e.g. `"1"` matches integer `1` on MySQL/Postgres/SQLite affinity rules).
+- `table` and `column` must match `^[A-Za-z_][A-Za-z0-9_]*$` and are quoted per
+  dialect; the value and `exceptId` are always bind parameters. An invalid
+  identifier is a schema error (500), never SQL text.
+- A database failure (unknown table/column, connection error) is **not**
+  swallowed: Go returns it from `ValidateFormWithChecker` and the controller
+  answers 500 with a log line; PHP lets the `QueryException` propagate. A value
+  that could not be checked is never accepted silently.
+
+Real-world examples (October `farm` project models):
+
+```php
+'region_id' => 'required|exists:progforce_farm_regions,id',
+'name'      => 'required|unique:progforce_farm_regions,name',
+'code'      => 'required|unique:system_mail_templates', // column = field name
+'zone_id'   => 'required|regex:/^[0-9]{4}$/|unique:progforce_farm_activators,zone_id',
+```
+
+Adapter notes:
+
+- Go: `SQLRepository` implements the optional `ValueChecker` capability
+  (`ValueExists(ctx, table, column, value, exceptID)`); `Adapter` passes it to
+  the form validation together with the current record id. A repository without
+  the capability keeps the old behavior (the rules pass as no-ops).
+- PHP: `Validation::validate($form, $data, $mode, $currentId)` uses
+  `DB::table($table)->where($column, $value)->exists()` (plus
+  `where('id', '!=', $exceptId)` for `unique`).
+- Both evaluate the rules only for top-level form fields, not inside
+  `nestedform`/`repeater` children.
+
 ## Semantics
 
 ### Empty values

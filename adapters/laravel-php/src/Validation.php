@@ -2,17 +2,24 @@
 
 namespace Quaestor\LaravelPhp;
 
+use Illuminate\Support\Facades\DB;
+
 /**
  * Minimal Laravel-style `rules` validation server-side.
  *
  * Mirrors packages/ui/src/lib/rules.ts and adapters/laravel-go/validation.go:
  * the guaranteed common subset and its semantics are documented in
  * spec/rule-vectors.md and asserted from spec/rule-vectors.json in all stacks.
+ *
+ * `unique` and `exists` are server-only: they query the database and are
+ * no-ops in the client engines. Callers pass the save mode and the current
+ * record id so `unique` can exclude the record being updated:
+ * `Validation::validate($form, $data, 'update', $id)`.
  */
 class Validation
 {
     /** @return array<string,array<int,string>> */
-    public static function validate(?array $form, array $data): array
+    public static function validate(?array $form, array $data, ?string $mode = null, mixed $currentId = null): array
     {
         $errors = [];
         foreach (QueryBuilder::flattenFields($form) as $name => $schema) {
@@ -24,6 +31,16 @@ class Validation
                 $rules = $rules === '' ? 'required' : 'required|' . $rules;
             }
             foreach (self::parseRules($rules) as $rule) {
+                // Database-backed rules: optional empty values pass like every
+                // other non-required rule; a query failure throws (500), never
+                // silently accepts the value.
+                if ($rule['name'] === 'unique' || $rule['name'] === 'exists') {
+                    if (self::isEmpty($value)) continue;
+                    if ($msg = self::checkDatabaseRule($value, $rule, $label, $name, $mode, $currentId)) {
+                        $errors[$name][] = $msg;
+                    }
+                    continue;
+                }
                 if ($msg = self::check($value, array_key_exists($name, $data), $rule, $label)) {
                     $errors[$name][] = $msg;
                 }
@@ -162,6 +179,46 @@ class Validation
                 break;
         }
         return null;
+    }
+
+    /**
+     * Evaluates the server-only rules through the Laravel query builder:
+     * `unique:table,column[,exceptId]` fails when a row already holds the
+     * value, `exists:table,column` fails when none does. The column defaults to
+     * the field name. Identifiers are whitelisted (they may come from YAML but
+     * are still untrusted for SQL), the value and except id are bindings.
+     *
+     * @param array{name:string,params:array<int,string>} $rule
+     */
+    private static function checkDatabaseRule(mixed $value, array $rule, string $label, string $field, ?string $mode, mixed $currentId): ?string
+    {
+        $table = (string) ($rule['params'][0] ?? '');
+        $column = (string) ($rule['params'][1] ?? '');
+        if ($column === '') $column = $field;
+        if (! self::isValidIdentifier($table) || ! self::isValidIdentifier($column)) {
+            throw new \InvalidArgumentException("Invalid table or column in {$rule['name']} rule: $table.$column");
+        }
+        $query = DB::table($table)->where($column, $value);
+        if ($rule['name'] === 'unique') {
+            if (count($rule['params']) > 3) {
+                throw new \InvalidArgumentException('unique supports at most unique:table,column[,exceptId]');
+            }
+            $except = $rule['params'][2] ?? null;
+            if ($except === null || $except === '' || strcasecmp((string) $except, 'NULL') === 0) {
+                $except = $mode === 'update' ? $currentId : null;
+            }
+            if ($except !== null && $except !== '') $query = $query->where('id', '!=', $except);
+            return $query->exists() ? "$label уже занято." : null;
+        }
+        if (count($rule['params']) > 2) {
+            throw new \InvalidArgumentException('exists supports at most exists:table,column');
+        }
+        return $query->exists() ? null : "$label: выбранное значение не существует.";
+    }
+
+    private static function isValidIdentifier(string $s): bool
+    {
+        return preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', $s) === 1;
     }
 
     private static function isEmpty(mixed $v): bool

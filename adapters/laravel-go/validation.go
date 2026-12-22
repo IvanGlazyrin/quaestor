@@ -1,6 +1,7 @@
 package laravelgo
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"net/url"
@@ -34,6 +35,8 @@ func FlattenFields(form *FormSchema) map[string]FieldSchema {
 
 // ValidateForm applies Laravel-style `rules` from schema to submitted data.
 // Returns map field -> messages. Only scalar + top-level repeater count checks.
+// Database-backed rules (`unique`, `exists`) are no-ops here: use
+// ValidateFormWithChecker on the server to evaluate them.
 func ValidateForm(form *FormSchema, data map[string]any) map[string][]string {
 	return validateForm(form, data, "")
 }
@@ -44,7 +47,23 @@ func ValidateFormUpdate(form *FormSchema, data map[string]any) map[string][]stri
 	return validateForm(form, data, SaveUpdate)
 }
 
+// ValidateFormWithChecker applies the schema rules and evaluates the
+// server-only rules (`unique`, `exists`) through checker. currentID is the id
+// of the record being updated: `unique` ignores that row unless the rule names
+// an explicit except id. A nil checker keeps the pure behavior - the
+// server-only rules pass as no-ops. A database failure is returned as an
+// error, never swallowed: the caller must answer 500 instead of accepting a
+// value it could not check.
+func ValidateFormWithChecker(ctx context.Context, form *FormSchema, data map[string]any, mode SaveMode, currentID any, checker ValueChecker) (map[string][]string, error) {
+	return validateFormChecked(ctx, form, data, mode, currentID, checker)
+}
+
 func validateForm(form *FormSchema, data map[string]any, mode SaveMode) map[string][]string {
+	errs, _ := validateFormChecked(context.Background(), form, data, mode, nil, nil)
+	return errs
+}
+
+func validateFormChecked(ctx context.Context, form *FormSchema, data map[string]any, mode SaveMode, currentID any, checker ValueChecker) (map[string][]string, error) {
 	errs := map[string][]string{}
 	for name, schema := range FlattenFields(form) {
 		if !isDataField(schema) || schema.Hidden || !fieldVisibleForMode(schema, mode) {
@@ -56,6 +75,21 @@ func validateForm(form *FormSchema, data map[string]any, mode SaveMode) map[stri
 			label = humanize(name)
 		}
 		for _, rule := range ParseRules(effectiveRules(schema)) {
+			if isServerOnlyRule(rule.Name) {
+				// Optional empty values pass, like every other non-required
+				// rule; a nil checker is the documented client-side no-op.
+				if checker == nil || isEmpty(value) {
+					continue
+				}
+				msg, err := checkValueRule(ctx, checker, rule, name, value, mode, currentID, label)
+				if err != nil {
+					return nil, err
+				}
+				if msg != "" {
+					errs[name] = append(errs[name], msg)
+				}
+				continue
+			}
 			if msg := checkRule(value, present, rule, label); msg != "" {
 				errs[name] = append(errs[name], msg)
 			}
@@ -90,7 +124,7 @@ func validateForm(form *FormSchema, data map[string]any, mode SaveMode) map[stri
 			}
 		}
 	}
-	return errs
+	return errs, nil
 }
 
 // fieldVisibleForMode reports whether a field renders/validates/saves in the given mode.
@@ -265,6 +299,56 @@ func checkRule(value any, present bool, rule Rule, label string) string {
 		}
 	}
 	return ""
+}
+
+// isServerOnlyRule reports whether the rule needs a database and therefore
+// cannot be evaluated by the client engines (they document it as a no-op).
+func isServerOnlyRule(name string) bool {
+	return name == "unique" || name == "exists"
+}
+
+// checkValueRule evaluates a server-only rule through the ValueChecker
+// capability. Supported grammar: `unique:table,column[,exceptId]` and
+// `exists:table,column`; the column defaults to the field name. The table and
+// column come from trusted YAML but are still whitelisted - an invalid
+// identifier or an out-of-grammar parameter is a schema error returned as an
+// error (500), never interpolated into SQL or silently dropped.
+func checkValueRule(ctx context.Context, checker ValueChecker, rule Rule, field string, value any, mode SaveMode, currentID any, label string) (string, error) {
+	table := paramAt(rule, 0)
+	column := paramAt(rule, 1)
+	if column == "" {
+		column = field
+	}
+	if !IsValidIdentifier(table) || !IsValidIdentifier(column) {
+		return "", fmt.Errorf("rule %s: invalid table or column %q.%q", rule.Name, table, column)
+	}
+	var exceptID any
+	if rule.Name == "unique" {
+		switch {
+		case len(rule.Params) > 3:
+			return "", fmt.Errorf("rule unique: too many parameters (%d), want unique:table,column[,exceptId]", len(rule.Params))
+		case paramAt(rule, 2) != "" && !strings.EqualFold(paramAt(rule, 2), "NULL"):
+			exceptID = paramAt(rule, 2)
+		case mode == SaveUpdate:
+			exceptID = currentID
+		}
+	} else if len(rule.Params) > 2 {
+		return "", fmt.Errorf("rule exists: too many parameters (%d), want exists:table,column", len(rule.Params))
+	}
+	if s, ok := exceptID.(string); ok && s == "" {
+		exceptID = nil
+	}
+	found, err := checker.ValueExists(ctx, table, column, value, exceptID)
+	if err != nil {
+		return "", fmt.Errorf("rule %s: %w", rule.Name, err)
+	}
+	switch {
+	case rule.Name == "unique" && found:
+		return label + " уже занято.", nil
+	case rule.Name == "exists" && !found:
+		return label + ": выбранное значение не существует.", nil
+	}
+	return "", nil
 }
 
 var (

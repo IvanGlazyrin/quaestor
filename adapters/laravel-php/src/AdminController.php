@@ -110,7 +110,7 @@ class AdminController
     {
         $res = $this->resource($resource);
         $data = $r->all();
-        if ($errors = Validation::validate($res['form'] ?? null, $data)) {
+        if ($errors = Validation::validate($res['form'] ?? null, $data, 'create')) {
             return back()->withErrors($errors)->withInput();
         }
         $cols = QueryBuilder::safeColumns($res);
@@ -125,7 +125,7 @@ class AdminController
     {
         $res = $this->resource($resource);
         $data = $r->all();
-        if ($errors = Validation::validate($res['form'] ?? null, $data)) {
+        if ($errors = Validation::validate($res['form'] ?? null, $data, 'update', $id)) {
             return back()->withErrors($errors)->withInput();
         }
         $cols = QueryBuilder::safeColumns($res);
