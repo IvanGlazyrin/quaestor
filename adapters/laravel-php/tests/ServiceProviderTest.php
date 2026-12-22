@@ -179,6 +179,25 @@ if (! method_exists(QuaestorServiceProvider::class, 'assetUrl')) {
         in_array('/static/ui/{path}', array_column($routes, 'uri'), true),
         'the asset route must follow quaestor.assets_url'
     );
+
+    // A root-only asset base must fall back to the default: an empty base
+    // registers GET /{path} with `.*` outside every middleware group, which
+    // can swallow the app's own routes.
+    foreach (['/', '//', '///', '', '   ', null, 42] as $configured) {
+        $shown = is_scalar($configured) ? var_export($configured, true) : get_debug_type($configured);
+        $GLOBALS['quaestor_test_config'] = ['quaestor.assets_url' => $configured];
+        check(
+            QuaestorServiceProvider::assetsUrl() === QuaestorServiceProvider::DEFAULT_ASSETS_URL,
+            'assetsUrl() must fall back to the default for assets_url ' . $shown
+        );
+        $uris = array_column($boot(['quaestor.assets_url' => $configured]), 'uri');
+        check(
+            in_array('/_quaestor/assets/{path}', $uris, true),
+            'the asset route must fall back to the default for assets_url ' . $shown
+        );
+        check(! in_array('/{path}', $uris, true), 'assets_url ' . $shown . ' must not register the catch-all GET /{path}');
+        check(! in_array('{path}', $uris, true), 'assets_url ' . $shown . ' must not register the catch-all GET {path}');
+    }
 }
 
 if (! method_exists(QuaestorServiceProvider::class, 'inertiaShared')) {

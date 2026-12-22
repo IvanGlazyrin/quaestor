@@ -2,8 +2,11 @@ package laravelgo
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"html/template"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,6 +35,13 @@ type PartialContext struct {
 // ctx carries the record, field and resource. Returning an error is handled
 // like a built-in render error: shown in the field in local/development and
 // logged with a placeholder in production.
+//
+// The returned HTML is injected into the page as-is (FieldSchema.Html ends up
+// in innerHTML): the hook must escape untrusted data itself. Quaestor does not
+// sanitize the markup because the YAML author and the consumer code are
+// trusted, like October's server-rendered PHP partials. Only the built-in
+// renderer escapes, and only ordinary Go values: a template.HTML value inside
+// the record is emitted verbatim.
 type PartialRenderer func(path string, ctx PartialContext) (template.HTML, error)
 
 // maxPartialBytes caps how much of a partial file is read: partials are small
@@ -49,9 +59,14 @@ var partialExtensions = map[string]bool{".htm": true, ".html": true, ".php": tru
 // ResolvePartialPath resolves an October partial path to a file inside
 // Adapter.ResourceDir. October symbols are accepted: $/ (plugins root), @/
 // (current plugin) and ~/ (app root) all resolve against the adapter's single
-// resource root, and a path without a symbol is relative to it as well. The
-// resolved path must stay inside ResourceDir (path traversal and symlink
-// escapes are rejected).
+// resource root, and a path without a symbol is relative to it as well.
+//
+// Leading slashes are stripped before resolution, so "/x.htm" and "//x.htm"
+// are relative to ResourceDir too - never to the filesystem root or a UNC
+// share. Drive-letter and UNC paths that carry a volume (C:\..., \\server\...)
+// are rejected, as are `..` traversal and links (symlinks or junctions) that
+// leave ResourceDir. The returned path is lexical; the renderer opens it
+// through an os.Root, which enforces the containment again on the real file.
 func (a *Adapter) ResolvePartialPath(path string) (string, error) {
 	root := strings.TrimSpace(a.ResourceDir)
 	if root == "" {
@@ -64,6 +79,8 @@ func (a *Adapter) ResolvePartialPath(path string) (string, error) {
 			break
 		}
 	}
+	// Leading slashes are deliberately stripped (documented above): the path
+	// is always relative to ResourceDir.
 	rel = strings.TrimLeft(rel, "/")
 	rel = filepath.FromSlash(rel)
 	if rel == "" || rel == "." {
@@ -80,12 +97,20 @@ func (a *Adapter) ResolvePartialPath(path string) (string, error) {
 	if !pathWithin(rootAbs, target) {
 		return "", fmt.Errorf("partial %q: path escapes Adapter.ResourceDir", path)
 	}
-	// The lexical check above cannot see through a symlink inside the root;
-	// resolve links (when the target exists) and re-check the real location.
-	if resolvedRoot, err := filepath.EvalSymlinks(rootAbs); err == nil {
-		if resolvedTarget, err := filepath.EvalSymlinks(target); err == nil && !pathWithin(resolvedRoot, resolvedTarget) {
-			return "", fmt.Errorf("partial %q: path escapes Adapter.ResourceDir", path)
+	// The lexical check above cannot see through a link inside the root.
+	// os.Root refuses to leave rootAbs through a symlink or junction (also on
+	// Windows), so probe the real target through one. A missing target is not
+	// an escape: the renderer reports the open error with the same path.
+	rootHandle, err := os.OpenRoot(rootAbs)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return target, nil
 		}
+		return "", fmt.Errorf("partial %q: %w", path, err)
+	}
+	defer rootHandle.Close()
+	if _, err := rootHandle.Stat(rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("partial %q: %w", path, err)
 	}
 	return target, nil
 }
@@ -119,19 +144,47 @@ func (a *Adapter) renderPartialFile(path string, ctx PartialContext) (template.H
 	if !partialExtensions[ext] {
 		return "", fmt.Errorf("partial %q: unsupported file type %q (supported: .htm, .html, .php)", path, ext)
 	}
-	info, err := os.Stat(target)
+	rootDir, err := filepath.Abs(strings.TrimSpace(a.ResourceDir))
+	if err != nil {
+		return "", fmt.Errorf("partial %q: resolve Adapter.ResourceDir: %w", path, err)
+	}
+	rel, err := filepath.Rel(rootDir, target)
+	if err != nil {
+		return "", fmt.Errorf("partial %q: %w", path, err)
+	}
+	// Open through os.Root and read from the opened handle: containment, the
+	// regular-file/size checks and the read all see the same file, so a link
+	// swapped in between a stat and a read cannot leak content from outside
+	// the root, and a FIFO or device cannot slip past the size check.
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		return "", fmt.Errorf("partial %q: %w", path, err)
+	}
+	defer root.Close()
+	file, err := root.Open(rel)
+	if err != nil {
+		return "", fmt.Errorf("partial %q: %w", path, err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
 	if err != nil {
 		return "", fmt.Errorf("partial %q: %w", path, err)
 	}
 	if info.IsDir() {
 		return "", fmt.Errorf("partial %q: %s is a directory", path, target)
 	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("partial %q: %s is not a regular file", path, target)
+	}
 	if info.Size() > maxPartialBytes {
 		return "", fmt.Errorf("partial %q: file is too large (%d bytes, limit %d)", path, info.Size(), maxPartialBytes)
 	}
-	content, err := os.ReadFile(target)
+	content, err := io.ReadAll(io.LimitReader(file, maxPartialBytes+1))
 	if err != nil {
 		return "", fmt.Errorf("partial %q: %w", path, err)
+	}
+	if len(content) > maxPartialBytes {
+		return "", fmt.Errorf("partial %q: file is too large (limit %d)", path, maxPartialBytes)
 	}
 	if phpOpenTag.Match(content) {
 		return "", fmt.Errorf("partial %q: PHP is not executed; register Adapter.PartialRenderer to render it", path)

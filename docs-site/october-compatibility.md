@@ -77,18 +77,24 @@ prop before the page is sent to the UI:
 
 - Paths resolve against `Adapter.ResourceDir`. The October symbols `$/`
   (plugins root), `@/` (current plugin) and `~/` (app root) all map to that
-  single root, as does a path without a symbol. Paths that escape the root
-  (traversal, symlinks) are rejected.
+  single root, as does a path without a symbol. Leading slashes are stripped,
+  so `/x.htm` and `//x.htm` are relative to the root too; drive-letter and UNC
+  paths (`C:\...`, `\\server\...`) are rejected. Paths that escape the root
+  (traversal, symlinks, junctions) are rejected.
 - `.htm`, `.html` and `.php` files are read and rendered as Go
   `html/template` with this context: `.Path`, `.FieldName`, `.Field`,
   `.Record` (record values, empty on create), `.Resource` and `.Mode`
-  (`create`/`edit`/`preview`).
+  (`create`/`edit`/`preview`). Ordinary record values are escaped by
+  `html/template`; a `template.HTML` value is emitted verbatim.
 - Only Go template actions run. October/Twig `{% %}` tags and PHP are never
   executed, and a file containing a PHP open tag is rejected. Partials that
   need Twig or PHP logic must be rendered by a hook.
 - `Adapter.PartialRenderer` replaces the built-in renderer with a custom
   `func(path string, ctx PartialContext) (template.HTML, error)`, for example
   to support a richer template dialect or to load partials from elsewhere.
+  The returned HTML is injected into the page as-is: the hook must escape
+  untrusted data itself (the YAML author and the hook code are trusted, like
+  October PHP partials).
 - A render error is logged. In `local`/`development` the field shows the
   error text; in production it shows a `Partial: <path>` placeholder and the
   page still renders.

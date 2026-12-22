@@ -211,10 +211,13 @@ form:
 save filtering and column whitelisting.
 
 A `partial` is rendered on the server: the Go adapter resolves `$/` paths
-inside the resource directory and renders the file as a Go `html/template`
-(record values are escaped); a custom renderer can be supplied through
-`Adapter.PartialRenderer`. The rendered markup is shown as HTML - the markup
-comes from the server, not from user input. See
+inside the resource directory and renders the file as a Go `html/template`.
+The built-in renderer escapes ordinary record values, but a `template.HTML`
+value in the record is emitted verbatim. A custom renderer can be supplied
+through `Adapter.PartialRenderer`: whatever it returns is injected into the
+page as HTML, so the hook must escape untrusted data itself. Quaestor does not
+sanitize this markup - the YAML author and the consumer code are trusted, the
+same trust model as October's server-rendered PHP partials. See
 [October compatibility](/october-compatibility#partials) for the supported
 template subset.
 

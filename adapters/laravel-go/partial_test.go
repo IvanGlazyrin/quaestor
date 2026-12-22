@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -162,16 +164,122 @@ func TestPartialTraversalDoesNotLeakFile(t *testing.T) {
 	}
 }
 
+// linkDir creates a directory link link -> target: a junction on Windows
+// (mklink /J needs no admin rights), a symlink elsewhere. The test is skipped
+// with the platform's reason when the link cannot be created.
+func linkDir(t *testing.T, target, link string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+			t.Skipf("cannot create a junction: %v (%s)", err, strings.TrimSpace(string(out)))
+		}
+		return
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("cannot create a symlink: %v", err)
+	}
+}
+
 func TestResolvePartialPathRejectsSymlinkEscape(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
 	writePartialFile(t, outside, "secret.htm", "SECRET")
-	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
+	linkDir(t, outside, filepath.Join(root, "link"))
 	a := &Adapter{ResourceDir: root}
 	if got, err := a.ResolvePartialPath("$/link/secret.htm"); err == nil {
-		t.Fatalf("symlink escape resolved to %q, want error", got)
+		t.Fatalf("link escape resolved to %q, want error", got)
+	}
+}
+
+func TestPartialLinkEscapeDoesNotLeakFile(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	writePartialFile(t, outside, "secret.htm", "TOP-SECRET")
+	linkDir(t, outside, filepath.Join(root, "link"))
+	a := &Adapter{ResourceDir: root, Env: "local"}
+	res := partialTestResource(map[string]FieldSchema{
+		"body": {Type: "partial", Path: "$/link/secret.htm"},
+	})
+	a.prepareFormPartials(res, nil, "edit")
+	got := res.Form.Fields["body"].Html
+	if strings.Contains(got, "TOP-SECRET") {
+		t.Fatalf("link escape leaked file content: %q", got)
+	}
+	if !strings.Contains(got, "escapes") {
+		t.Fatalf("expected an escape error, got %q", got)
+	}
+}
+
+func TestResolvePartialPathRejectsAbsoluteForms(t *testing.T) {
+	root := t.TempDir()
+	a := &Adapter{ResourceDir: root}
+	var raws []string
+	if runtime.GOOS == "windows" {
+		// Drive-letter and UNC paths carry a volume; they must never be
+		// treated as relative to ResourceDir.
+		raws = []string{`C:\Windows\win.ini`, `C:/Windows/win.ini`, `\\server\share\secret.htm`}
+	}
+	for _, raw := range raws {
+		if got, err := a.ResolvePartialPath(raw); err == nil {
+			t.Fatalf("%q resolved to %q, want error", raw, got)
+		}
+	}
+}
+
+func TestResolvePartialPathLeadingSlashesAreRelative(t *testing.T) {
+	// Documented behavior: leading slashes are stripped, so "/x" and "//x"
+	// point inside ResourceDir, never at the filesystem root or a UNC share.
+	root := t.TempDir()
+	a := &Adapter{ResourceDir: root}
+	want := filepath.Join(root, "partials", "x.htm")
+	for _, raw := range []string{"/partials/x.htm", "//partials/x.htm", "///partials/x.htm"} {
+		got, err := a.ResolvePartialPath(raw)
+		if err != nil {
+			t.Fatalf("%q: %v", raw, err)
+		}
+		if got != want {
+			t.Fatalf("%q -> %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestPartialRenderNegativeCases(t *testing.T) {
+	root := t.TempDir()
+	writePartialFile(t, root, "big.htm", strings.Repeat("x", maxPartialBytes+1))
+	writePartialFile(t, root, "exact.htm", strings.Repeat("x", maxPartialBytes))
+	writePartialFile(t, root, "bad.htm", `{{ .Record.`)
+	writePartialFile(t, root, "dir.htm/inner.htm", "inside")
+	writePartialFile(t, root, "notes.txt", "text")
+	writePartialFile(t, root, "missing-template.htm", `{{ template "missing" . }}`)
+	writePartialFile(t, root, "defined.htm", `{{ define "block" }}defined{{ end }}{{ template "block" . }}`)
+	a := &Adapter{ResourceDir: root, Env: "local"}
+
+	cases := []struct{ path, want string }{
+		{"$/big.htm", "too large"},
+		{"$/bad.htm", "parse"},
+		{"$/dir.htm", "is a directory"},
+		{"$/notes.txt", "unsupported file type"},
+		{"$/missing-template.htm", "execute"},
+	}
+	for _, tc := range cases {
+		res := partialTestResource(map[string]FieldSchema{"body": {Type: "partial", Path: tc.path}})
+		a.prepareFormPartials(res, nil, "edit")
+		if got := res.Form.Fields["body"].Html; !strings.Contains(got, tc.want) {
+			t.Errorf("%s: html = %q, want an error containing %q", tc.path, got, tc.want)
+		}
+	}
+
+	// Exactly at the cap still renders, and define/template blocks work.
+	res := partialTestResource(map[string]FieldSchema{
+		"body":    {Type: "partial", Path: "$/exact.htm"},
+		"defined": {Type: "partial", Path: "$/defined.htm"},
+	})
+	a.prepareFormPartials(res, nil, "edit")
+	if got := res.Form.Fields["body"].Html; got != strings.Repeat("x", maxPartialBytes) {
+		t.Errorf("a file exactly at the cap must render, got %d bytes / %q", len(got), got[:min(len(got), 40)])
+	}
+	if got := res.Form.Fields["defined"].Html; got != "defined" {
+		t.Errorf("define/template html = %q, want %q", got, "defined")
 	}
 }
 

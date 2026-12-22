@@ -111,8 +111,10 @@ class QuaestorServiceProvider extends ServiceProvider
 
     /**
      * Normalize the configured asset base: exactly one leading slash, no
-     * trailing slash, '' when served from the root. An empty or non-string
-     * value falls back to the default, mirroring normalizeBaseUrl().
+     * trailing slash. An empty or non-string value falls back to the default,
+     * and so does a value that normalizes to the root ('/', '//'): an empty
+     * base would register `GET /{path}` with `.*` outside every middleware
+     * group and could swallow the application's own routes.
      */
     public static function normalizeAssetsUrl(mixed $value): string
     {
@@ -121,7 +123,7 @@ class QuaestorServiceProvider extends ServiceProvider
         }
         $path = trim(trim($value), '/');
 
-        return $path === '' ? '' : '/' . $path;
+        return $path === '' ? self::DEFAULT_ASSETS_URL : '/' . $path;
     }
 
     /** Base path serving the bundled UI - used by the route and the root view. */
