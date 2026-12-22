@@ -1,12 +1,21 @@
 /** October CMS-compatible widgets not covered by basic/extra widgets. */
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { router } from "@inertiajs/react";
+import { toast } from "sonner";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { useT } from "@/lib/i18n";
+import { useT, type TFunction } from "@/lib/i18n";
 import { DEFAULT_UPLOAD_URL, uploadOne, withResource } from "./upload-shared";
 import type { WidgetProps } from "./widget-registry";
 import { schemaOptions } from "@/lib/options";
+import {
+  ActionRequestError,
+  actionUrlFor,
+  parseRequestData,
+  postAction,
+  type ActionResponse,
+} from "@/lib/request-action";
 
 export function SectionWidget({ schema, name }: WidgetProps) {
   return (
@@ -84,8 +93,44 @@ export function HtmlWidget({ value, schema }: WidgetProps) {
 }
 
 export function ButtonWidget({ schema, disabled }: WidgetProps) {
+  const t = useT();
+  const [pending, setPending] = useState(false);
+  // Synchronous in-flight guard: two clicks dispatched before React re-renders
+  // (pending state is still false in both closures) must send one request.
+  const pendingRef = useRef(false);
+  const attributes = schema.attributes ?? {};
+  const extraProps = schema.props ?? {};
+  // attributes is the October contract; props is accepted as a tolerant alias.
+  const attr = (key: string): unknown => attributes[key] ?? extraProps[key];
   const label = schema.label ?? schema.prompt ?? "Button";
-  const href = typeof schema.attributes?.href === "string" ? schema.attributes.href : "";
+  const href = typeof attributes.href === "string" ? attributes.href : "";
+
+  // October `data-request`: the handler name, posted to the record action URL.
+  const handler = stringValue(attr("data-request")).trim();
+  const explicitUrl = stringValue(attr("data-request-url")).trim();
+  const actionUrl = handler ? explicitUrl || actionUrlFor(currentPath(), handler) : null;
+  const confirmText = stringValue(attr("data-request-confirm"));
+  const wantsUpdate = Boolean(attr("data-request-update"));
+  const actionDisabled = disabled || pending || (handler !== "" && actionUrl === null);
+
+  async function runAction() {
+    if (!handler || !actionUrl || pendingRef.current) return;
+    if (confirmText && !window.confirm(confirmText)) return;
+    pendingRef.current = true;
+    setPending(true);
+    try {
+      const response = await postAction(actionUrl, parseRequestData(attr("data-request-data")));
+      showFlash(response.flash);
+      if (response.redirect) router.visit(response.redirect);
+      else if (wantsUpdate) router.reload();
+    } catch (e) {
+      toast.error(actionErrorMessage(e, t));
+    } finally {
+      pendingRef.current = false;
+      setPending(false);
+    }
+  }
+
   if (href) {
     return (
       <Button asChild variant="outline">
@@ -94,10 +139,46 @@ export function ButtonWidget({ schema, disabled }: WidgetProps) {
     );
   }
   return (
-    <Button type="button" disabled={disabled}>
+    <Button
+      type="button"
+      disabled={actionDisabled}
+      title={handler && !actionUrl ? t("action.noRecord") : undefined}
+      aria-busy={pending || undefined}
+      onClick={handler ? () => void runAction() : undefined}
+    >
       {label}
     </Button>
   );
+}
+
+function currentPath(): string {
+  return typeof window === "undefined" ? "" : window.location.pathname;
+}
+
+function showFlash(flash: ActionResponse["flash"]): void {
+  if (!flash?.message) return;
+  switch (flash.type) {
+    case "success":
+      toast.success(flash.message);
+      break;
+    case "error":
+      toast.error(flash.message);
+      break;
+    case "warning":
+      toast.warning(flash.message);
+      break;
+    default:
+      // info and unknown types: never claim a success the backend did not.
+      toast.info(flash.message);
+  }
+}
+
+function actionErrorMessage(error: unknown, t: TFunction): string {
+  if (error instanceof ActionRequestError) {
+    if (error.status === 403) return t("action.forbidden");
+    if (error.status === 404) return t("action.notFound");
+  }
+  return t("action.failed");
 }
 
 export function AttachWidget({

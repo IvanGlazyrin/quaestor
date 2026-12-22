@@ -1,10 +1,12 @@
 package laravelgo
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -166,6 +168,12 @@ func (a *Adapter) RegisterRoutes(mux *http.ServeMux) {
 	a.handleMutation(mux, "POST "+base+"/{resource}/{id}/{relation}", a.RequireManage(a.RequireModel("create", http.HandlerFunc(a.RelationStore))))
 	a.handleMutation(mux, "PUT "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(a.RequireModel("update", http.HandlerFunc(a.RelationUpdate))))
 	a.handleMutation(mux, "DELETE "+base+"/{resource}/{id}/{relation}/{relatedId}", a.RequireManage(a.RequireModel("delete", http.HandlerFunc(a.RelationDestroy))))
+	// October-style record actions (`onXxx`): {id}/actions/{handler} is 4
+	// segments, so it cannot shadow the relation routes above (GET/POST on
+	// {id}/{relation}, PUT/DELETE on {id}/{relation}/{relatedId}). The model
+	// permission is per action (Hooks.RegisterActionPermission, default
+	// modelUpdate), so it is checked in the handler, not by RequireModel.
+	a.handleMutation(mux, "POST "+base+"/{resource}/{id}/actions/{handler}", a.RequireManage(http.HandlerFunc(a.ResourceAction)))
 	// Only register the local serve route for path-based URLs; an absolute
 	// UploadURL (CDN/domain) is served elsewhere and would panic ServeMux.
 	if up := a.uploadURL(); strings.HasPrefix(up, "/") {
@@ -610,32 +618,103 @@ func mergeProps(dst, src map[string]any) {
 	}
 }
 
+// maxBodyBytes caps how much of a request body is read (8 MiB).
+const maxBodyBytes = 8 << 20
+
+var (
+	// errBodyTooLarge reports a request body over maxBodyBytes (HTTP 413).
+	errBodyTooLarge = errors.New("request body too large")
+	// errInvalidJSON reports a JSON body that does not decode into an object
+	// (HTTP 400 on the action endpoint).
+	errInvalidJSON = errors.New("invalid JSON body")
+)
+
+// readBody decodes the request body best-effort for the CRUD routes: a
+// malformed body degrades to whatever was parsed (an empty map on total
+// failure), preserving the lenient October behavior.
 func readBody(r *http.Request) map[string]any {
-	out := map[string]any{}
-	ct := r.Header.Get("Content-Type")
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 8<<20))
-	if strings.Contains(ct, "application/json") {
-		_ = json.Unmarshal(body, &out)
-		return out
+	data, _ := readBodyData(r)
+	if data == nil {
+		return map[string]any{}
 	}
-	// form-encoded
-	_ = r.ParseForm()
-	for k, v := range r.Form {
+	return data
+}
+
+// readBodyData reads the body exactly once and decodes it by Content-Type:
+// JSON into an object, or a url-encoded form (body fields merged with the
+// query string, like http.Request.ParseForm). The old readBody drained the
+// body before ParseForm, so form fields of a POST were lost.
+func readBodyData(r *http.Request) (map[string]any, error) {
+	ct := r.Header.Get("Content-Type")
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxBodyBytes {
+		return nil, errBodyTooLarge
+	}
+	switch {
+	case strings.Contains(ct, "application/json"):
+		return decodeJSONBody(body)
+	case strings.Contains(ct, "application/x-www-form-urlencoded"):
+		return formBody(r, body)
+	case looksLikeJSON(body):
+		// Clients that post JSON without a Content-Type (the old fallback).
+		return decodeJSONBody(body)
+	default:
+		// Unsupported type (multipart handled by its own routes): keep the
+		// query fields, like ParseForm did.
+		return formBody(r, nil)
+	}
+}
+
+func looksLikeJSON(body []byte) bool {
+	return len(bytes.TrimSpace(body)) > 0 && bytes.TrimSpace(body)[0] == '{'
+}
+
+// decodeJSONBody decodes a JSON object. An empty body is an empty object; any
+// other non-object (array, scalar, malformed) is an error instead of silently {}
+// (the action endpoint answers 400 for it).
+func decodeJSONBody(body []byte) (map[string]any, error) {
+	out := map[string]any{}
+	if len(bytes.TrimSpace(body)) == 0 {
+		return out, nil
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, fmt.Errorf("%w: %v", errInvalidJSON, err)
+	}
+	if out == nil { // literal null
+		out = map[string]any{}
+	}
+	return out, nil
+}
+
+// formBody decodes url-encoded body fields and merges the query string into
+// them (body values first, query values appended - ParseForm's order).
+// Repeated keys become []any. A malformed escape keeps the parsed pairs and
+// returns the error.
+func formBody(r *http.Request, body []byte) (map[string]any, error) {
+	values := r.URL.Query()
+	bodyValues, err := url.ParseQuery(string(body))
+	for k, v := range bodyValues {
+		values[k] = append(values[k], v...)
+	}
+	out := map[string]any{}
+	for k, v := range values {
 		if len(v) == 1 {
 			out[k] = v[0]
-		} else {
-			var arr []any
-			for _, x := range v {
-				arr = append(arr, x)
-			}
-			out[k] = arr
+			continue
 		}
+		arr := make([]any, len(v))
+		for i, x := range v {
+			arr[i] = x
+		}
+		out[k] = arr
 	}
-	// form-encoded fallback if ParseForm empty but body has data
-	if len(out) == 0 && len(body) > 0 {
-		_ = json.Unmarshal(body, &out)
+	if err != nil {
+		return out, fmt.Errorf("invalid form body: %w", err)
 	}
-	return out
+	return out, nil
 }
 
 // flashText resolves an October `customMessages` override or the locale-aware

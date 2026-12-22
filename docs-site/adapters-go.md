@@ -76,6 +76,7 @@ conflict (pinned by `TestAssetURLUnderBaseURLConflicts`). An absolute
 | POST         | `/admin/{resource}/import`                      |
 | GET / POST   | `/admin/{resource}/{id}/{relation}`             |
 | PUT / DELETE | `/admin/{resource}/{id}/{relation}/{relatedId}` |
+| POST         | `/admin/{resource}/{id}/actions/{handler}`      |
 | POST         | `/admin/upload`                                 |
 | GET          | `/_quaestor/uploads/{file}`                     |
 | GET          | `/_quaestor/assets/*`                           |
@@ -201,7 +202,17 @@ hooks.FormAfterSaveRelations("todos", func(res *laravelgo.Resource, id any, data
 Available: `ExtendForm`, `ExtendList`, `FormExtendFields`, `FormExtendFieldsBefore`,
 `AddTabFields`, `AddSecondaryTabFields`, `RemoveField`, `FormBeforeSave`,
 `FormBeforeCreate`, `FormBeforeUpdate`, `FormAfterSave`, `FormAfterCreate`,
-`FormAfterUpdate`, `FormAfterSaveRelations`, `FormAfterDelete`.
+`FormAfterUpdate`, `FormAfterSaveRelations`, `FormAfterDelete`, `FormValidate`,
+`RegisterAction`, `RegisterActionPermission`.
+
+`RegisterAction` handles October-style `onXxx` buttons posted to
+`POST /admin/{resource}/{id}/actions/{handler}`; the handler receives an
+`ActionContext` (resource, record id, decoded body, request) and returns an
+`ActionResult` (`data`, `redirect`, `flash`). A missing record is a 404 before
+the hook, a malformed JSON body a 400 and an oversized one a 413.
+`RegisterActionPermission(resource, handler, key)` overrides the model
+permission checked for that action (default: the resource's `modelUpdate`; a
+delete-like handler can register `modelDelete`).
 
 ## Schema loading
 

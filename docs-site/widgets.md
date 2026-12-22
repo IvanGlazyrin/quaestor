@@ -205,7 +205,7 @@ form:
 | `hint`    | read-only help box                                                                                     | `hint`, `comment`, `label`                     |
 | `html`    | HTML shown as text, escaped and never executed (XSS-safe)                                              | `html`                                         |
 | `markup`  | alias of `html`, same text-only rendering                                                              | `html`                                         |
-| `button`  | form button                                                                                            | `label`, `prompt`                              |
+| `button`  | form button (link, or October `data-request` action)                                                   | `label`, `prompt`, `attributes`                |
 
 `section` and `partial` are non-data fields: they are skipped by validation,
 save filtering and column whitelisting.
@@ -245,6 +245,47 @@ form:
     api_url: { label: API URL, type: url }
 ```
 
+### Button actions (October `onXxx`)
+
+A `button` with `attributes.data-request` runs a backend action instead of
+submitting the form: the click posts to
+`POST {BaseURL}/{resource}/{id}/actions/{handler}` (the record id comes from the
+current edit page URL; the preview form is read-only, so its buttons are
+disabled) and the Go adapter dispatches it to a hook registered with
+`Hooks.RegisterAction`. See
+[Customization → Record actions](/customization#record-actions-october-onxxx)
+for the Go side.
+
+```yaml
+form:
+  fields:
+    check_device:
+      type: button
+      label: Check device
+      attributes:
+        data-request: onCheckDevice
+        data-request-data: "id: 7, force: true"
+        data-request-confirm: "Check the device now?"
+        data-request-update: "form: #form"
+```
+
+Supported attributes:
+
+- `data-request` - handler name (required to make the button an action).
+- `data-request-data` - extra payload: a YAML map, a JSON object string, or
+  October's `key: value, key2: value2` pairs.
+- `data-request-confirm` - confirmation text; the request is cancelled when
+  the dialog is dismissed.
+- `data-request-update` - after a successful action, reload the current page
+  props (the October partial-name mapping is not interpreted yet).
+- `data-request-url` - Quaestor extension: explicit action URL, overriding the
+  URL derived from the current page.
+
+The response may carry `flash` (shown as a toast), `redirect` (navigated to) and
+`data` (the handler result, returned as-is - the UI reloads props for
+`data-request-update` instead of merging it). A `button` with `attributes.href`
+stays a plain link.
+
 ### Extension
 
 | Type     | Renders                                   | Useful options |
@@ -273,20 +314,20 @@ To register widgets in an already built bundle, use the
 
 These apply to every widget:
 
-| Option                           | Meaning                                                                       |
-| -------------------------------- | ----------------------------------------------------------------------------- |
-| `label`                          | field label (defaults to a humanized field name)                              |
-| `span`                           | grid width: `left`, `right`, `full`, `adaptive`, `auto`                       |
-| `rules`                          | Laravel-style validation string, e.g. `required\|max:64\|email`               |
-| `required`                       | shorthand that prepends the `required` rule                                   |
-| `readOnly` / `readonly`          | render read-only                                                              |
-| `disabled`                       | render disabled                                                               |
-| `hidden`                         | never render                                                                  |
-| `default`                        | initial value                                                                 |
-| `placeholder`, `hint`, `comment` | helper text                                                                   |
-| `dependsOn`                      | show only when the referenced field(s) are truthy                             |
-| `trigger`                        | October-style `{ field, action, condition }` visibility/enablement            |
-| `attributes`                     | extra HTML attributes; currently only `button` reads them (`attributes.href`) |
+| Option                           | Meaning                                                                                |
+| -------------------------------- | -------------------------------------------------------------------------------------- |
+| `label`                          | field label (defaults to a humanized field name)                                       |
+| `span`                           | grid width: `left`, `right`, `full`, `adaptive`, `auto`                                |
+| `rules`                          | Laravel-style validation string, e.g. `required\|max:64\|email`                        |
+| `required`                       | shorthand that prepends the `required` rule                                            |
+| `readOnly` / `readonly`          | render read-only                                                                       |
+| `disabled`                       | render disabled                                                                        |
+| `hidden`                         | never render                                                                           |
+| `default`                        | initial value                                                                          |
+| `placeholder`, `hint`, `comment` | helper text                                                                            |
+| `dependsOn`                      | show only when the referenced field(s) are truthy                                      |
+| `trigger`                        | October-style `{ field, action, condition }` visibility/enablement                     |
+| `attributes`                     | extra HTML attributes; `button` reads `href` and the `data-request*` action attributes |
 
 Conditional display is evaluated against the live form values, so a field can
 appear as soon as its dependency is filled in.

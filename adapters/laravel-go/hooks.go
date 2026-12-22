@@ -44,6 +44,8 @@ type Hooks struct {
 	afterDeleteHooks        map[string][]FormAfterDeleteFn
 	afterSaveRelationsHooks map[string][]FormAfterSaveFn
 	formValidationHooks     map[string][]FormValidateFn
+	actionHooks             map[string]map[string]ActionFn
+	actionPermissions       map[string]map[string]string
 
 	warned sync.Map // resource names already reported as unknown
 }
@@ -63,6 +65,12 @@ func (h *Hooks) Targets() []string {
 	addTargets(seen, h.afterDeleteHooks)
 	addTargets(seen, h.afterSaveRelationsHooks)
 	addTargets(seen, h.formValidationHooks)
+	for name := range h.actionHooks {
+		seen[name] = struct{}{}
+	}
+	for name := range h.actionPermissions {
+		seen[name] = struct{}{}
+	}
 	delete(seen, "*")
 	names := make([]string, 0, len(seen))
 	for name := range seen {
@@ -115,6 +123,8 @@ func NewHooks() *Hooks {
 		afterUpdateHooks: map[string][]FormAfterSaveFn{}, afterDeleteHooks: map[string][]FormAfterDeleteFn{},
 		afterSaveRelationsHooks: map[string][]FormAfterSaveFn{},
 		formValidationHooks:     map[string][]FormValidateFn{},
+		actionHooks:             map[string]map[string]ActionFn{},
+		actionPermissions:       map[string]map[string]string{},
 	}
 }
 
@@ -123,6 +133,69 @@ func (h *Hooks) ExtendForm(resource string, fn ExtendFormFn) { register(&h.formH
 
 // ExtendList registers a list-schema extension for a resource ("*" = all).
 func (h *Hooks) ExtendList(resource string, fn ExtendListFn) { register(&h.listHooks, resource, fn) }
+
+// RegisterAction registers an action handler (October `onXxx`) for a resource;
+// "*" registers a fallback for every resource. Registering the same
+// resource+name again replaces the previous handler.
+func (h *Hooks) RegisterAction(resource, name string, fn ActionFn) {
+	if h.actionHooks == nil {
+		h.actionHooks = map[string]map[string]ActionFn{}
+	}
+	actions := h.actionHooks[resource]
+	if actions == nil {
+		actions = map[string]ActionFn{}
+		h.actionHooks[resource] = actions
+	}
+	actions[name] = fn
+}
+
+// Action resolves a handler name for a resource: the exact registration wins,
+// the "*" fallback answers otherwise.
+func (h *Hooks) Action(resource, name string) (ActionFn, bool) {
+	if h == nil || name == "" {
+		return nil, false
+	}
+	if fn, ok := h.actionHooks[resource][name]; ok {
+		return fn, true
+	}
+	fn, ok := h.actionHooks["*"][name]
+	return fn, ok
+}
+
+// RegisterActionPermission overrides the October model permission checked
+// before one action handler runs. Without it the handler requires the
+// resource's modelUpdate permission (the action route is a mutation of a
+// record); a delete-like handler can register modelDelete instead:
+//
+//	hooks.RegisterActionPermission("todos", "onDelete", "todos.delete")
+//
+// An empty key means no model permission (only the controller-level manage
+// permission stays). "*" registers the fallback for every resource, like
+// RegisterAction.
+func (h *Hooks) RegisterActionPermission(resource, name, key string) {
+	if h.actionPermissions == nil {
+		h.actionPermissions = map[string]map[string]string{}
+	}
+	perms := h.actionPermissions[resource]
+	if perms == nil {
+		perms = map[string]string{}
+		h.actionPermissions[resource] = perms
+	}
+	perms[name] = key
+}
+
+// ActionPermission resolves the permission key registered for a handler: the
+// exact resource registration wins, the "*" fallback answers otherwise.
+func (h *Hooks) ActionPermission(resource, name string) (string, bool) {
+	if h == nil || name == "" {
+		return "", false
+	}
+	if key, ok := h.actionPermissions[resource][name]; ok {
+		return key, true
+	}
+	key, ok := h.actionPermissions["*"][name]
+	return key, ok
+}
 
 // apply returns a shallow-cloned resource with hooks applied.
 func (h *Hooks) apply(res *Resource) *Resource {

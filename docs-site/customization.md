@@ -229,6 +229,75 @@ customMessages:
 The Go adapter reads `flashCreate`, `flashUpdate`, `flashDelete` and
 `notFound`; `flashSave` is accepted by the contract but currently unused.
 
+## Record actions (October `onXxx`)
+
+October controllers answer AJAX handlers (`onSave`, `onDelete`, `onMove`,
+`onCheckDevice`, ...) declared on buttons as `data-request: onSave`. Quaestor
+keeps the same YAML shape and adds one universal endpoint:
+
+```
+POST {BaseURL}/{resource}/{id}/actions/{handler}
+```
+
+- Body: the action payload as JSON (or form fields) - `data-request-data`,
+  flat, like October's form post but without `_handler` (the handler is in the
+  path).
+- Permissions: `permissions.manage` **and** the October model permission
+  `permissions.modelUpdate` by default (actions mutate a record). Register a
+  narrower or wider key per action with
+  `Hooks.RegisterActionPermission(resource, handler, key)` - e.g. `modelDelete`
+  for `onDelete`; an empty key skips the model check. Delete-like handlers can
+  still perform their own extra checks.
+- Unknown handler: `404`; a hook error or panic: `500` (logged, never a crash).
+- Success: `200` with `{ "ok": true, "handler": "onSave", "data": {...},
+"redirect": "...", "flash": { "type": "success", "message": "Saved" } }`
+  (every field except `ok`/`handler` is optional). Failures answer
+  `{ "ok": false, "error": "..." }`.
+
+Handlers are extension hooks, so no adapter fork is needed:
+
+```go
+adapter.Hooks.RegisterAction("todos", "onSave", func(ctx laravelgo.ActionContext) (laravelgo.ActionResult, error) {
+    // ctx.Resource is the resource schema, ctx.ID the record id,
+    // ctx.Data the posted payload, ctx.Request the HTTP request.
+    if err := doSomething(ctx.ID, ctx.Data); err != nil {
+        return laravelgo.ActionResult{}, err // -> 500
+    }
+    return laravelgo.ActionResult{
+        Data:     map[string]any{"checked": true}, // returned to the UI
+        Flash:    &laravelgo.ActionFlash{Type: "success", Message: "Saved"},
+        Redirect: "/admin/todos", // optional SPA navigation
+    }, nil
+})
+
+// Fallback for every resource (an exact registration wins over the wildcard).
+adapter.Hooks.RegisterAction("*", "onCheckDevice", checkDevice)
+```
+
+On the UI side the button reads the October attributes (see
+[Widgets → Button actions](/widgets#button-actions-october-onxxx)):
+
+```yaml
+form:
+  fields:
+    check_device:
+      type: button
+      label: Check device
+      attributes:
+        data-request: onCheckDevice
+        data-request-data: "id: 7, force: true"
+        data-request-confirm: "Check the device now?"
+        data-request-update: "form: #form"
+```
+
+`data-request-update` currently reloads the page props (Inertia partial
+reload); mapping the value to named partials, and `data-request-success` /
+`data-request-error` JS snippets, are not implemented. The action URL is
+derived from the current edit page (`/admin/todos/7/edit` ->
+`/admin/todos/7/actions/onSave`); `data-request-url` overrides it explicitly.
+The preview page renders the form read-only, so action buttons have no URL
+there and stay disabled.
+
 ## Dark mode
 
 The UI ships light and dark themes and follows the system preference with a
