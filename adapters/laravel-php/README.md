@@ -132,6 +132,7 @@ php -d zend.assertions=1 tests/RoutingTest.php
 php -d zend.assertions=1 tests/AssetServingTest.php
 php -d zend.assertions=1 tests/ContractTest.php
 php -d zend.assertions=1 tests/RuleVectorsTest.php
+php -d zend.assertions=1 tests/ValidationDatabaseTest.php
 php -d zend.assertions=1 tests/AdminControllerTest.php
 php -d zend.assertions=1 tests/AdminInstallCommandTest.php
 php -d zend.assertions=1 tests/ServiceProviderTest.php

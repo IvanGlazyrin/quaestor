@@ -61,6 +61,11 @@ describe("validateValue", () => {
     expect(validateValue("ABC", "regex:/^[a-z]+$/")).not.toBeNull();
   });
 
+  it("treats unique and exists as a server-only no-op", () => {
+    expect(validateValue("taken@example.com", "unique:users,email")).toBeNull();
+    expect(validateValue("42", "exists:users,id")).toBeNull();
+  });
+
   it("combines rules and short-circuits required", () => {
     expect(validateValue("", "required|email")).toMatch(/обязательно/);
     expect(validateValue("x", "required|email")).not.toBeNull();

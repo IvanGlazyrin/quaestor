@@ -338,11 +338,12 @@ var warnFilterCondition = func(msg string, args ...any) {
 // run the default column predicate. With handled=false the caller keeps the
 // default predicate (no conditions, or a shape October also ignores).
 //
-// Semantics mirror Backend\Widgets\Filter::applyScopeToQuery():
-//   - checkbox/switch: an array holds two branches, [0] for the checked value
-//     and [1] for the unchecked one; a string applies when checked;
-//   - other types: a string condition applies when the filter has a value;
-//     array/map conditions fall through to the default column predicate.
+// The general shape follows October's Backend\Widgets\Filter, but the
+// placeholders and branches are Quaestor's own extensions: multi-value
+// :filtered, :after/:before and truthiness-based switch branches go beyond
+// October, which only adapts :filtered/:value to :value and applies conditions
+// to checkbox/switch/dropdown scopes. The documented contract is
+// docs-site/list.md.
 func filterConditionSQL(f Filter, value string, d Dialect, start int) (sql string, args []any, handled bool) {
 	if f.Conditions == nil {
 		return "", nil, false
@@ -460,6 +461,21 @@ func isConditionPlaceholder(name string) bool {
 	return false
 }
 
+// inListContext reports whether the emitted SQL so far ends with an
+// `in (` list opener - the only place where a multi-value bind may expand to
+// several placeholders. The `in` must be a whole word (`login (` is not).
+func inListContext(out []byte) bool {
+	s := strings.TrimRight(string(out), " \t\r\n")
+	if !strings.HasSuffix(s, "(") {
+		return false
+	}
+	s = strings.TrimRight(s[:len(s)-1], " \t\r\n")
+	if len(s) < 2 || !strings.EqualFold(s[len(s)-2:], "in") {
+		return false
+	}
+	return len(s) == 2 || !isPlaceholderByte(s[len(s)-3])
+}
+
 // compileConditionFragment replaces condition placeholders with dialect bind
 // placeholders starting at index start. Values are only ever appended as
 // args: the fragment is trusted YAML, the filter value is HTTP input.
@@ -480,6 +496,15 @@ func compileConditionFragment(fragment string, f Filter, value string, d Dialect
 		if !ok || len(vals) == 0 {
 			warnFilterCondition("filter condition placeholder has no value",
 				"filter", f.Name, "placeholder", ":"+name)
+			return false
+		}
+		if len(vals) > 1 && (pctBefore || pctAfter || !inListContext(out)) {
+			// A multi-value bind expands to `?, ?, ...`: only an `in (...)`
+			// list can consume it. Anywhere else it would leave stray
+			// placeholders and binds (broken SQL), so the whole condition is
+			// skipped, exactly like an unknown placeholder.
+			warnFilterCondition("filter condition placeholder has multiple values outside in (...)",
+				"filter", f.Name, "placeholder", ":"+name, "values", len(vals))
 			return false
 		}
 		for k, v := range vals {
@@ -526,6 +551,13 @@ func compileConditionFragment(fragment string, f Filter, value string, d Dialect
 				}
 				i = j + 1
 				continue
+			}
+			// The literal is kept verbatim, but a placeholder embedded in
+			// longer text ('prefix:value') is never expanded: warn instead of
+			// silently dropping the filter value.
+			if name, ok := literalPlaceholder(fragment[i+1 : j]); ok {
+				warnFilterCondition("filter condition placeholder inside a literal is not expanded",
+					"filter", f.Name, "placeholder", ":"+name)
 			}
 			out = append(out, fragment[i:j+1]...)
 			i = j + 1
@@ -595,6 +627,35 @@ func quotedPlaceholder(inner string) (name string, pctBefore, pctAfter, ok bool)
 		}
 	}
 	return name, pctBefore, pctAfter, true
+}
+
+// literalPlaceholder finds a known condition placeholder left inside a larger
+// SQL string literal (for example 'prefix:value'), which compileConditionFragment
+// deliberately keeps verbatim. The caller warns: silently ignoring the filter
+// value would hide the schema mistake. A doubled colon is a cast, not a
+// placeholder.
+func literalPlaceholder(inner string) (string, bool) {
+	for i := 0; i < len(inner); i++ {
+		if inner[i] != ':' {
+			continue
+		}
+		if i+1 < len(inner) && inner[i+1] == ':' {
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(inner) && isPlaceholderByte(inner[j]) {
+			j++
+		}
+		if j == i+1 {
+			continue
+		}
+		if name := inner[i+1 : j]; isConditionPlaceholder(name) {
+			return name, true
+		}
+		i = j - 1
+	}
+	return "", false
 }
 
 func isPlaceholderByte(b byte) bool {

@@ -3,6 +3,7 @@ package laravelgo
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"testing"
 
 	_ "modernc.org/sqlite" // test-only pure-Go SQL driver, as in integration_test.go
@@ -146,6 +147,21 @@ func TestUniqueRuleValueIsBoundNotInterpolated(t *testing.T) {
 	}
 	if len(errs["email"]) != 0 {
 		t.Fatalf("injected value treated as SQL: %+v", errs)
+	}
+}
+
+func TestUniqueExistsRuleRejectArrayValue(t *testing.T) {
+	repo := ruleCheckRepo(t)
+	for _, rules := range []string{"unique:users,email", "exists:users,id"} {
+		for _, value := range []any{[]any{"a", "b"}, map[string]any{"a": "b"}} {
+			_, err := validateChecked(t, repo, rules, value, SaveCreate, nil)
+			if err == nil {
+				t.Fatalf("%s accepted %T without an error", rules, value)
+			}
+			if !strings.Contains(err.Error(), "does not support array values") {
+				t.Fatalf("%s: unexpected error: %v", rules, err)
+			}
+		}
 	}
 }
 

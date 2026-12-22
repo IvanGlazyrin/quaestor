@@ -142,9 +142,10 @@ list:
 `daterange` sends `from|to`, `number` sends the raw value, and `group` renders
 its nested `filters` (recursively). Relation filters get their options
 preloaded from `model` + `labelField`, including inside groups. `emptyOption`
-sets the placeholder of a select filter. `conditions` gates the control
-against the current filter values and is also applied as a parameterized SQL
-predicate by the server (see [Conditions](#conditions)).
+sets the placeholder of a select filter. A filter's `conditions` is the SQL
+predicate the server applies while the filter is active (see
+[Conditions](#conditions)); it is not the UI-gating mechanism - October gates
+filter scopes with `dependsOn`.
 
 ## Conditions
 
@@ -164,8 +165,16 @@ list:
     - { name: note, label: Note, conditions: { status: [draft, review] } }
   filters:
     - { name: status, label: Status, type: select, options: [open, rejected] }
-    - { name: reason, label: Reason, type: text, conditions: status[rejected] }
+    - { name: region_id, label: Region, type: relation, conditions: "region_id in (:filtered)" }
 ```
+
+UI predicates are a Quaestor extension (L2-B) meant for **columns** and safe
+condition forms; they do not replace a filter's SQL. Do not mix the two forms:
+`conditions: status[rejected]` on a filter would only gate the control in the
+UI (October gates filter scopes with `dependsOn`), while the Go adapter treats
+the same string as SQL - once the filter has a value it sends
+`WHERE (status[rejected])` to the database, which is a syntax error (500). Use
+SQL in filter conditions and UI predicates on columns.
 
 | Form                                                                    | Meaning                                                                                             |
 | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -220,9 +229,15 @@ list:
   as in October.
 - `':value'` (a quoted placeholder) and `%:value%` (a LIKE pattern) are adapted
   too; a `::` cast such as `created_at::date` is not a placeholder.
+- A multi-value `:filtered` (a comma list) expands to several binds only inside
+  an `in (...)` list; in any other context (`status LIKE %:filtered%`) the
+  condition is skipped instead of producing stray binds.
 - A condition that cannot be compiled - an unknown placeholder, a placeholder
-  with no value (for example a half-open daterange), or a missing switch
-  branch - is skipped with a server warning instead of failing the request.
+  with no value (for example a half-open daterange), a multi-value placeholder
+  outside `in (...)`, or a missing switch branch - is skipped with a server
+  warning instead of failing the request.
+- A placeholder embedded in a longer literal (`code = 'prefix:value'`) is not
+  expanded; the literal is kept verbatim and the server logs a warning.
 - The fragment is otherwise used verbatim, so qualify columns when the
   generated query needs it (`items.region_id`).
 

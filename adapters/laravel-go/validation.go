@@ -314,6 +314,11 @@ func isServerOnlyRule(name string) bool {
 // identifier or an out-of-grammar parameter is a schema error returned as an
 // error (500), never interpolated into SQL or silently dropped.
 func checkValueRule(ctx context.Context, checker ValueChecker, rule Rule, field string, value any, mode SaveMode, currentID any, label string) (string, error) {
+	if isStructuredValue(value) {
+		// A JSON array/object cannot be bound as one parameter: without this
+		// guard the driver error would surface as an opaque 500.
+		return "", fmt.Errorf("rule %s: does not support array values", rule.Name)
+	}
 	table := paramAt(rule, 0)
 	column := paramAt(rule, 1)
 	if column == "" {
@@ -392,6 +397,16 @@ func isEmpty(value any) bool {
 		return strings.TrimSpace(v) == ""
 	case []any:
 		return len(v) == 0
+	}
+	return false
+}
+
+// isStructuredValue reports JSON structured values (arrays and objects):
+// unique/exists compare a single column value and cannot bind them.
+func isStructuredValue(value any) bool {
+	switch value.(type) {
+	case []any, map[string]any:
+		return true
 	}
 	return false
 }

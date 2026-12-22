@@ -97,6 +97,11 @@ Semantics:
   swallowed: Go returns it from `ValidateFormWithChecker` and the controller
   answers 500 with a log line; PHP lets the `QueryException` propagate. A value
   that could not be checked is never accepted silently.
+- Values must be scalar. A JSON array/object is not a column value: the Go
+  adapter rejects it with an explicit `does not support array values` error
+  (the driver would otherwise fail with an opaque argument-type error), and PHP
+  has no guard - Laravel's query builder would turn an array into an `IN`
+  clause, which is not a uniqueness check.
 
 Real-world examples (October `farm` project models):
 

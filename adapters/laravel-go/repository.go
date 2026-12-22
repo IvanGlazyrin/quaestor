@@ -110,6 +110,11 @@ func (r *SQLRepository) ValueExists(ctx context.Context, table, column string, v
 	if !IsValidIdentifier(table) || !IsValidIdentifier(column) {
 		return false, fmt.Errorf("invalid identifier %q.%q", table, column)
 	}
+	if isStructuredValue(value) {
+		// The driver cannot bind a slice/map: fail with a clear message
+		// instead of its opaque argument-type error.
+		return false, fmt.Errorf("value checker: does not support array values")
+	}
 	d := r.dialect()
 	query := fmt.Sprintf("SELECT 1 FROM %s WHERE %s = %s",
 		quoteIdent(d, table), quoteIdent(d, column), placeholder(d, 1))

@@ -179,6 +179,8 @@ func conditionsResource() *Resource {
 				{Name: "liked", Type: "text", Conditions: "status LIKE %:value%"},
 				{Name: "flagged", Type: "checkbox", Conditions: "flagged = 1"},
 				{Name: "arr", Type: "select", Conditions: []any{"arr = 1", "arr = 2"}},
+				{Name: "multi", Type: "text", Conditions: "status LIKE %:filtered%"},
+				{Name: "literal", Type: "text", Conditions: "code = 'prefix:value'"},
 			},
 		},
 	}
@@ -379,6 +381,48 @@ func TestBuildSelectConditionsLegacyQuotedFiltered(t *testing.T) {
 	}
 	if len(args) < 1 || args[0] != "5" {
 		t.Fatalf("args = %#v", args)
+	}
+}
+
+func TestBuildSelectConditionsMultiValueOutsideInSkipped(t *testing.T) {
+	res := conditionsResource()
+	warnings := captureConditionWarnings(t)
+	q := ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{"multi": "a,b"}}
+	sql, _, args, _ := BuildSelect(res, q, DialectPostgres)
+	if strings.Contains(sql, "LIKE") {
+		t.Fatalf("multi-value placeholder outside in (...) applied: %s", sql)
+	}
+	if len(args) != 2 { // pagination only: no stray binds
+		t.Fatalf("args = %#v", args)
+	}
+	if len(*warnings) != 1 {
+		t.Fatalf("warnings = %#v", *warnings)
+	}
+
+	// A single value in the same context still binds normally.
+	q.Filters["multi"] = "a"
+	sql, _, args, _ = BuildSelect(res, q, DialectPostgres)
+	if !strings.Contains(sql, "status LIKE $1") {
+		t.Fatalf("single value not applied: %s", sql)
+	}
+	if len(args) != 3 || args[0] != "%a%" {
+		t.Fatalf("args = %#v", args)
+	}
+}
+
+func TestBuildSelectConditionsPlaceholderInsideLiteralWarns(t *testing.T) {
+	res := conditionsResource()
+	warnings := captureConditionWarnings(t)
+	q := ListQuery{Page: 1, PerPage: 15, Filters: map[string]string{"literal": "x"}}
+	sql, _, args, _ := BuildSelect(res, q, DialectMySQL)
+	if !strings.Contains(sql, "code = 'prefix:value'") {
+		t.Fatalf("literal changed: %s", sql)
+	}
+	if len(args) != 2 { // pagination only: the literal carries no bind
+		t.Fatalf("args = %#v", args)
+	}
+	if len(*warnings) != 1 {
+		t.Fatalf("warnings = %#v", *warnings)
 	}
 }
 

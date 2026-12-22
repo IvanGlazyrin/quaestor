@@ -91,6 +91,10 @@ form:
 - Table and column names must be plain identifiers
   (`[A-Za-z_][A-Za-z0-9_]*`); the value is passed as a bound parameter, never
   into SQL text.
+- The value must be a scalar. A JSON array or object is rejected by the Go
+  adapter with an explicit `does not support array values` error instead of an
+  opaque driver error; do not pass arrays in PHP either - Laravel's query
+  builder would read an array as an `IN` list, which is not a uniqueness check.
 - If the check itself fails (unknown table or column, database error) the
   request fails with a 500 and the error is logged - a value is never accepted
   because it could not be checked.
