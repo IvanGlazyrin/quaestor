@@ -139,4 +139,37 @@ assert(
     'the offset is computed from the capped page'
 );
 
+/* ---- repeater/nested-form values: JSON text on write, decoded on read ---- */
+
+// A repeater arrives from the request as an array; binding it as-is makes the
+// SQL driver fail, so it must be json_encode'd before insert/update.
+if (! method_exists(QueryBuilder::class, 'encodeValues')) {
+    fwrite(STDERR, "RED: QueryBuilder::encodeValues() is missing - repeater arrays reach the SQL bindings as-is\n");
+    exit(1);
+}
+$encoded = QueryBuilder::encodeValues([
+    'title' => 'T',
+    'blocks' => [['type' => 'hero', 'text' => 'Hi']],
+    'meta' => ['seo' => 'x'],
+    'count' => 3,
+    'active' => true,
+    'note' => null,
+]);
+assert($encoded['blocks'] === '[{"type":"hero","text":"Hi"}]', 'repeater rows are JSON-encoded, got ' . var_export($encoded['blocks'], true));
+assert($encoded['meta'] === '{"seo":"x"}', 'nested-form objects are JSON-encoded');
+assert($encoded['title'] === 'T' && $encoded['count'] === 3 && $encoded['active'] === true && $encoded['note'] === null, 'scalars are bound untouched');
+
+// The read path must hand the repeater widget an array again.
+if (! method_exists(QueryBuilder::class, 'decodeRecord')) {
+    fwrite(STDERR, "RED: QueryBuilder::decodeRecord() is missing - the repeater widget receives a JSON string\n");
+    exit(1);
+}
+$decoded = QueryBuilder::decodeRecord($res, [
+    'meta' => '[{"value":1}]',
+    'title' => '[not a repeater]',
+]);
+assert(is_array($decoded['meta']) && $decoded['meta'][0]['value'] === 1, 'a repeater column is decoded back to an array');
+assert($decoded['title'] === '[not a repeater]', 'only structured columns are decoded');
+assert(QueryBuilder::decodeRecord($res, ['meta' => '{broken'])['meta'] === '{broken', 'invalid JSON stays as stored');
+
 echo "OK\n";

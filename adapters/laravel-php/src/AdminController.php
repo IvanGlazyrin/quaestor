@@ -64,7 +64,9 @@ class AdminController
         $total = (int) ($count[array_key_first($count)] ?? 0);
 
         $perPage = $q['perPage'];
-        $recordsArr = array_map(fn ($x) => (array) $x, $records);
+        // Repeater/nested-form columns come back as JSON text; decode them so
+        // the widgets receive arrays again.
+        $recordsArr = array_map(fn ($x) => QueryBuilder::decodeRecord($res, (array) $x), $records);
 
         return Inertia::render('ResourceIndex', $this->shared([
             'resource' => $res,
@@ -100,7 +102,7 @@ class AdminController
     {
         $res = $this->resource($resource);
         $table = $res['table']; // validated identifier
-        $record = (array) (DB::selectOne("SELECT * FROM \"$table\" WHERE id = ? LIMIT 1", [$id]) ?? []);
+        $record = QueryBuilder::decodeRecord($res, (array) (DB::selectOne("SELECT * FROM \"$table\" WHERE id = ? LIMIT 1", [$id]) ?? []));
         return Inertia::render('ResourceForm', $this->shared($this->formProps($r, $res, $record, 'edit', $this->baseUrl() . '/' . $res['resource'] . '/' . $id, 'put')));
     }
 
@@ -112,7 +114,7 @@ class AdminController
             return back()->withErrors($errors)->withInput();
         }
         $cols = QueryBuilder::safeColumns($res);
-        $insert = array_intersect_key($data, $cols);
+        $insert = QueryBuilder::encodeValues(array_intersect_key($data, $cols));
         unset($insert['id']);
         $table = $res['table'];
         DB::table($table)->insert($insert);
@@ -127,7 +129,7 @@ class AdminController
             return back()->withErrors($errors)->withInput();
         }
         $cols = QueryBuilder::safeColumns($res);
-        $update = array_intersect_key($data, $cols);
+        $update = QueryBuilder::encodeValues(array_intersect_key($data, $cols));
         unset($update['id']);
         $table = $res['table'];
         DB::table($table)->where('id', $id)->update($update);

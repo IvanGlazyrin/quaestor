@@ -68,7 +68,7 @@ namespace Illuminate\Support\Facades {
     }
 
     if (! class_exists(DB::class)) {
-        /** Recording DB facade: selectOne() counts calls and pops queued rows. */
+        /** Recording DB facade: reads pop queued rows, writes are recorded. */
         class DB
         {
             public static int $selectOneCalls = 0;
@@ -76,15 +76,62 @@ namespace Illuminate\Support\Facades {
             /** @var list<mixed> Rows returned by successive selectOne() calls. */
             public static array $selectOneRows = [];
 
+            /** @var list<mixed> Rows returned by successive select() calls. */
+            public static array $selectRows = [];
+
+            /** @var list<array{table:string,op:string,values:array}> Recorded writes. */
+            public static array $writes = [];
+
             public static function select(string $sql, array $bindings = []): array
             {
-                return [];
+                return array_shift(self::$selectRows) ?? [];
             }
 
             public static function selectOne(string $sql, array $bindings = [])
             {
                 self::$selectOneCalls++;
                 return array_shift(self::$selectOneRows);
+            }
+
+            public static function table(string $table): DBTable
+            {
+                return new DBTable($table);
+            }
+        }
+
+        /** Minimal query builder recording insert/update/delete calls. */
+        class DBTable
+        {
+            public function __construct(public string $table)
+            {
+            }
+
+            public function where($column, $value = null): static
+            {
+                return $this;
+            }
+
+            public function whereIn($column, array $values): static
+            {
+                return $this;
+            }
+
+            public function insert(array $values): bool
+            {
+                DB::$writes[] = ['table' => $this->table, 'op' => 'insert', 'values' => $values];
+                return true;
+            }
+
+            public function update(array $values): int
+            {
+                DB::$writes[] = ['table' => $this->table, 'op' => 'update', 'values' => $values];
+                return 1;
+            }
+
+            public function delete(): int
+            {
+                DB::$writes[] = ['table' => $this->table, 'op' => 'delete', 'values' => []];
+                return 1;
             }
         }
     }
@@ -320,6 +367,35 @@ namespace {
         function abort($code, $message = '', array $headers = []): never
         {
             throw new \Illuminate\Http\Exceptions\HttpException((int) $code, (string) $message);
+        }
+    }
+
+    if (! function_exists('redirect')) {
+        function redirect($to = null)
+        {
+            return new class {
+                public function with($key, $value = null)
+                {
+                    return $this;
+                }
+            };
+        }
+    }
+
+    if (! function_exists('back')) {
+        function back($status = 302, $headers = [], $fallback = false)
+        {
+            return new class {
+                public function withErrors($errors)
+                {
+                    return $this;
+                }
+
+                public function withInput($input = null)
+                {
+                    return $this;
+                }
+            };
         }
     }
 

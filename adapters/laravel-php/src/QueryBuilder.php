@@ -209,6 +209,70 @@ class QueryBuilder
         return !in_array($field['type'] ?? 'text', ['section', 'partial'], true);
     }
 
+    /**
+     * Columns the UI renders as structured widgets (repeater/nested form):
+     * their DB value is JSON text, so writes must encode and reads decode it.
+     *
+     * @return array<string,true>
+     */
+    public static function jsonColumns(array $res): array
+    {
+        $cols = [];
+        foreach (self::flattenFields($res['form'] ?? null) as $name => $field) {
+            if (! is_array($field)) continue;
+            $type = $field['type'] ?? '';
+            if ($type === 'repeater' || $type === 'nestedform') $cols[$name] = true;
+        }
+        foreach ($res['list']['columns'] ?? [] as $c) {
+            if (! is_array($c) || ($c['type'] ?? '') !== 'repeater') continue;
+            $name = $c['name'] ?? null;
+            if (is_string($name) && $name !== '' && ! str_contains($name, '.')) $cols[$name] = true;
+        }
+        return $cols;
+    }
+
+    /**
+     * JSON-encode array bindings for insert/update: a repeater/nested-form
+     * value arrives as an array, which the SQL driver cannot bind. Scalars
+     * (string, number, bool, null) are kept as-is.
+     *
+     * @param array<string,mixed> $values
+     * @return array<string,mixed>
+     */
+    public static function encodeValues(array $values): array
+    {
+        $out = [];
+        foreach ($values as $key => $value) {
+            if (is_array($value)) {
+                $json = json_encode($value);
+                $out[$key] = $json === false ? $value : $json;
+                continue;
+            }
+            $out[$key] = $value;
+        }
+        return $out;
+    }
+
+    /**
+     * Decode JSON text back into arrays/objects for the widgets that render
+     * structured values (repeater/nested form). Plain columns are untouched
+     * and invalid JSON stays as stored.
+     *
+     * @param array<string,mixed> $record
+     * @return array<string,mixed>
+     */
+    public static function decodeRecord(array $res, array $record): array
+    {
+        foreach (array_keys(self::jsonColumns($res)) as $col) {
+            if (! array_key_exists($col, $record)) continue;
+            $value = $record[$col];
+            if (! is_string($value) || $value === '') continue;
+            $decoded = json_decode($value, true);
+            if (json_last_error() === JSON_ERROR_NONE) $record[$col] = $decoded;
+        }
+        return $record;
+    }
+
     /** @return array<string,array> */
     public static function flattenFields(?array $form): array
     {

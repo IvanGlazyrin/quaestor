@@ -8,6 +8,7 @@ require_once __DIR__ . '/../src/Contract.php';
 require_once __DIR__ . '/../src/PermissionMiddleware.php';
 require_once __DIR__ . '/../src/SchemaLoader.php';
 require_once __DIR__ . '/../src/QueryBuilder.php';
+require_once __DIR__ . '/../src/Validation.php';
 require_once __DIR__ . '/../src/AdminController.php';
 require_once __DIR__ . '/../src/QuaestorServiceProvider.php';
 
@@ -168,6 +169,76 @@ check($props['records']['total'] === 3, 'the total comes from the first count co
 $props = $withLoader->index($listRequest, 'todos');
 check(\Illuminate\Support\Facades\DB::$selectOneCalls === 1, 'the count query must run exactly once with a count alias too');
 check($props['records']['total'] === 7, 'an aliased count column is read too');
+
+/* ---- repeater columns: encoded on store/update, decoded on read ---- */
+
+$pagesLoader = new class extends SchemaLoader {
+    public function __construct()
+    {
+    }
+
+    public function get(string $name): ?array
+    {
+        return $name === 'pages' ? [
+            'resource' => 'pages',
+            'table' => 'pages',
+            'label' => 'Pages',
+            'form' => ['fields' => [
+                'title' => ['type' => 'text'],
+                'blocks' => ['type' => 'repeater'],
+            ]],
+            'list' => ['columns' => [
+                ['name' => 'id'],
+                ['name' => 'title'],
+                ['name' => 'blocks', 'type' => 'repeater'],
+            ]],
+            'permissions' => [],
+        ] : null;
+    }
+
+    public function navigation(string $baseUrl = '/admin', ?callable $can = null): array
+    {
+        return [];
+    }
+};
+$pages = new AdminController($pagesLoader);
+$GLOBALS['quaestor_test_config'] = ['quaestor.base_url' => '/admin'];
+$blocksJson = '[{"type":"hero","text":"Hi"}]';
+
+$writeRequest = new class extends \Illuminate\Http\Request {
+    public function all($keys = null)
+    {
+        return [
+            'title' => 'Landing',
+            'blocks' => [['type' => 'hero', 'text' => 'Hi']],
+        ];
+    }
+};
+
+\Illuminate\Support\Facades\DB::$writes = [];
+$pages->store($writeRequest, 'pages');
+check(count(\Illuminate\Support\Facades\DB::$writes) === 1, 'store must run one insert');
+$insert = \Illuminate\Support\Facades\DB::$writes[0]['values'] ?? [];
+check(($insert['blocks'] ?? null) === $blocksJson, 'store must JSON-encode the repeater, got ' . var_export($insert['blocks'] ?? null, true));
+check(($insert['title'] ?? null) === 'Landing', 'store keeps scalar values');
+
+\Illuminate\Support\Facades\DB::$writes = [];
+$pages->update($writeRequest, 'pages', '3');
+check(count(\Illuminate\Support\Facades\DB::$writes) === 1 && \Illuminate\Support\Facades\DB::$writes[0]['op'] === 'update', 'update must run one update');
+$update = \Illuminate\Support\Facades\DB::$writes[0]['values'] ?? [];
+check(($update['blocks'] ?? null) === $blocksJson, 'update must JSON-encode the repeater, got ' . var_export($update['blocks'] ?? null, true));
+
+// edit(): the form record carries the decoded array, not the JSON text.
+\Illuminate\Support\Facades\DB::$selectOneRows = [(object) ['id' => 3, 'title' => 'Landing', 'blocks' => $blocksJson]];
+$props = $pages->edit($listRequest, 'pages', '3');
+check(is_array($props['record']['blocks'] ?? null), 'edit must decode the repeater record, got ' . get_debug_type($props['record']['blocks'] ?? null));
+check(($props['record']['blocks'][0]['type'] ?? null) === 'hero', 'edit keeps the row values');
+
+// index(): list rows are decoded for repeater columns too.
+\Illuminate\Support\Facades\DB::$selectRows = [[(object) ['id' => 3, 'title' => 'Landing', 'blocks' => $blocksJson]]];
+\Illuminate\Support\Facades\DB::$selectOneRows = [(object) ['COUNT(*)' => 1]];
+$props = $pages->index($listRequest, 'pages');
+check(is_array($props['records']['data'][0]['blocks'] ?? null), 'index must decode repeater list values, got ' . get_debug_type($props['records']['data'][0]['blocks'] ?? null));
 
 checkSummary();
 

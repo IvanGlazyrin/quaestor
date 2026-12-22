@@ -1,11 +1,13 @@
 package laravelgo
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Dialect controls placeholder + identifier quoting.
@@ -359,6 +361,28 @@ func writeColumns(data map[string]any, spec writeSpec) []string {
 	return cols
 }
 
+// bindValue prepares one value for a SQL placeholder. JSON request bodies
+// decode structured fields (repeater, nested form, pivot payloads) to
+// []any/map[string]any, which database/sql rejects as an argument; anything
+// that is not a scalar is marshaled to its JSON text first. The Builder
+// creates JSON/JSONB columns for those fields, and MySQL/Postgres/SQLite all
+// accept a string binding for them.
+func bindValue(v any) any {
+	switch v.(type) {
+	case nil, bool, string, []byte,
+		int, int8, int16, int32, int64,
+		uint, uint8, uint16, uint32, uint64,
+		float32, float64,
+		json.Number, time.Time:
+		return v
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return v // let the driver report the unsupported type
+	}
+	return string(b)
+}
+
 // buildInsert is the single INSERT implementation shared by resource and
 // relation writes.
 func buildInsert(table string, data map[string]any, dialect Dialect, spec writeSpec) (sql string, args []any) {
@@ -370,7 +394,7 @@ func buildInsert(table string, data map[string]any, dialect Dialect, spec writeS
 	args = make([]any, len(cols))
 	for i, c := range cols {
 		placeholders[i] = placeholder(dialect, i+1)
-		args[i] = data[c]
+		args[i] = bindValue(data[c])
 	}
 	sql = fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)",
 		quoteIdent(dialect, table), quoteCols(dialect, cols), strings.Join(placeholders, ", "))
@@ -388,7 +412,7 @@ func buildUpdate(table string, id any, data map[string]any, dialect Dialect, spe
 	args = make([]any, 0, len(cols)+1+len(spec.Scope))
 	for i, c := range cols {
 		sets[i] = fmt.Sprintf("%s = %s", quoteIdent(dialect, c), placeholder(dialect, i+1))
-		args = append(args, data[c])
+		args = append(args, bindValue(data[c]))
 	}
 	where, whereArgs := scopedWhere(dialect, len(cols)+1, id, spec.Scope)
 	args = append(args, whereArgs...)
@@ -431,6 +455,51 @@ func BuildUpdate(res *Resource, id any, data map[string]any, dialect Dialect) (s
 // BuildDelete builds a parameterized DELETE.
 func BuildDelete(res *Resource, id any, dialect Dialect) (sql string, args []any) {
 	return fmt.Sprintf("DELETE FROM %s WHERE id = %s", quoteIdent(dialect, res.Table), placeholder(dialect, 1)), []any{id}
+}
+
+// jsonValueFields returns the columns whose UI widget expects a structured
+// value (repeater/nested form), taken from the form schema and repeater list
+// columns. These are the columns stored as JSON text.
+func jsonValueFields(res *Resource) map[string]bool {
+	out := map[string]bool{}
+	for name, f := range FlattenFields(res.Form) {
+		if f.Type == "repeater" || f.Type == "nestedform" {
+			out[name] = true
+		}
+	}
+	if res.List != nil {
+		for _, c := range res.List.Columns {
+			if c.Type == "repeater" && !strings.Contains(c.Name, ".") {
+				out[c.Name] = true
+			}
+		}
+	}
+	return out
+}
+
+// DecodeJSONFields turns JSON column text back into the arrays/objects the
+// repeater and nested-form widgets expect (the read counterpart of
+// bindValue). Only structured columns are touched: plain text that happens to
+// look like JSON stays a string, and invalid JSON is left as stored.
+func DecodeJSONFields(res *Resource, record map[string]any) {
+	if res == nil || record == nil {
+		return
+	}
+	for name := range jsonValueFields(res) {
+		raw, ok := record[name]
+		if !ok {
+			continue
+		}
+		s, ok := raw.(string)
+		if !ok || s == "" {
+			continue
+		}
+		var decoded any
+		if err := json.Unmarshal([]byte(s), &decoded); err != nil {
+			continue
+		}
+		record[name] = decoded
+	}
 }
 
 func quoteCols(dialect Dialect, cols []string) string {

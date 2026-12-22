@@ -116,6 +116,9 @@ func (r *SQLRepository) List(ctx context.Context, res *Resource, q ListQuery) ([
 	if err != nil {
 		return nil, 0, err
 	}
+	for _, rec := range records {
+		DecodeJSONFields(res, rec)
+	}
 	if err := r.preloadRelations(ctx, res, records); err != nil {
 		// preloading is best-effort: keep the listing, but never drop the error
 		r.logger().Warn("preload relations failed", "resource", res.Resource, "error", err)
@@ -138,6 +141,7 @@ func (r *SQLRepository) Find(ctx context.Context, res *Resource, id string) (map
 	if len(recs) == 0 {
 		return nil, sql.ErrNoRows
 	}
+	DecodeJSONFields(res, recs[0])
 	return recs[0], nil
 }
 
