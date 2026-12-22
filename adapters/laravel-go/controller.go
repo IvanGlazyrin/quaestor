@@ -51,6 +51,11 @@ type Adapter struct {
 	// Phase 3 Builder
 	Introspector Introspector // DB introspection; nil disables Database tab data
 	ResourceDir  string       // where YAML resources are written (default admin/resources)
+
+	// PartialRenderer overrides how `partial` form fields are rendered. When
+	// nil, partial files under ResourceDir are rendered as Go html/templates
+	// (see PartialContext and partial.go).
+	PartialRenderer PartialRenderer
 }
 
 func (a *Adapter) baseURL() string {
@@ -245,6 +250,7 @@ func (a *Adapter) ResourceCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	props := a.sharedProps(w, r)
 	base := a.baseURL() + "/" + res.Resource
+	a.prepareFormPartials(res, nil, "create")
 	mergeProps(props, map[string]any{
 		"resource": res, "mode": "create", "record": nil,
 		"submitUrl": base, "method": "post", "baseUrl": base,
@@ -279,6 +285,7 @@ func (a *Adapter) ResourceEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	props := a.sharedProps(w, r)
 	base := a.baseURL() + "/" + res.Resource
+	a.prepareFormPartials(res, record, "edit")
 	mergeProps(props, map[string]any{
 		"resource": res, "mode": "edit", "record": record,
 		"submitUrl": base + "/" + id, "method": "put", "baseUrl": base,
@@ -318,6 +325,7 @@ func (a *Adapter) ResourcePreview(w http.ResponseWriter, r *http.Request) {
 	}
 	props := a.sharedProps(w, r)
 	base := a.baseURL() + "/" + res.Resource
+	a.prepareFormPartials(&previewRes, record, "preview")
 	mergeProps(props, map[string]any{
 		"resource": &previewRes, "mode": "preview", "record": record,
 		"submitUrl": "", "method": "post", "baseUrl": base,

@@ -34,17 +34,17 @@ flags are added) instead of one silently overwriting the other.
 
 ## Field aliases
 
-| October                              | Quaestor                                                          |
-| ------------------------------------ | ----------------------------------------------------------------- |
-| `dropdown`                           | `select`                                                          |
-| `datepicker` + `mode: time/datetime` | `time` / `datetime`                                               |
-| `span: auto`                         | kept as `auto` - the UI renders `auto` and `adaptive` identically |
-| `readOnly` / `readonly`              | both set on the normalized field                                  |
-| `required: true`                     | `required` rule added to `rules`                                  |
-| `nameFrom`                           | `labelField`                                                      |
-| `cssClass: hidden`                   | `hidden: true`                                                    |
-| `form.fields`                        | `form` map                                                        |
-| `type: partial`                      | path preserved as `path`                                          |
+| October                              | Quaestor                                                                            |
+| ------------------------------------ | ----------------------------------------------------------------------------------- |
+| `dropdown`                           | `select`                                                                            |
+| `datepicker` + `mode: time/datetime` | `time` / `datetime`                                                                 |
+| `span: auto`                         | kept as `auto` - the UI renders `auto` and `adaptive` identically                   |
+| `readOnly` / `readonly`              | both set on the normalized field                                                    |
+| `required: true`                     | `required` rule added to `rules`                                                    |
+| `nameFrom`                           | `labelField`                                                                        |
+| `cssClass: hidden`                   | `hidden: true`                                                                      |
+| `form.fields`                        | `form` map                                                                          |
+| `type: partial`                      | `path` preserved; the Go adapter renders it into `html` (see [Partials](#partials)) |
 
 ## List aliases
 
@@ -69,6 +69,42 @@ preserved.
   `formAfterSave` / `formAfterCreate` / `formAfterUpdate` /
   `formAfterSaveRelations` / `formAfterDelete` hooks are supported.
 
+## Partials
+
+A `partial` field is a non-data widget: its `path` points at an October
+partial file. The Go adapter renders it server-side into the field's `html`
+prop before the page is sent to the UI:
+
+- Paths resolve against `Adapter.ResourceDir`. The October symbols `$/`
+  (plugins root), `@/` (current plugin) and `~/` (app root) all map to that
+  single root, as does a path without a symbol. Paths that escape the root
+  (traversal, symlinks) are rejected.
+- `.htm`, `.html` and `.php` files are read and rendered as Go
+  `html/template` with this context: `.Path`, `.FieldName`, `.Field`,
+  `.Record` (record values, empty on create), `.Resource` and `.Mode`
+  (`create`/`edit`/`preview`).
+- Only Go template actions run. October/Twig `{% %}` tags and PHP are never
+  executed, and a file containing a PHP open tag is rejected. Partials that
+  need Twig or PHP logic must be rendered by a hook.
+- `Adapter.PartialRenderer` replaces the built-in renderer with a custom
+  `func(path string, ctx PartialContext) (template.HTML, error)`, for example
+  to support a richer template dialect or to load partials from elsewhere.
+- A render error is logged. In `local`/`development` the field shows the
+  error text; in production it shows a `Partial: <path>` placeholder and the
+  page still renders.
+
+```yaml
+form:
+  fields:
+    docs: { label: Docs, type: partial, path: $/acme/gallery/_docs.htm }
+```
+
+```go
+adapter.PartialRenderer = func(path string, ctx laravelgo.PartialContext) (template.HTML, error) {
+	return template.HTML("<em>" + path + "</em>"), nil
+}
+```
+
 ## Import/export
 
 `ImportExportController`-style CSV import/export is available through
@@ -76,6 +112,6 @@ preserved.
 
 ## Not implemented yet
 
-- Executing October PHP partials (`.htm` / `.php`) - partials render as a
-  placeholder in the UI.
+- Executing October PHP or Twig inside partials - the Go adapter renders
+  partials as Go templates only (see [Partials](#partials)).
 - October custom widgets that depend on PHP (for example graph/grid editors).
