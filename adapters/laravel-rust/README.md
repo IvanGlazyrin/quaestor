@@ -35,7 +35,8 @@ routes, and the adapter renders the Inertia pages. It is built on
   itself is built with Laravel's query builder (`col(...).like/eq/ge/between`,
   bound values) and paginated with count + `for_page`.
 - **Forms** - `ResourceForm` props carry the schema, the record (edit), the
-  submit URL and method.
+  submit URL and method. On edit the record drops columns of never-read fields
+  (password and hidden widgets): a stored secret is never sent back to the UI.
 - **Writes** (`src/form.rs`, `src/validation.rs`) - `POST`, `PUT|PATCH` and
   `DELETE` go through the framework's query builder (`Builder::insert/update/
   delete`, `Values::set`, bound parameters). Submitted values are validated
@@ -46,24 +47,41 @@ routes, and the adapter renders the Inertia pages. It is built on
   against the database), including the child fields of `nestedform` (keyed
   `field.child`) and `repeater` (keyed `field.index.child`, with `minItems`/
   `maxItems`), and then narrowed to the columns the schema declares as data
-  fields: read-only, disabled and display-only fields are never written, and an
+  fields: read-only, disabled and display-only fields are never written, a
+  field not visible in the save mode (`updateOnly`, `hiddenOnCreate`,
+  `createOnly`, `hiddenOnUpdate` - like the Go adapter's
+  `filterSaveDataForMode`) is dropped even when submitted, and an
   empty value of a never-read widget (password, hidden) is skipped so an
-  untouched input cannot erase a stored secret. On create, the schema `default`
-  of read-only fields is applied server-side for real table columns: a
-  submitted read-only value can neither suppress nor override it. Invalid input
-  answers `422` with an `errors` object; a successful write redirects `303` to
-  the list with an Inertia flash message.
+  untouched input cannot erase a stored secret. `hidden` is a display flag, not
+  a write boundary: like Go and October, a non-empty submitted value of a
+  hidden field is saved (it is not validated either), so do not rely on
+  `hidden` to keep a column server-owned - use `readonly` for that. On create,
+  the schema `default` of read-only fields is applied server-side for real
+  table columns: a submitted read-only value can neither suppress nor override
+  it. Invalid input answers `422` with an `errors` object, and so does a
+  submission whose whitelisted columns are all empty (nothing would be written,
+  so no success is reported; the error is keyed `_form`); a successful write
+  redirects `303` to the list with an Inertia flash message.
 - **Bulk actions** - `POST /admin/{resource}/bulk-delete` takes `ids` (a JSON
   array, a form array or a comma-separated string), deletes them through the
   query builder and redirects with a flash message.
-- **Uploads** - `POST /admin/upload` stores one multipart `file` on a storage
-  disk (`laravel::storage`, `UploadedFile::store`) and answers
-  `{url, path, name, size, disk}`; `GET /_quaestor/uploads/{file}` serves it
-  through the framework's `FileResponse` (content type, `nosniff`, sandboxing
-  CSP, ranges and `HEAD`).
+- **Uploads** - `POST /admin/upload` stores one multipart `file` on the
+  configured storage disk (`laravel::storage`, `UploadedFile::store`) and
+  answers `{url, path, name, size, disk}`; a client-submitted `disk` field is
+  ignored - only `QUAESTOR_UPLOAD_DISK` (or `with_upload_disk`) picks the disk.
+  `GET /_quaestor/uploads/{file}` serves it through the framework's
+  `FileResponse` (content type, `nosniff`, sandboxing CSP, ranges and `HEAD`);
+  active content (HTML, SVG, XML, JavaScript - the name's extension comes from
+  the file's detected bytes) is forced to download instead of rendering inline
+  in the admin origin. Reads are guarded like writes: a configured
+  `upload_permission` is required, else a `?resource=` scope requires that
+  resource's `manage` permission, else the file is public (stored names are
+  unguessable capabilities, as with October's public uploads).
 - **Permissions** - string permission keys from the schema (`view`, `manage`,
   `modelCreate`, ...); `*` grants everything, and a resource that declares no
-  permission is open. Every route enforces them like the Go adapter: reads
+  permission is open. An empty key (`view: ""`) is normalized to "not
+  declared" when the schema loads, so it is open as in the Go adapter. Every
+  route enforces them like the Go adapter: reads
   require `view` + `modelView`, create page/store `manage` + `modelCreate`,
   edit/update `manage` + `modelUpdate`, delete/bulk-delete `manage` +
   `modelDelete`; the props report `canView`/`canManage`/`canCreate`/
@@ -133,7 +151,9 @@ rule engine; `tests/admin_routes.rs` boots a Laravel application on SQLite in
 memory and asserts the Inertia JSON of the admin pages and every endpoint
 (create, validation `422`, read/write permission `403`, update, delete, bulk
 delete, nested `nestedform`/`repeater` errors, read-only defaults, upload and
-serve, read-only and password columns); `tests/rule_vectors.rs` runs the whole
+serve, upload permissions and disk selection, active-content downloads,
+mode-visible writes, empty-write `422`, empty permission keys, read-only and
+password columns); `tests/rule_vectors.rs` runs the whole
 shared fixture (`spec/rule-vectors.json`, 198 vectors) through the Rust rule
 engine.
 

@@ -240,11 +240,17 @@ pub fn is_writable_value(name: &str, field: &FieldSchema, value: &Json) -> bool 
 
 /// The submitted values the adapter may persist, keyed by column.
 ///
-/// Only form fields that map to a column survive, never `id` or October's
-/// `_`-prefixed purge keys, and empty defaults of never-read widgets are
-/// dropped (see [`is_writable_value`]).
+/// Only form fields that map to a column and are visible in `mode` survive,
+/// never `id` or October's `_`-prefixed purge keys, and empty defaults of
+/// never-read widgets are dropped (see [`is_writable_value`]). A field hidden
+/// in the mode (`updateOnly` on create, `createOnly` on update, ...) is not
+/// written even when the client submits it.
 #[must_use]
-pub fn writable_values(resource: &Resource, data: &Map<String, Json>) -> BTreeMap<String, Json> {
+pub fn writable_values(
+    resource: &Resource,
+    data: &Map<String, Json>,
+    mode: SaveMode,
+) -> BTreeMap<String, Json> {
     let fields = flatten_fields(resource.form.as_ref());
     let mut out = BTreeMap::new();
     for (name, value) in data {
@@ -254,7 +260,8 @@ pub fn writable_values(resource: &Resource, data: &Map<String, Json>) -> BTreeMa
         let Some(field) = fields.get(name) else {
             continue;
         };
-        if field_column(name, field).is_none() || !is_data_field(field) {
+        if field_column(name, field).is_none() || !is_data_field(field) || !visible_in(field, mode)
+        {
             continue;
         }
         if !is_writable_value(name, field, value) {
@@ -263,6 +270,23 @@ pub fn writable_values(resource: &Resource, data: &Map<String, Json>) -> BTreeMa
         out.insert(name.clone(), value.clone());
     }
     out
+}
+
+/// A stored record as the form page may prefill it: columns of never-read
+/// fields (password/hidden widgets, see [`is_readable_field`]) are removed so
+/// secrets never reach the UI. Columns without a form field are kept.
+#[must_use]
+pub fn readable_record(resource: &Resource, record: Json) -> Json {
+    let fields = flatten_fields(resource.form.as_ref());
+    let Json::Object(mut map) = record else {
+        return record;
+    };
+    map.retain(|name, _| {
+        fields
+            .get(name)
+            .is_none_or(|field| is_readable_field(name, field))
+    });
+    Json::Object(map)
 }
 
 /// Bind one JSON value as a SQL parameter.
@@ -398,7 +422,7 @@ form:
             "id": 5,
         });
         let data = data.as_object().unwrap().clone();
-        let values = writable_values(&resource, &data);
+        let values = writable_values(&resource, &data, SaveMode::Create);
         assert_eq!(values["title"], "Hello");
         assert_eq!(values["body"], "", "a readable field keeps its empty value");
         assert_eq!(values["meta"], serde_json::json!([{ "k": 1 }]));
@@ -416,7 +440,79 @@ form:
             .as_object()
             .unwrap()
             .clone();
-        assert_eq!(writable_values(&resource, &data)["password"], "new");
+        assert_eq!(
+            writable_values(&resource, &data, SaveMode::Create)["password"],
+            "new"
+        );
+    }
+
+    #[test]
+    fn writable_values_follow_the_save_mode() {
+        let resource: Resource = serde_yaml_ng::from_str(
+            r#"
+resource: posts
+table: posts
+label: Posts
+form:
+  fields:
+    title: { type: text }
+    only_create: { type: text, createOnly: true }
+    only_update: { type: text, updateOnly: true }
+    not_on_create: { type: text, hiddenOnCreate: true }
+    not_on_update: { type: text, hiddenOnUpdate: true }
+"#,
+        )
+        .unwrap();
+        let data = serde_json::json!({
+            "title": "t",
+            "only_create": "c",
+            "only_update": "u",
+            "not_on_create": "n",
+            "not_on_update": "m",
+        });
+        let data = data.as_object().unwrap().clone();
+
+        let create = writable_values(&resource, &data, SaveMode::Create);
+        assert_eq!(create["title"], "t");
+        assert_eq!(create["only_create"], "c");
+        assert!(!create.contains_key("only_update"));
+        assert!(!create.contains_key("not_on_create"));
+        assert_eq!(create["not_on_update"], "m");
+
+        let update = writable_values(&resource, &data, SaveMode::Update);
+        assert_eq!(update["only_update"], "u");
+        assert!(!update.contains_key("only_create"));
+        assert_eq!(update["not_on_create"], "n");
+        assert!(!update.contains_key("not_on_update"));
+    }
+
+    #[test]
+    fn readable_record_drops_never_read_columns() {
+        let resource: Resource = serde_yaml_ng::from_str(
+            r#"
+resource: users
+table: users
+label: Users
+form:
+  fields:
+    name: { type: text }
+    password: { type: password }
+    secret_note: { type: text, hidden: true }
+"#,
+        )
+        .unwrap();
+        let record = serde_json::json!({
+            "id": 1,
+            "name": "Ada",
+            "password": "hash",
+            "secret_note": "internal",
+            "undeclared": "kept",
+        });
+        let record = readable_record(&resource, record);
+        assert_eq!(record["name"], "Ada");
+        assert_eq!(record["undeclared"], "kept", "columns without a field stay");
+        assert!(record.get("password").is_none());
+        assert!(record.get("secret_note").is_none());
     }
 
     #[test]

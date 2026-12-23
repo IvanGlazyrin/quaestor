@@ -46,6 +46,9 @@ form:
     done: { label: Done, type: switch, default: false }
     slug: { label: Slug, type: text, rules: "required|max:10" }
     secret: { label: Secret, type: password }
+    token: { label: Token, type: hidden }
+    update_only: { label: Update only, type: text, updateOnly: true }
+    create_only: { label: Create only, type: text, createOnly: true }
     created_by: { label: Created by, type: text, readonly: true, default: system }
     stamp: { label: Stamp, type: text, readonly: true, default: "virtual" }
     meta:
@@ -61,6 +64,9 @@ form:
       form:
         bio: { label: Bio, type: text, rules: "max:5" }
         secret: { label: Secret, type: text, hidden: true, rules: "required" }
+    created_note: { label: Created note, type: text, createOnly: true }
+    updated_note: { label: Updated note, type: text, updateOnly: true }
+    internal: { label: Internal, type: text, hidden: true }
 "#;
 
 const AUDITS_YAML: &str = r#"
@@ -70,6 +76,30 @@ label: Audits
 permissions:
   view: audits.view
   modelView: audits.modelView
+"#;
+
+/// A resource that declares its permission keys but leaves them empty: an
+/// empty key is open, not a required empty permission.
+const OPEN_YAML: &str = r#"
+resource: open
+table: todos
+label: Open
+permissions:
+  view: ""
+  manage: ""
+  modelView: ""
+  modelCreate: ""
+"#;
+
+/// A form whose only field is never read back: a submission that leaves it
+/// empty passes validation but has nothing to write.
+const VAULT_YAML: &str = r#"
+resource: vault
+table: todos
+label: Vault
+form:
+  fields:
+    secret: { label: Secret, type: password }
 "#;
 
 struct Fixture {
@@ -94,16 +124,24 @@ fn resource_dir() -> PathBuf {
     std::fs::create_dir_all(&dir).expect("resource dir");
     std::fs::write(dir.join("todos.yaml"), TODOS_YAML).expect("todos.yaml");
     std::fs::write(dir.join("audits.yaml"), AUDITS_YAML).expect("audits.yaml");
+    std::fs::write(dir.join("open.yaml"), OPEN_YAML).expect("open.yaml");
+    std::fs::write(dir.join("vault.yaml"), VAULT_YAML).expect("vault.yaml");
     dir
 }
 
 async fn fixture(permissions: &[&str]) -> Fixture {
+    fixture_with(permissions, |admin| admin).await
+}
+
+async fn fixture_with(permissions: &[&str], configure: impl FnOnce(Admin) -> Admin) -> Fixture {
     let dir = resource_dir();
     let upload_root = dir.join("uploads-disk");
     std::fs::create_dir_all(&upload_root).expect("upload dir");
-    let admin = Admin::new(SchemaLoader::new(&dir, true))
-        .with_permissions(permissions.iter().copied())
-        .with_upload_disk("uploads");
+    let admin = configure(
+        Admin::new(SchemaLoader::new(&dir, true))
+            .with_permissions(permissions.iter().copied())
+            .with_upload_disk("uploads"),
+    );
 
     let app = Application::configure()
         .replace_env(Env::default())
@@ -130,7 +168,7 @@ async fn fixture(permissions: &[&str]) -> Fixture {
     let connection = manager.default_connection().expect("default connection");
     connection
         .query(
-            "CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT, done BOOLEAN, slug TEXT, secret TEXT, created_by TEXT, meta TEXT, profile TEXT)",
+            "CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT, done BOOLEAN, slug TEXT, secret TEXT, created_by TEXT, meta TEXT, profile TEXT, created_note TEXT, updated_note TEXT, internal TEXT)",
         )
         .statement()
         .await
@@ -140,7 +178,7 @@ async fn fixture(permissions: &[&str]) -> Fixture {
         (2, "beta", 1, "b", "hunter2", "system"),
     ] {
         connection
-            .query("INSERT INTO todos (id, title, done, slug, secret, created_by) VALUES (?, ?, ?, ?, ?, ?)")
+            .query("INSERT INTO todos (id, title, done, slug, secret, created_by, internal) VALUES (?, ?, ?, ?, ?, ?, 'classified')")
             .bind(id)
             .bind(title)
             .bind(done)
@@ -250,6 +288,27 @@ async fn form_pages_render_create_and_edit() {
     assert_eq!(page["props"]["method"], "put");
     assert_eq!(page["props"]["submitUrl"], "/admin/todos/2");
     assert_eq!(page["props"]["record"]["title"], "beta");
+}
+
+#[tokio::test]
+async fn edit_form_omits_never_read_columns() {
+    let fixture = fixture(&["todos.view", "todos.manage", "todos.update"]).await;
+    let response = fixture
+        .app
+        .get("/admin/todos/2/edit")
+        .header("X-Inertia", "true")
+        .await;
+    response.assert_ok();
+    let record = &response.json()["props"]["record"];
+    assert_eq!(record["title"], "beta", "ordinary columns stay");
+    assert!(
+        record.get("secret").is_none(),
+        "a password column is never sent to the form: {record}"
+    );
+    assert!(
+        record.get("internal").is_none(),
+        "a hidden field is never sent to the form: {record}"
+    );
 }
 
 #[tokio::test]
@@ -400,6 +459,95 @@ async fn update_changes_a_record_and_keeps_unwritable_columns() {
 }
 
 #[tokio::test]
+async fn writes_respect_the_mode_of_each_field() {
+    let fixture = fixture(&["todos.manage", "todos.create", "todos.update"]).await;
+    fixture
+        .app
+        .post("/admin/todos")
+        .form(serde_json::json!({
+            "title": "mode",
+            "slug": "m",
+            "created_note": "on-create",
+            "updated_note": "not-on-create",
+        }))
+        .await
+        .assert_status(303);
+    let row = db_row(
+        &fixture,
+        "SELECT created_note, updated_note FROM todos WHERE title = 'mode'",
+    )
+    .await;
+    assert_eq!(text(&row, "created_note").as_deref(), Some("on-create"));
+    assert_eq!(
+        text(&row, "updated_note"),
+        None,
+        "an updateOnly field is not stored on create"
+    );
+
+    fixture
+        .app
+        .put("/admin/todos/1")
+        .form(serde_json::json!({
+            "title": "alpha",
+            "slug": "a",
+            "created_note": "not-on-update",
+            "updated_note": "on-update",
+        }))
+        .await
+        .assert_status(303);
+    let row = db_row(
+        &fixture,
+        "SELECT created_note, updated_note FROM todos WHERE id = 1",
+    )
+    .await;
+    assert_eq!(
+        text(&row, "created_note"),
+        None,
+        "a createOnly field is not stored on update"
+    );
+    assert_eq!(text(&row, "updated_note").as_deref(), Some("on-update"));
+}
+
+#[tokio::test]
+async fn writes_with_no_writable_columns_do_not_report_success() {
+    let fixture = fixture(&[]).await;
+
+    // The only submitted field is a never-read widget with an empty value:
+    // validation passes, but there is nothing to insert.
+    let response = fixture
+        .app
+        .post("/admin/vault")
+        .header("X-Inertia", "true")
+        .form(serde_json::json!({ "secret": "" }))
+        .await;
+    response.assert_status(422);
+    assert!(
+        response.json()["errors"]["_form"]
+            .as_str()
+            .is_some_and(|message| !message.is_empty()),
+        "{}",
+        response.json()
+    );
+    let count = db_row(&fixture, "SELECT COUNT(*) AS n FROM todos").await;
+    assert_eq!(count.try_get::<Option<i64>>("n").unwrap(), Some(2));
+
+    let response = fixture
+        .app
+        .put("/admin/vault/1")
+        .header("X-Inertia", "true")
+        .form(serde_json::json!({ "secret": "" }))
+        .await;
+    response.assert_status(422);
+    assert!(
+        response.json()["errors"]["_form"]
+            .as_str()
+            .is_some_and(|message| !message.is_empty()),
+        "{}",
+        response.json()
+    );
+}
+
+#[tokio::test]
 async fn update_requires_the_model_update_permission_and_an_existing_record() {
     let allowed = fixture(&["todos.manage", "todos.update"]).await;
     allowed
@@ -487,6 +635,19 @@ async fn read_routes_require_view_and_model_view() {
     allowed
         .app
         .get("/admin/audits")
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok();
+}
+
+#[tokio::test]
+async fn empty_permission_keys_are_open() {
+    // `view: ""` declares no permission: the Go adapter treats an empty key as
+    // open, so the Rust one must too instead of answering 403.
+    let fixture = fixture(&[]).await;
+    fixture
+        .app
+        .get("/admin/open")
         .header("X-Inertia", "true")
         .await
         .assert_ok();
@@ -771,4 +932,116 @@ async fn upload_requires_manage_for_a_resource_scope() {
         )
         .await
         .assert_ok();
+}
+
+#[tokio::test]
+async fn serve_upload_enforces_the_upload_permission_and_the_resource_scope() {
+    // A configured upload permission also guards reads of stored files.
+    let guarded = fixture_with(&[], |admin| admin.with_upload_permission("uploads.manage")).await;
+    guarded
+        .app
+        .get("/_quaestor/uploads/whatever.txt")
+        .await
+        .assert_forbidden();
+
+    // Granted, the read goes through to the (missing) file: 404, not 403.
+    let allowed = fixture_with(&["uploads.manage"], |admin| {
+        admin.with_upload_permission("uploads.manage")
+    })
+    .await;
+    allowed
+        .app
+        .get("/_quaestor/uploads/missing.txt")
+        .await
+        .assert_not_found();
+
+    // A ?resource= scope requires that resource's manage permission.
+    let scoped = fixture(&["todos.manage"]).await;
+    let response = scoped
+        .app
+        .post("/admin/upload")
+        .form(serde_json::json!({}))
+        .attach(
+            "file",
+            laravel::http::client::Attachment::from_data(b"x".to_vec(), "a.txt"),
+        )
+        .await;
+    response.assert_ok();
+    let url = response.json()["url"].as_str().expect("url").to_owned();
+    scoped.app.get(&url).await.assert_ok();
+    scoped
+        .app
+        .get(format!("{url}?resource=todos"))
+        .await
+        .assert_ok();
+    scoped
+        .app
+        .get(format!("{url}?resource=nope"))
+        .await
+        .assert_forbidden();
+
+    let unscoped = fixture(&[]).await;
+    let response = unscoped
+        .app
+        .post("/admin/upload")
+        .form(serde_json::json!({}))
+        .attach(
+            "file",
+            laravel::http::client::Attachment::from_data(b"x".to_vec(), "a.txt"),
+        )
+        .await;
+    response.assert_ok();
+    let url = response.json()["url"].as_str().expect("url").to_owned();
+    unscoped
+        .app
+        .get(format!("{url}?resource=todos"))
+        .await
+        .assert_forbidden();
+}
+
+#[tokio::test]
+async fn upload_ignores_the_client_disk_and_serves_active_types_as_downloads() {
+    let fixture = fixture(&["todos.manage"]).await;
+
+    // The client cannot redirect the upload to another disk.
+    let response = fixture
+        .app
+        .post("/admin/upload?resource=todos")
+        .form(serde_json::json!({ "disk": "evil" }))
+        .attach(
+            "file",
+            laravel::http::client::Attachment::from_data(b"hello".to_vec(), "note.txt"),
+        )
+        .await;
+    response.assert_ok();
+    assert_eq!(
+        response.json()["disk"],
+        "uploads",
+        "the configured disk is used, not the submitted one"
+    );
+
+    // HTML bytes get an .html name from content detection; serving it must not
+    // render it inline in the admin origin (stored XSS).
+    let response = fixture
+        .app
+        .post("/admin/upload?resource=todos")
+        .form(serde_json::json!({}))
+        .attach(
+            "file",
+            laravel::http::client::Attachment::from_data(
+                b"<!DOCTYPE html><script>alert(1)</script>".to_vec(),
+                "evil.txt",
+            ),
+        )
+        .await;
+    response.assert_ok();
+    let payload = response.json();
+    let name = payload["name"].as_str().expect("name");
+    assert!(
+        name.ends_with(".html"),
+        "the contents decide the extension: {name}"
+    );
+    let served = fixture.app.get(payload["url"].as_str().expect("url")).await;
+    served.assert_ok();
+    served.assert_header_contains("content-disposition", "attachment");
 }

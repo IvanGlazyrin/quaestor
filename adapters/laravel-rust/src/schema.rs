@@ -68,6 +68,27 @@ pub struct Permissions {
     pub model_delete: Option<String>,
 }
 
+impl Permissions {
+    /// Treat empty keys as absent: an empty key declares no permission and the
+    /// resource stays open, as the Go adapter's `can` does. Without this a
+    /// YAML `view: ""` would parse as a required permission named `""` and
+    /// every request would answer `403`.
+    pub fn normalize(&mut self) {
+        for key in [
+            &mut self.view,
+            &mut self.manage,
+            &mut self.model_view,
+            &mut self.model_create,
+            &mut self.model_update,
+            &mut self.model_delete,
+        ] {
+            if key.as_deref().is_some_and(|value| value.trim().is_empty()) {
+                *key = None;
+            }
+        }
+    }
+}
+
 /// Where the resource appears in the admin navigation.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Navigation {
@@ -368,8 +389,9 @@ impl SchemaLoader {
             }
             let raw = std::fs::read_to_string(&path)
                 .map_err(|error| SchemaError::Io(format!("{}: {error}", path.display())))?;
-            let resource: Resource = serde_yaml_ng::from_str(&raw)
+            let mut resource: Resource = serde_yaml_ng::from_str(&raw)
                 .map_err(|error| SchemaError::Parse(format!("{}: {error}", path.display())))?;
+            resource.permissions.normalize();
             validate_resource(&resource).map_err(|error| match error {
                 SchemaError::Invalid(message) => {
                     SchemaError::Invalid(format!("{}: {message}", path.display()))
@@ -619,6 +641,19 @@ form:
         assert_eq!(dev.load().unwrap()[0].label, "Three", "hot reload in dev");
         assert_eq!(dev.get("todos").unwrap().unwrap().label, "Three");
         assert!(dev.get("missing").unwrap().is_none());
+    }
+
+    #[test]
+    fn loader_treats_empty_permission_keys_as_absent() {
+        let dir = dir("permissions");
+        std::fs::write(
+            dir.join("open.yaml"),
+            "resource: open\ntable: todos\nlabel: Open\npermissions:\n  view: \"\"\n  manage: \"\"\n",
+        )
+        .unwrap();
+        let resources = SchemaLoader::new(&dir, true).load().unwrap();
+        assert_eq!(resources[0].permissions.view, None);
+        assert_eq!(resources[0].permissions.manage, None);
     }
 
     #[test]

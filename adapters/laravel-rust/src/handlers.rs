@@ -10,7 +10,7 @@ use laravel::storage;
 use serde_json::{Map, Value};
 
 use crate::Admin;
-use crate::form::{SaveMode, readonly_defaults, to_db_values, writable_values};
+use crate::form::{SaveMode, readable_record, readonly_defaults, to_db_values, writable_values};
 use crate::middleware::schema_error;
 use crate::props::{FormPageProps, ListPageProps};
 use crate::query::{ListQuery, find, paginate};
@@ -86,7 +86,12 @@ pub(crate) async fn form(
             let record = find(&connection, &resource, id)
                 .await?
                 .ok_or_else(|| laravel::abort(404))?;
-            (Some(record), "edit", format!("{base_url}/{id}"), "put")
+            (
+                Some(readable_record(&resource, record)),
+                "edit",
+                format!("{base_url}/{id}"),
+                "put",
+            )
         }
     };
 
@@ -144,6 +149,21 @@ fn validation_error(request: &Request, errors: BTreeMap<String, Vec<String>>) ->
         .with_status(StatusCode::UNPROCESSABLE_ENTITY)
 }
 
+/// The `422` answer for a submission with no writable column left: nothing
+/// would be inserted or updated, so no success flash may be reported.
+///
+/// The error is keyed `_form`; the UI shows keys that address no field as a
+/// form-level summary.
+fn nothing_to_save(request: &Request) -> Response {
+    validation_error(
+        request,
+        BTreeMap::from([(
+            "_form".to_owned(),
+            vec!["Нет данных для сохранения.".to_owned()],
+        )]),
+    )
+}
+
 /// A `303 See Other` redirect back to the resource list, with a flash message.
 ///
 /// The message goes through the framework's Inertia flash API
@@ -190,14 +210,15 @@ pub(crate) async fn store(
         return Ok(validation_error(&request, errors));
     }
 
-    let mut values = writable_values(&resource, &data);
+    let mut values = writable_values(&resource, &data, SaveMode::Create);
     apply_readonly_defaults(&connection, &resource, &mut values).await;
-    if !values.is_empty() {
-        connection
-            .table(resource.table.as_str())
-            .insert(to_db_values(&values))
-            .await?;
+    if values.is_empty() {
+        return Ok(nothing_to_save(&request));
     }
+    connection
+        .table(resource.table.as_str())
+        .insert(to_db_values(&values))
+        .await?;
 
     flash_redirect(&admin, &resource, "flashCreate", "создано")
 }
@@ -262,14 +283,15 @@ pub(crate) async fn update(
         return Ok(validation_error(&request, errors));
     }
 
-    let values = writable_values(&resource, &data);
-    if !values.is_empty() {
-        connection
-            .table(resource.table.as_str())
-            .filter(col("id").eq(id))
-            .update(to_db_values(&values))
-            .await?;
+    let values = writable_values(&resource, &data, SaveMode::Update);
+    if values.is_empty() {
+        return Ok(nothing_to_save(&request));
     }
+    connection
+        .table(resource.table.as_str())
+        .filter(col("id").eq(id))
+        .update(to_db_values(&values))
+        .await?;
 
     flash_redirect(&admin, &resource, "flashUpdate", "сохранено")
 }
@@ -360,14 +382,13 @@ fn parse_ids(data: &Map<String, Value>) -> Vec<i64> {
 /// The one-file multipart form of `POST /admin/upload`.
 ///
 /// Decoding an [`UploadedFile`] goes through the framework's validation, which
-/// writes the upload to a temporary file; `disk` optionally picks the disk.
+/// writes the upload to a temporary file. The target disk is configuration
+/// only: a submitted `disk` field has no slot here and is ignored.
 #[derive(serde::Deserialize, laravel::validation::Validate)]
 #[validate(anyone)]
 struct UploadForm {
     #[validate(required, file)]
     file: UploadedFile,
-    #[validate(string)]
-    disk: Option<String>,
 }
 
 /// `POST /admin/upload`: store one uploaded file on the configured disk.
@@ -380,10 +401,7 @@ pub(crate) async fn upload(admin: Arc<Admin>, request: Request) -> laravel::Resu
     authorize_upload(&admin, &request)?;
 
     let form: UploadForm = request.validate().await?;
-    let disk_name = form
-        .disk
-        .clone()
-        .or_else(|| admin.upload_disk().map(str::to_owned));
+    let disk_name = admin.upload_disk().map(str::to_owned);
     let pending = form.file.store(admin.upload_dir());
     let pending = match &disk_name {
         Some(disk) => pending.disk(disk.clone()),
@@ -401,11 +419,24 @@ pub(crate) async fn upload(admin: Arc<Admin>, request: Request) -> laravel::Resu
     }))))
 }
 
-/// Enforce the upload permission scope, or answer `403`.
+/// Enforce the upload permission scope shared by the upload and serve
+/// endpoints, or answer `403`.
+///
+/// A configured `upload_permission` is always required; otherwise a
+/// `?resource=` scope requires that resource's `manage` permission; otherwise
+/// the endpoint is public (stored names are unguessable capabilities, like
+/// October's public uploads).
 fn authorize_upload(admin: &Admin, request: &Request) -> laravel::Result<()> {
     let params: BTreeMap<String, String> =
         serde_urlencoded::from_str(request.uri().query().unwrap_or_default()).unwrap_or_default();
 
+    if let Some(required) = admin.upload_permission() {
+        return if admin.has_permission(required) {
+            Ok(())
+        } else {
+            Err(laravel::abort(403))
+        };
+    }
     if let Some(name) = params.get("resource") {
         let resource = admin
             .loader()
@@ -416,26 +447,47 @@ fn authorize_upload(admin: &Admin, request: &Request) -> laravel::Result<()> {
             _ => Err(laravel::abort(403)),
         };
     }
-    if let Some(required) = admin.upload_permission()
-        && !admin.has_permission(required)
-    {
-        return Err(laravel::abort(403));
-    }
     Ok(())
 }
 
 /// `GET /_quaestor/uploads/{file}`: serve a stored upload from the disk.
 ///
 /// The file name is one path segment: slashes, `..` and an empty name are
-/// `404`. The framework's file response sets the content type, `nosniff` and a
-/// sandboxing CSP, and supports range and `HEAD` requests.
-pub(crate) async fn serve_upload(admin: Arc<Admin>, file: String) -> laravel::Result<Response> {
+/// `404`. Reads are guarded like uploads ([`authorize_upload`]). The
+/// framework's file response sets the content type, `nosniff` and a
+/// sandboxing CSP, and supports range and `HEAD` requests; active content
+/// (HTML, SVG, XML, JavaScript) is additionally forced to download, as in the
+/// Go adapter, so an upload can never render inline in the admin origin.
+pub(crate) async fn serve_upload(
+    admin: Arc<Admin>,
+    file: String,
+    request: Request,
+) -> laravel::Result<Response> {
+    authorize_upload(&admin, &request)?;
     if file.is_empty() || file == "." || file == ".." || file.contains(['/', '\\']) {
         return Err(laravel::abort(404));
     }
     let disk = upload_disk(&admin)?;
     let path = format!("{}/{}", admin.upload_dir(), file);
-    Ok(disk.response(&path)?.into_response())
+    let response = if is_active_content(&file) {
+        disk.download(&path)?
+    } else {
+        disk.response(&path)?
+    };
+    Ok(response.into_response())
+}
+
+/// Whether a stored file extension is active content that must not render
+/// inline in the admin origin (stored XSS).
+fn is_active_content(file: &str) -> bool {
+    let extension = file
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_ascii_lowercase())
+        .unwrap_or_default();
+    matches!(
+        extension.as_str(),
+        "html" | "htm" | "xhtml" | "svg" | "xml" | "js" | "mjs"
+    )
 }
 
 fn upload_disk(admin: &Admin) -> laravel::Result<storage::Disk> {

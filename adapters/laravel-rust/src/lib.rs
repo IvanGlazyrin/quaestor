@@ -58,9 +58,12 @@
 //! server-side: HTTP values for them are never trusted.
 //!
 //! Uploads go through the framework's file storage (`laravel::storage`):
-//! `POST /admin/upload` stores one multipart file on the configured disk and
-//! answers `{url, path, name, size, disk}`; the file is served back by
-//! `GET /_quaestor/uploads/{file}`.
+//! `POST /admin/upload` stores one multipart file on the configured disk (a
+//! client-submitted `disk` is ignored) and answers `{url, path, name, size,
+//! disk}`; the file is served back by `GET /_quaestor/uploads/{file}`, which
+//! enforces the same permission scope as the upload (configured
+//! `upload_permission`, else `?resource=` manage, else public) and forces
+//! active content types to download.
 //!
 //! # Configuration
 //!
@@ -96,7 +99,7 @@ use crate::middleware::HandleInertiaRequests;
 use crate::props::DEFAULT_ADMIN_URL;
 use crate::query::DEFAULT_PER_PAGE_CAP;
 
-pub use form::{SaveMode, flatten_fields, writable_values};
+pub use form::{SaveMode, flatten_fields, readable_record, writable_values};
 pub use middleware::HandleInertiaRequests as InertiaMiddleware;
 pub use props::{
     CONTRACT_VERSION, FormPageProps, ListPageProps, NavigationGroup, NavigationItem,
@@ -471,9 +474,9 @@ impl Admin {
             let serve_admin = Arc::new(self.clone());
             route.get(
                 &format!("{upload_url}/{{file}}"),
-                move |Params(file): Params<String>| {
+                move |Params(file): Params<String>, request: Request| {
                     let admin = Arc::clone(&serve_admin);
-                    async move { handlers::serve_upload(admin, file).await }
+                    async move { handlers::serve_upload(admin, file, request).await }
                 },
             );
         }
