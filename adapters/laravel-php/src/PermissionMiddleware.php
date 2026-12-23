@@ -104,7 +104,12 @@ class PermissionMiddleware
     {
         try {
             $app = Facade::getFacadeApplication();
-            return $app !== null && $app->bound('gate');
+            // Real Laravel binds the Gate as the contract (and never as the
+            // string 'gate'); older/shim containers only have 'gate'.
+            return $app !== null && (
+                $app->bound('gate')
+                || $app->bound(\Illuminate\Contracts\Auth\Access\Gate::class)
+            );
         } catch (\Throwable) {
             return false;
         }

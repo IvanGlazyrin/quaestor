@@ -1,0 +1,29 @@
+resource: todos
+table: todos
+label: Todos
+permissions:
+  view: todos.view
+  manage: todos.manage
+  modelView: todos.view
+  modelCreate: todos.create
+  modelUpdate: todos.update
+  modelDelete: todos.delete
+list:
+  perPage: 2
+  searchable: [title]
+  defaultSort: { field: id, dir: asc }
+  columns:
+    - { name: id, label: ID, type: number, sortable: true }
+    - { name: title, label: Title, type: text, sortable: true }
+    - { name: done, label: Done, type: switch }
+form:
+  fields:
+    title:
+      label: Title
+      type: text
+    done:
+      label: Done
+      type: switch
+    secret_token:
+      label: API token
+      type: password

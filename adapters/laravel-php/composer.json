@@ -9,10 +9,22 @@
     "inertiajs/inertia-laravel": "^3.0",
     "symfony/yaml": "^7.4 || ^8.0"
   },
+  "require-dev": {
+    "orchestra/testbench": "^10.0 || ^11.0",
+    "phpunit/phpunit": "^11.5"
+  },
   "autoload": {
     "psr-4": {
       "Quaestor\\LaravelPhp\\": "src/"
     }
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "Quaestor\\LaravelPhp\\Tests\\": "tests/"
+    }
+  },
+  "scripts": {
+    "test": "@php vendor/bin/phpunit"
   },
   "extra": {
     "laravel": {

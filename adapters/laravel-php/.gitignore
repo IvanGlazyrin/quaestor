@@ -1,0 +1,5 @@
+# Composer dependencies (installed by composer install/update)
+/vendor/
+
+# PHPUnit cache
+/.phpunit.cache/

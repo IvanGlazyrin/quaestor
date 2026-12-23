@@ -59,8 +59,18 @@ jobs:
           go test -race ./...
 
   php:
-    name: PHP adapter (assert tests)
+    name: PHP adapter (${{ matrix.laravel }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - laravel: Laravel 12
+            php: "8.2"
+            testbench: "^10.0"
+          - laravel: Laravel 13
+            php: "8.3"
+            testbench: "^11.0"
     defaults:
       run:
         working-directory: adapters/laravel-php
@@ -68,15 +78,25 @@ jobs:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: 8.2
-      # No composer install: the tests are ad-hoc assert scripts and the
-      # symfony/yaml-dependent parts skip themselves when vendor is absent.
-      - name: Run each *Test.php with assertions enabled
+          php-version: ${{ matrix.php }}
+          coverage: none
+      # The shim suite needs no vendor/: run it before composer install so
+      # tests/FrameworkShim.php still provides its recording facades.
+      - name: Shim assert tests (vendor-less)
         run: |
+          set -e
           for test in tests/*Test.php; do
             echo "== $test"
             php -d zend.assertions=1 -d assert.exception=1 "$test"
           done
+      # The committed lock is one Testbench major; pin the matrix cell and
+      # re-resolve so both Laravel versions are exercised.
+      - name: Install dependencies (Testbench ${{ matrix.testbench }})
+        run: |
+          composer require --dev --no-update "orchestra/testbench:${{ matrix.testbench }}"
+          composer update --prefer-dist --with-all-dependencies --no-interaction --no-progress
+      - name: PHPUnit against real Laravel
+        run: vendor/bin/phpunit
 
   docs:
     name: Docs (VitePress build)

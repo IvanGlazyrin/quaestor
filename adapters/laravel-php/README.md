@@ -215,7 +215,26 @@ php -d zend.assertions=1 tests/ServiceProviderTest.php
 
 `symfony/yaml` is a required dependency (`SchemaLoader` parses YAML with it);
 `SchemaLoaderTest` only skips its YAML parsing section when `vendor/` is not
-installed.
+installed. The assert scripts rely on `tests/FrameworkShim.php`, so run them
+in a vendor-less checkout: with `vendor/` installed the real Laravel classes
+hide the shim's recording facades and several scripts fatal. CI runs them
+before `composer install`.
+
+### Integration tests (Testbench + PHPUnit)
+
+`tests/Integration` holds real-framework tests on
+[Orchestra Testbench](https://packages.tools/testbench/) - the package boots
+in a full Laravel app (routes, views, publish tags, Inertia, sqlite):
+
+```bash
+composer install
+vendor/bin/phpunit        # or: composer test
+```
+
+The CI matrix runs them against Laravel 12 (PHP 8.2, Testbench 10) and
+Laravel 13 (PHP 8.3, Testbench 11); `composer.json` accepts both. Test
+resources live in `tests/fixtures/resources` and stand in for the host app's
+`admin/resources`.
 
 The served UI bundle in `ui/dist` is generated, not hand-written: from the
 repository root run `node scripts/sync-ui-assets.mjs --target=php` after
