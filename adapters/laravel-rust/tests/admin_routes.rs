@@ -66,7 +66,7 @@ form:
         secret: { label: Secret, type: text, hidden: true, rules: "required" }
     created_note: { label: Created note, type: text, createOnly: true }
     updated_note: { label: Updated note, type: text, updateOnly: true }
-    internal: { label: Internal, type: text, hidden: true }
+    internal: { label: Internal, type: text, hidden: true, rules: "max:3" }
 "#;
 
 const AUDITS_YAML: &str = r#"
@@ -506,6 +506,31 @@ async fn writes_respect_the_mode_of_each_field() {
         "a createOnly field is not stored on update"
     );
     assert_eq!(text(&row, "updated_note").as_deref(), Some("on-update"));
+}
+
+#[tokio::test]
+async fn hidden_fields_are_written_without_validation() {
+    // Parity with Go/October: `hidden` is presentation, not a write boundary.
+    // Validation skips hidden fields, so the submitted value is stored even
+    // though `internal` declares `max:3` - a schema must use `readonly` for a
+    // server-owned column (see README).
+    let fixture = fixture(&["todos.manage", "todos.create"]).await;
+    fixture
+        .app
+        .post("/admin/todos")
+        .form(serde_json::json!({
+            "title": "hidden-write",
+            "slug": "h",
+            "internal": "way-too-long",
+        }))
+        .await
+        .assert_status(303);
+    let row = db_row(
+        &fixture,
+        "SELECT internal FROM todos WHERE title = 'hidden-write'",
+    )
+    .await;
+    assert_eq!(text(&row, "internal").as_deref(), Some("way-too-long"));
 }
 
 #[tokio::test]
