@@ -130,6 +130,34 @@ routes, and the adapter renders the Inertia pages. It is built on
   `upload_permission` is required, else a `?resource=` scope requires that
   resource's `manage` permission, else the file is public (stored names are
   unguessable capabilities, as with October's public uploads).
+- **Builder** (`src/builder.rs`) - the dev-only visual constructor the UI's
+  `Builder` page talks to, ported from the Go adapter's `builder.go` /
+  `builder_routes.go`. This adapter has no separate environment: the Builder
+  mounts only when the schema loader is in dev mode (`QUAESTOR_DEV` /
+  `APP_DEBUG`), and it registers:
+  - `GET /admin/builder` - the `Builder` Inertia page: introspected tables,
+    the loaded resource YAML (`resources`), the navigation tree,
+    `permissionKeys`, `pendingChanges`, `tab`, `baseUrl`, `environment`;
+  - `GET /admin/builder/tables` and `POST /admin/builder/introspect` - database
+    introspection through the framework's schema inspector
+    (`pragma_table_list` / `pragma_table_xinfo` on SQLite,
+    `information_schema` on MySQL and PostgreSQL), in the Go adapter's
+    `TableInfo` / `DbColumnInfo` / `ForeignKeyInfo` JSON (normalized widget
+    types, primary key, foreign keys);
+  - `POST /admin/builder/diff` and `POST /admin/builder/migration` - the Go
+    adapter's schema diff and SQL generation, with every identifier validated
+    and quoted; the dialect is the submitted one (`postgres`, `mysql`,
+    `sqlite`), else the connection's driver, else PostgreSQL;
+  - `POST /admin/builder/table` and `POST /admin/builder/apply` - generate SQL
+    from a table or a schema diff (never raw SQL from HTTP) and optionally
+    execute it: DDL requires a loopback client or the `builder.apply`
+    permission, like Go's guard;
+  - `POST /admin/builder/resource` - validate the resource, write
+    `admin/resources/{name}.yaml` (YAML is the only store, nothing goes into
+    the database) and reload the loader so the CRUD is immediately available;
+    `POST /admin/builder/permissions` - the `view`/`manage` permission keys;
+    `POST /admin/builder/model` - a model stub (Rust source, `{name}.rs`,
+    where the Go adapter emits Go).
 - **Permissions** - string permission keys from the schema (`view`, `manage`,
   `modelCreate`, ...); `*` grants everything, and a resource that declares no
   permission is open. An empty key (`view: ""`) is normalized to "not
@@ -185,7 +213,12 @@ Inertia application.
   like Go. SQLite's `LOWER` folds ASCII only, so non-ASCII text (Cyrillic, for
   example) is still matched case-sensitively there; MySQL and PostgreSQL fold
   per collation.
-- The Builder, and navigation beyond grouping resources
+- Navigation beyond grouping resources (a navigation config file or a custom
+  navigation callback)
+- Builder DDL depends on the database: an `alter_column` migration fails on
+  SQLite, which has no `ALTER COLUMN` (the diff and the SQL preview still
+  work). Introspection and create-table/apply work on SQLite, MySQL and
+  PostgreSQL.
 - `unique`/`exists` are checked but a concurrent insert can still race past
   them (as in Laravel); put a unique index on the column
 - Nested validation walks one level and database-backed rules do not run on
@@ -207,8 +240,16 @@ cargo test
 
 Unit tests cover schema parsing/validation/caching, query normalization,
 form write filtering, nested field definitions, read-only defaults, the rule
-engine and the relation library (page parsing, manager defaults, `sync` and
-transactional attach); `tests/admin_routes.rs` boots a Laravel application on
+engine, the relation library (page parsing, manager defaults, `sync` and
+transactional attach) and the Builder internals (type normalization, diff,
+safe migration/create-table SQL, permission keys, file names, model stubs);
+`tests/builder_routes.rs` boots the Builder on SQLite in memory and asserts
+the page props (tables, resources, navigation), the introspection endpoints,
+diff/migration JSON, create-table with and without apply, the DDL guard
+(non-loopback `403`, loopback and `builder.apply` allowed), YAML resource
+saving with loader reload, permission-key generation, the model endpoint and
+that the whole Builder is absent outside dev mode;
+`tests/admin_routes.rs` boots a Laravel application on
 SQLite in memory and asserts the Inertia JSON of the admin pages and every
 endpoint (create, validation `422`, read/write permission `403`, update,
 delete, bulk delete, nested `nestedform`/`repeater` errors, read-only

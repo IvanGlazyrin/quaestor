@@ -47,7 +47,10 @@ fn web(route: &mut Router) {
 (`GET|POST /admin/{resource}/{id}/{relation}`,
 `PUT|DELETE /admin/{resource}/{id}/{relation}/{relatedId}`), `POST /admin/upload` and
 `GET /_quaestor/uploads/{file}`, and attaches `HandleInertiaRequests` to the
-admin group. Mount the route file in the `web` group
+admin group. In dev mode (the schema loader's dev flag, `QUAESTOR_DEV` /
+`APP_DEBUG`) it also registers the Builder page (`GET /admin/builder`) and its
+API (`/admin/builder/tables|introspect|diff|migration|table|apply|resource|permissions|model`).
+Mount the route file in the `web` group
 (`routing.web(routes::web::routes)`) so sessions and CSRF protection are
 available, and provide the Inertia root view (`resources/views/app.html` with
 `{{ inertia }}`) plus the UI bundle and Vite manifest like any Laravel Rust
@@ -130,16 +133,42 @@ Configuration comes from the environment or from the builder:
   `modelCreate`, edit/update `manage` + `modelUpdate`, delete/bulk-delete
   `manage` + `modelDelete`, answering `403`; uploads scoped with
   `?resource=` require that resource's `manage`.
+- Builder (`src/builder.rs`, dev mode only, like the Go adapter):
+  - the `Builder` Inertia page (`GET /admin/builder`) with the introspected
+    tables, the loaded resource YAML (`resources`), the navigation tree,
+    `permissionKeys`, `pendingChanges`, `tab`, `baseUrl` and `environment`;
+  - database introspection (`GET /admin/builder/tables`,
+    `POST /admin/builder/introspect`) through the framework's schema
+    inspector (`pragma_table_list`/`pragma_table_xinfo` on SQLite,
+    `information_schema` on MySQL/PostgreSQL), in the Go adapter's
+    `TableInfo`/`DbColumnInfo`/`ForeignKeyInfo` JSON with normalized widget
+    types, primary keys and foreign keys;
+  - schema diff (`/diff`) and SQL generation (`/migration`) with validated,
+    quoted identifiers and a `postgres`/`mysql`/`sqlite` dialect (submitted,
+    else the connection driver, else PostgreSQL);
+  - create table (`/table`, `apply: true` runs it) and apply migration
+    (`/apply`): the client sends a schema diff, never raw SQL; executing DDL
+    requires a loopback client or the `builder.apply` permission;
+  - resource persistence (`/resource`): the validated resource is written to
+    `admin/resources/{name}.yaml` (YAML is the only store) and the loader is
+    reloaded, so the CRUD is immediately available; `/permissions` generates
+    the `view`/`manage` keys and `/model` a Rust model stub (`{name}.rs`).
 
 ## Not implemented yet
 
-The Builder, navigation beyond grouping resources, and deeper nested
-validation: nested widgets are validated one level, and database-backed rules
-(`unique`/`exists`) inside them are skipped - the Go and PHP engines do the
-same, because a child row's `unique` needs its own "except id" that the
-parent's `current_id` cannot stand in for. `unique`/`exists` on the top level
-are checked, but a concurrent insert can still race past them (put a unique
-index on the column).
+Navigation beyond grouping resources (a navigation config file or a custom
+navigation callback), and deeper nested validation: nested widgets are
+validated one level, and database-backed rules (`unique`/`exists`) inside
+them are skipped - the Go and PHP engines do the same, because a child row's
+`unique` needs its own "except id" that the parent's `current_id` cannot
+stand in for. `unique`/`exists` on the top level are checked, but a
+concurrent insert can still race past them (put a unique index on the
+column).
+
+Builder DDL depends on the database: an `alter_column` migration fails on
+SQLite, which has no `ALTER COLUMN` (the diff and the SQL preview still
+work); introspection, create table and apply work on SQLite, MySQL and
+PostgreSQL.
 
 Relation search folds case with `LOWER(CAST(..))` and escapes LIKE
 metacharacters, like Go; SQLite folds ASCII only, so non-ASCII text stays

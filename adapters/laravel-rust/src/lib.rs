@@ -45,6 +45,13 @@
 //! `contractVersion`, `navigation`, `permissions`, `currentUrl` and `adminUrl`
 //! with every page through [`HandleInertiaRequests`].
 //!
+//! In dev mode (the schema loader's dev flag, `QUAESTOR_DEV` / `APP_DEBUG`) it
+//! also registers the dev-only Builder page (`GET /admin/builder`) and its API
+//! (`/admin/builder/tables|introspect|diff|migration|table|apply|resource|permissions|model`,
+//! see [`builder`]): database introspection, schema diff, migration SQL
+//! generation and YAML resource persistence. Executing DDL requires a loopback
+//! client or the `builder.apply` permission.
+//!
 //! Every route enforces the resource's permission keys: reads require `view`
 //! and `modelView`, the create page and store require `manage` and
 //! `modelCreate`, edit and update `manage` and `modelUpdate`, delete and bulk
@@ -94,6 +101,7 @@
 //! | `QUAESTOR_UPLOAD_URL` | URL uploads are served from | `/_quaestor/uploads` |
 //! | `QUAESTOR_UPLOAD_PERMISSION` | Permission for unscoped uploads | none |
 
+pub mod builder;
 pub mod form;
 pub mod handlers;
 pub mod middleware;
@@ -545,6 +553,13 @@ impl Admin {
                     let admin = Arc::clone(&upload_admin);
                     async move { handlers::upload(admin, request).await }
                 });
+
+                // Builder: dev only, like the Go adapter's
+                // `RegisterBuilderRoutes`. Dev mode here is the schema
+                // loader's dev flag (QUAESTOR_DEV / APP_DEBUG).
+                if admin.loader().is_dev() {
+                    register_builder_routes(route, &admin);
+                }
             });
 
         // Uploaded files are served outside the admin prefix, as in the Go
@@ -561,6 +576,74 @@ impl Admin {
             );
         }
     }
+}
+
+/// Register the dev-only Builder page and API on the admin group.
+///
+/// The routes mirror the Go adapter's `RegisterBuilderRoutes`: the page and
+/// every endpoint exist only in dev mode, and DDL execution (apply,
+/// create-table with `apply`) additionally requires a loopback client or the
+/// `builder.apply` permission.
+fn register_builder_routes(route: &mut Router, admin: &Arc<Admin>) {
+    let page_admin = Arc::clone(admin);
+    route.get("/builder", move |request: Request| {
+        let admin = Arc::clone(&page_admin);
+        async move { builder::page(admin, request).await }
+    });
+
+    let tables_admin = Arc::clone(admin);
+    route.get("/builder/tables", move |request: Request| {
+        let admin = Arc::clone(&tables_admin);
+        async move { builder::tables_endpoint(admin, request).await }
+    });
+
+    let introspect_admin = Arc::clone(admin);
+    route.post("/builder/introspect", move |request: Request| {
+        let admin = Arc::clone(&introspect_admin);
+        async move { builder::introspect_endpoint(admin, request).await }
+    });
+
+    let diff_admin = Arc::clone(admin);
+    route.post("/builder/diff", move |request: Request| {
+        let admin = Arc::clone(&diff_admin);
+        async move { builder::diff_endpoint(admin, request).await }
+    });
+
+    let migration_admin = Arc::clone(admin);
+    route.post("/builder/migration", move |request: Request| {
+        let admin = Arc::clone(&migration_admin);
+        async move { builder::migration_endpoint(admin, request).await }
+    });
+
+    let table_admin = Arc::clone(admin);
+    route.post("/builder/table", move |request: Request| {
+        let admin = Arc::clone(&table_admin);
+        async move { builder::create_table_endpoint(admin, request).await }
+    });
+
+    let apply_admin = Arc::clone(admin);
+    route.post("/builder/apply", move |request: Request| {
+        let admin = Arc::clone(&apply_admin);
+        async move { builder::apply_endpoint(admin, request).await }
+    });
+
+    let resource_admin = Arc::clone(admin);
+    route.post("/builder/resource", move |request: Request| {
+        let admin = Arc::clone(&resource_admin);
+        async move { builder::save_resource_endpoint(admin, request).await }
+    });
+
+    let permissions_admin = Arc::clone(admin);
+    route.post("/builder/permissions", move |request: Request| {
+        let admin = Arc::clone(&permissions_admin);
+        async move { builder::permissions_endpoint(admin, request).await }
+    });
+
+    let model_admin = Arc::clone(admin);
+    route.post("/builder/model", move |request: Request| {
+        let admin = Arc::clone(&model_admin);
+        async move { builder::model_endpoint(admin, request).await }
+    });
 }
 
 /// Register the admin routes with the configuration from the environment.
