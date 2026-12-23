@@ -37,11 +37,13 @@ function avatarCell(value: unknown, col: ColumnSchema, record: ResourceRecord): 
     String(obj?.name ?? obj?.label ?? "") ||
     (src ? "" : raw) ||
     String(record.name ?? record.title ?? record.label ?? "");
-  const alt = name || String(col.label ?? col.name);
+  // A narrow server select may omit the name/title fields: fall back to the
+  // column label so the avatar still has a meaningful accessible name.
+  const display = name || String(col.label ?? col.name ?? "");
   return (
     <Avatar className="size-8">
-      {src ? <AvatarImage src={src} alt={alt} /> : null}
-      <AvatarFallback aria-label={alt}>{initialsOf(name)}</AvatarFallback>
+      {src ? <AvatarImage src={src} alt={display} /> : null}
+      <AvatarFallback aria-label={display}>{initialsOf(display)}</AvatarFallback>
     </Avatar>
   );
 }

@@ -55,6 +55,12 @@ describe("renderCell avatar", () => {
     render(<>{renderCell("Ada Lovelace", avatarCol, {})}</>);
     expect(screen.getByText("AL")).toBeInTheDocument();
   });
+
+  it("falls back to the column name when a narrow select omits the name fields", () => {
+    render(<>{renderCell("", avatarCol, {})}</>);
+    const fallback = screen.getByText("PH");
+    expect(fallback).toHaveAttribute("aria-label", "photo");
+  });
 });
 
 describe("renderCell link safety", () => {
