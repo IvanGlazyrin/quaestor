@@ -1,0 +1,84 @@
+resource: todos
+table: todos
+label: Todos
+permissions:
+  view: todos.view
+  manage: todos.manage
+  modelView: todos.view
+  modelCreate: todos.create
+  modelUpdate: todos.update
+  modelDelete: todos.delete
+list:
+  perPage: 2
+  columns:
+    - { name: id, label: ID, type: number, sortable: true }
+    - { name: title, label: Title, type: text, sortable: true }
+form:
+  fields:
+    title:
+      label: Title
+      type: text
+    tags:
+      label: Tags
+      type: relation
+      relationManager:
+        kind: belongsToMany
+        relatedTable: tags
+        labelField: name
+        valueField: id
+        pivotTable: todo_tag
+        pivotForeignKey: todo_id
+        pivotRelatedKey: tag_id
+        pivotFields:
+          - { name: amount, type: number }
+    comments:
+      label: Comments
+      type: relation
+      relationManager:
+        kind: morphMany
+        relatedTable: comments
+        foreignKey: commentable_id
+        morphName: commentable
+        labelField: body
+    project_id:
+      label: Project
+      type: relation
+      relationManager:
+        kind: belongsTo
+        relatedTable: projects
+        foreignKey: project_id
+        labelField: name
+    broken:
+      label: Broken
+      type: relation
+      relationManager:
+        kind: belongsToMany
+        relatedTable: missing_tags
+        pivotTable: todo_tag
+        pivotForeignKey: todo_id
+        pivotRelatedKey: tag_id
+    locked_tags:
+      label: Locked tags
+      type: relation
+      relationManager:
+        kind: belongsToMany
+        relatedTable: tags
+        labelField: name
+        valueField: id
+        pivotTable: todo_tag
+        pivotForeignKey: todo_id
+        pivotRelatedKey: tag_id
+        allowCreate: false
+        allowDetach: false
+    shared_comments:
+      label: Shared comments
+      type: relation
+      relationManager:
+        kind: morphToMany
+        relatedTable: comments
+        labelField: body
+        valueField: id
+        pivotTable: todo_comment
+        pivotForeignKey: todo_id
+        pivotRelatedKey: comment_id
+        morphName: commentable

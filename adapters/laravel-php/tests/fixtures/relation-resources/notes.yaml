@@ -1,0 +1,18 @@
+resource: notes
+table: notes
+label: Notes
+form:
+  fields:
+    body:
+      label: Body
+      type: text
+    subject:
+      label: Subject
+      type: relation
+      relationManager:
+        kind: morphTo
+        relatedTable: projects
+        foreignKey: subject_id
+        morphName: subject
+        model: App\Project
+        labelField: name

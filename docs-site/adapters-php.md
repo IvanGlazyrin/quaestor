@@ -12,15 +12,17 @@ implements the same `spec/inertia-contract.ts` as the Go adapter.
 
 ## What exists
 
-| Component                 | Responsibility                                                          |
-| ------------------------- | ----------------------------------------------------------------------- |
-| `SchemaLoader`            | load `admin/resources/*.yaml`, validate + normalize, build navigation   |
-| `AdminController`         | index / create / edit / store / update / destroy / bulk delete / upload |
-| `PermissionMiddleware`    | string-permission checks per action                                     |
-| `QueryBuilder`            | whitelisted, parameterized queries through Laravel's query builder      |
-| `Validation`              | Laravel-style rules from YAML, incl. `unique`/`exists` in nested rows   |
-| `AdminInstallCommand`     | scaffold resources / publish UI + views                                 |
-| `QuaestorServiceProvider` | package registration (config + views + routes + publish tags + assets)  |
+| Component                 | Responsibility                                                                                  |
+| ------------------------- | ----------------------------------------------------------------------------------------------- |
+| `SchemaLoader`            | load `admin/resources/*.yaml`, validate + normalize, build navigation                           |
+| `AdminController`         | index / create / edit / store / update / destroy / bulk delete / upload                         |
+| `RelationController`      | RelationManager JSON endpoints: attached + available, attach, pivot update, detach              |
+| `RelationRepository`      | relation reads/writes through Laravel's query builder (pivot joins, owner scopes, transactions) |
+| `PermissionMiddleware`    | string-permission checks per action                                                             |
+| `QueryBuilder`            | whitelisted, parameterized queries through Laravel's query builder                              |
+| `Validation`              | Laravel-style rules from YAML, incl. `unique`/`exists` in nested rows                           |
+| `AdminInstallCommand`     | scaffold resources / publish UI + views                                                         |
+| `QuaestorServiceProvider` | package registration (config + views + routes + publish tags + assets)                          |
 
 Configuration lives in `config/quaestor.php`.
 
@@ -77,8 +79,21 @@ Route::middleware(config('quaestor.middleware', ['web']))->prefix(config('quaest
     // PUT/PATCH {resource}/{id}, DELETE {resource}/{id},
     // POST {resource}/bulk-delete - "manage" plus the matching model* guard;
     // POST upload - "manage" only
+
+    // RelationManager endpoints ({relation} is the form field name):
+    Route::get('{resource}/{id}/{relation}', [RelationController::class, 'relationIndex'])
+        ->middleware([PermissionMiddleware::class . ':manage']);
+    // POST   {resource}/{id}/{relation}               - manage + modelCreate
+    // PUT    {resource}/{id}/{relation}/{relatedId}   - manage + modelUpdate
+    // DELETE {resource}/{id}/{relation}/{relatedId}   - manage + modelDelete
 });
 ```
+
+`{relation}` is constrained to an identifier (`[A-Za-z_][A-Za-z0-9_]*`, the
+field-name grammar) and `{relatedId}` to `[A-Za-z0-9_.\-]+` - numeric primary
+keys are the common case, which the resource-name pattern would reject. The
+static `GET {resource}/{id}/edit` route is registered before the relation
+wildcard, so it keeps winning.
 
 `PermissionMiddleware` allows an action whose resource declares no permission
 key, and checks a declared key through Laravel's `Gate`. A Gate error denies
@@ -161,6 +176,28 @@ non-selected field sees `undefined` (the cell may hide) and an avatar without
 a name shows `?`. Until the list engine requests referenced fields itself,
 declare them as (possibly `invisible: true`) `list.columns` or form fields.
 :::
+
+## Relation managers
+
+A form field of `type: relation` with a `relationManager` block gets relation management in the UI. The widget talks to JSON endpoints (not Inertia), with `{relation}` = field name and `{relatedId}` = the addressed record id:
+
+```text
+GET    {base}/{resource}/{id}/{relation}                -> { attached, available }
+POST   {base}/{resource}/{id}/{relation}                -> attach ids / create related
+PUT    {base}/{resource}/{id}/{relation}/{relatedId}    -> pivot / related update
+DELETE {base}/{resource}/{id}/{relation}/{relatedId}    -> detach / remove related
+```
+
+What it supports, mirroring the Go adapter's `relation_repository.go`:
+
+- **Kinds:** `belongsToMany` / `morphToMany` (pivot `JOIN`; pivot fields are returned inside `_pivot`), `hasMany` / `hasOne` / `morphMany` (children by FK and morph type), `belongsTo` / `morphTo` (the owner's FK / polymorphic pair).
+- **Paging and search:** `page` / `perPage` page attached and available with one offset; the default is 50 rows, `perPage` is capped at 200. `q` filters available options by a case-insensitive substring of label or value (parameterized `LIKE ... ESCAPE '!'`).
+- **Writes:** `POST {attach: [...], pivot: {...}}` attaches, `POST {data: {...}}` creates a related record, `PUT {pivot: {...}}` updates pivot columns of an attached row, `PUT {data: {...}}` updates the related record, `DELETE` detaches a pivot row or removes an owned child. Attach loops, pivot writes and deletes run in one transaction; a failed write is a 400.
+- **Permissions:** `GET` requires `manage`; `POST` adds `modelCreate`, `PUT` `modelUpdate`, `DELETE` `modelDelete` - the same route guards as the Go reference. `allowCreate: false` / `allowDetach: false` are enforced server-side with a 403.
+- **Props:** on the edit page `relationManagers` carries `{attached, available}` for every relation field, keyed by field name, so the widget opens without an extra request. Query errors degrade to empty lists, like Go.
+- **Errors:** unknown resource or relation 404; malformed payload 400; missing permission 403.
+
+Pivot values of structured fields (repeater, taglist, ...) are stored as JSON text and decoded on read, the same as record columns. A table or column named by the relation metadata must be a valid identifier; otherwise the request fails instead of reaching SQL.
 
 ## Root view and assets
 
@@ -248,8 +285,8 @@ Partial. It does not yet reach Go-adapter parity:
 
 - no authentication middleware is shipped: the route group is configurable
   (`middleware`), add `auth` in production;
-- no RelationController / RelationManager endpoints;
-- no relation synchronization in form saving;
+- no relation synchronization in form saving: multiple relation fields are
+  managed through the RelationManager endpoints, not written by `store`/`update`;
 - no Builder;
 - no Vite integration - the package serves its prebuilt bundle; a Vite app
   overrides the root view (see above);

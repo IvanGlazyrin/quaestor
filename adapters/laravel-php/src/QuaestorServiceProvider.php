@@ -10,6 +10,16 @@ class QuaestorServiceProvider extends ServiceProvider
     /** Resource names SchemaLoader accepts (see SchemaLoader::validate). */
     public const RESOURCE_PATTERN = '[A-Za-z_][A-Za-z0-9_]*';
 
+    /** Relation field names: the same identifier grammar as resource names. */
+    public const RELATION_PATTERN = '[A-Za-z_][A-Za-z0-9_]*';
+
+    /**
+     * Related record ids in the URL: numeric ids, UUIDs and value-field codes.
+     * A superset of RESOURCE_PATTERN, which rejects a leading digit - the
+     * common case is a numeric primary key.
+     */
+    public const RELATED_ID_PATTERN = '[A-Za-z0-9_.\-]+';
+
     /** Default admin route prefix when the config is missing or invalid. */
     public const DEFAULT_BASE_URL = '/admin';
 
@@ -142,13 +152,15 @@ class QuaestorServiceProvider extends ServiceProvider
      * Ordered admin route table. Static URIs MUST come before the {resource}
      * wildcard: Laravel matches routes in registration order, so `POST
      * {resource}` would swallow `POST upload` and `GET {resource}` would
-     * swallow `GET builder` if the wildcard were registered first.
+     * swallow `GET builder` if the wildcard were registered first. The same
+     * rule puts `GET {resource}/{id}/edit` before the `{id}/{relation}`
+     * wildcard.
      *
      * Every listed permission must pass (they are registered as stacked
      * PermissionMiddleware), mirroring the Go adapter's
      * RequireManage(RequireModel(...)) wrapping of mutation routes.
      *
-     * @return list<array{method:string, uri:string, action:string, permissions:list<string>}>
+     * @return list<array{method:string, uri:string, action:string, permissions:list<string>, wheres?:array<string,string>}>
      */
     public static function routes(bool $dev): array
     {
@@ -168,6 +180,14 @@ class QuaestorServiceProvider extends ServiceProvider
             ['method' => 'patch', 'uri' => '{resource}/{id}', 'action' => 'update', 'permissions' => ['manage', 'modelUpdate']],
             ['method' => 'delete', 'uri' => '{resource}/{id}', 'action' => 'destroy', 'permissions' => ['manage', 'modelDelete']],
             ['method' => 'post', 'uri' => '{resource}/bulk-delete', 'action' => 'bulkDelete', 'permissions' => ['manage', 'modelDelete']],
+            // RelationManager endpoints (the Go adapter's relation routes).
+            // GET {id}/edit is registered above, so it wins over the
+            // GET {id}/{relation} wildcard; {relation} and {relatedId} are
+            // constrained by registerRoutes().
+            ['method' => 'get', 'uri' => '{resource}/{id}/{relation}', 'action' => 'relationIndex', 'permissions' => ['manage'], 'wheres' => ['relation' => self::RELATION_PATTERN]],
+            ['method' => 'post', 'uri' => '{resource}/{id}/{relation}', 'action' => 'relationStore', 'permissions' => ['manage', 'modelCreate'], 'wheres' => ['relation' => self::RELATION_PATTERN]],
+            ['method' => 'put', 'uri' => '{resource}/{id}/{relation}/{relatedId}', 'action' => 'relationUpdate', 'permissions' => ['manage', 'modelUpdate'], 'wheres' => ['relation' => self::RELATION_PATTERN, 'relatedId' => self::RELATED_ID_PATTERN]],
+            ['method' => 'delete', 'uri' => '{resource}/{id}/{relation}/{relatedId}', 'action' => 'relationDestroy', 'permissions' => ['manage', 'modelDelete'], 'wheres' => ['relation' => self::RELATION_PATTERN, 'relatedId' => self::RELATED_ID_PATTERN]],
         ]);
     }
 
@@ -187,6 +207,9 @@ class QuaestorServiceProvider extends ServiceProvider
         Route::middleware($middleware)->prefix($base)->group(function () use ($dev) {
             foreach (self::routes($dev) as $r) {
                 $route = Route::{$r['method']}($r['uri'], $this->handler($r['action']));
+                foreach ($r['wheres'] ?? [] as $name => $pattern) {
+                    $route->where($name, $pattern);
+                }
                 foreach ($r['permissions'] as $permission) {
                     $route->middleware(PermissionMiddleware::class . ':' . $permission);
                 }
@@ -219,6 +242,10 @@ class QuaestorServiceProvider extends ServiceProvider
                 'environment' => $this->app->environment(),
                 'tables' => [],
             ]));
+        }
+
+        if (str_starts_with($action, 'relation')) {
+            return [RelationController::class, $action];
         }
 
         return [AdminController::class, $action];

@@ -11,6 +11,8 @@ implementation; this adapter covers a subset of it.
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `SchemaLoader`            | Load `admin/resources/*.yaml`, normalize October aliases, cache (dev mode re-scans), build navigation                                                                                                                                   |
 | `AdminController`         | `index` / `create` / `edit` / `store` / `update` / `destroy` / `bulkDelete` / `upload`, rendering Inertia `ResourceIndex` / `ResourceForm`                                                                                              |
+| `RelationController`      | `relationIndex` / `relationStore` / `relationUpdate` / `relationDestroy`: JSON `{attached, available}` endpoints for RelationManager form fields                                                                                       |
+| `RelationRepository`      | Relation reads and writes on Laravel's query builder: pivot joins with `_pivot`, owner-scoped children, belongsTo/morphTo pairs, paging/search, transactional attaches                                                                    |
 | `PermissionMiddleware`    | Per-action string permission keys checked through Laravel's `Gate`                                                                                                                                                                      |
 | `QueryBuilder`            | Whitelisted list reads through Laravel's query builder (driver-quoted identifiers, schema columns only, no `SELECT *`), parameterized filters/sorts; the same field whitelist for writes, with empty never-read widget defaults dropped |
 | `Validation`              | Server-side subset of Laravel-style `rules` (`required`, `max`, `min`, `numeric`, `integer`, `boolean`, `email`, `in`, `not_in`)                                                                                                        |
@@ -34,7 +36,9 @@ Configuration lives in `config/quaestor.php` and is publishable with
   checks that `resource`, `table` and `label` are present and that
   `resource`/`table` are valid identifiers. The full JSON schema is not
   enforced.
-- **No RelationManager / relation endpoints, no relation synchronization.**
+- **No relation synchronization in form saving.** Multiple relation fields
+  are not written by `store`/`update`; manage them through the
+  RelationManager endpoints (see [Relation managers](#relation-managers)).
 - **No Builder.** In `local`/`development` a dev-only `GET {base}/builder`
   route renders an empty `Builder` page (`tables: []`); it has no backing
   functionality.
@@ -63,6 +67,39 @@ files (the same bundle `vendor:publish` would copy to `public/vendor`), so the
 route deliberately stays outside the `web` group: it carries no authorization,
 and sessions, cookies and CSRF tokens add nothing for a GET-only static file
 handler.
+
+## Relation managers
+
+A form field of `type: relation` with a `relationManager` block gets October
+style relation management, mirroring the Go adapter. The UI talks to these
+JSON endpoints directly (not through Inertia); `{relation}` is the field name:
+
+| Method | URI                                          | Permissions                     |
+| ------ | -------------------------------------------- | ------------------------------- |
+| GET    | `{resource}/{id}/{relation}`                  | `manage`                        |
+| POST   | `{resource}/{id}/{relation}`                  | `manage` + `modelCreate`         |
+| PUT    | `{resource}/{id}/{relation}/{relatedId}`      | `manage` + `modelUpdate`         |
+| DELETE | `{resource}/{id}/{relation}/{relatedId}`      | `manage` + `modelDelete`         |
+
+`GET` returns `{attached: [...], available: [...]}` (available is empty for
+non-pivot kinds). `page` / `perPage` page both lists with one offset
+(default 50, capped at 200) and `q` filters available options by a
+case-insensitive substring of their label or value.
+
+Supported relation kinds: `belongsToMany` and `morphToMany` (pivot join, pivot
+fields returned as `_pivot`), `hasMany`, `hasOne`, `morphMany` (children by FK
+and morph type), `belongsTo` and `morphTo` (the owner's FK / polymorphic pair).
+`POST` attaches ids (`{attach: ["1","2"], pivot: {...}}`) or creates a related
+record (`{data: {...}}`); `PUT` updates pivot columns (`{pivot: {...}}`) or the
+related record (`{data: {...}}`); `DELETE` detaches a pivot row or removes the
+owned related record. Attach loops, pivot writes and deletes run in a
+transaction. `allowCreate: false` / `allowDetach: false` are enforced
+server-side (403), not just hidden in the UI.
+
+On the edit page the form props carry `relationManagers`: the `{attached,
+available}` data of every relation field, keyed by field name, so the widget
+opens without a round trip. An unknown resource or relation is a 404, a
+malformed payload a 400.
 
 ## Root view
 
@@ -140,8 +177,10 @@ segment, or from `?resource=` for upload-style routes that have none.
   `create` and `store` require `modelCreate`, `edit` and `update`
   (PUT/PATCH) `modelUpdate`, `destroy` and `bulk-delete` `modelDelete` - the
   same wrapping as the Go adapter's `RequireManage(RequireModel(...))`.
-  `canCreate` / `canUpdate` / `canDelete` in the Inertia props only hide UI
-  controls; the route is the server-side guard.
+  Relation endpoints follow the same rule: `GET {id}/{relation}` needs
+  `manage`, `POST` adds `modelCreate`, `PUT` `modelUpdate` and `DELETE`
+  `modelDelete`. `canCreate` / `canUpdate` / `canDelete` in the Inertia props
+  only hide UI controls; the route is the server-side guard.
 
 ## Uploads
 

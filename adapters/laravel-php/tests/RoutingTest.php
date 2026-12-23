@@ -74,4 +74,35 @@ assert(preg_match($pattern, 'foo/bar') === 0);
 assert(preg_match($pattern, 'foo.bar') === 0);
 assert(preg_match($pattern, '') === 0);
 
+/*
+ * Relation endpoints. GET {id}/edit is a static 3-segment URI registered
+ * before GET {id}/{relation}: Laravel matches in order, so edit must keep
+ * winning over the relation wildcard. Writes stack manage + the October
+ * model* key, exactly like the Go reference's route table.
+ */
+assert($position('get', '{resource}/{id}/edit') < $position('get', '{resource}/{id}/{relation}'), 'GET edit must precede GET relation');
+$relationRoutes = [
+    ['get', '{resource}/{id}/{relation}', ['manage']],
+    ['post', '{resource}/{id}/{relation}', ['manage', 'modelCreate']],
+    ['put', '{resource}/{id}/{relation}/{relatedId}', ['manage', 'modelUpdate']],
+    ['delete', '{resource}/{id}/{relation}/{relatedId}', ['manage', 'modelDelete']],
+];
+foreach ($relationRoutes as [$method, $uri, $permissions]) {
+    $i = $position($method, $uri);
+    assert($i !== -1, "relation route $method $uri must exist");
+    assert($routes[$i]['permissions'] === $permissions, "relation route $method $uri permissions");
+}
+
+// URL segments are constrained: relation names are identifiers, related ids
+// also accept numeric primary keys.
+$relationPattern = '/^' . QuaestorServiceProvider::RELATION_PATTERN . '$/';
+assert(preg_match($relationPattern, 'tags') === 1);
+assert(preg_match($relationPattern, '2') === 0);
+assert(preg_match($relationPattern, '..') === 0);
+$relatedIdPattern = '/^' . QuaestorServiceProvider::RELATED_ID_PATTERN . '$/';
+assert(preg_match($relatedIdPattern, '15') === 1, 'numeric ids are the common case');
+assert(preg_match($relatedIdPattern, 'P1') === 1);
+assert(preg_match($relatedIdPattern, 'a/b') === 0);
+assert(preg_match($relatedIdPattern, '..%2Fconfig') === 0);
+
 echo "OK\n";

@@ -226,7 +226,7 @@ class AdminController
 
     private function formProps(Request $r, array $res, ?array $record, string $mode, string $submitUrl, string $method): array
     {
-        return [
+        $props = [
             'resource' => $res,
             'mode' => $mode,
             'record' => $record,
@@ -239,5 +239,45 @@ class AdminController
             'canCreate' => $mode === 'create' && $this->canDo($res, 'create'),
             'canUpdate' => $mode === 'edit' && $this->canDo($res, 'update'),
         ];
+        // Same as the Go adapter: a saved record preloads the data of every
+        // RelationManager field, keyed by field name.
+        if ($mode === 'edit' && is_array($record) && isset($record['id'])) {
+            $props['relationManagers'] = $this->relationManagers($res, (string) $record['id']);
+        }
+
+        return $props;
+    }
+
+    /**
+     * Preloaded RelationManager data (attached + available) for every
+     * relation field of a saved record. Errors degrade to an empty
+     * {attached, available} entry so the form page still renders (the Go
+     * adapter does the same).
+     *
+     * @return array<string,array{attached:list<array<string,mixed>>,available:list<array{value:mixed,label:string}>}>
+     */
+    private function relationManagers(array $res, string $ownerId): array
+    {
+        $repo = new RelationRepository();
+        $out = [];
+        foreach (QueryBuilder::flattenFields($res['form'] ?? null) as $name => $field) {
+            $manager = is_array($field) ? ($field['relationManager'] ?? null) : null;
+            if (! is_array($manager) || $manager === []) {
+                continue;
+            }
+            $related = null;
+            $relatedName = $manager['resource'] ?? null;
+            if (is_string($relatedName) && $relatedName !== '') {
+                $related = $this->loader->get($relatedName);
+            }
+            $rc = new RelationContext($manager, $res, $ownerId, $related);
+            try {
+                $out[$name] = ['attached' => $repo->related($rc), 'available' => $repo->available($rc)];
+            } catch (\Throwable) {
+                $out[$name] = ['attached' => [], 'available' => []];
+            }
+        }
+
+        return $out;
     }
 }
