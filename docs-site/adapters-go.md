@@ -116,6 +116,128 @@ mount Quaestor outside that middleware group, or align the versions
 (`Adapter.InertiaVersion` with the middleware's version) and keep exactly one
 source of shared props and root view.
 
+The [`laravel` submodule](#laravel-go-package) below does the first
+automatically: it excludes `inertia.Middleware` from the routes it registers.
+
+## Laravel Go package
+
+`adapters/laravel-go/laravel` is a nested Go module
+(`github.com/IvanGlazyrin/quaestor/adapters/laravel-go/laravel`, package name
+`quaestor`) that installs the whole adapter as a first-class
+[`laravel.Package`](https://pkg.go.dev/go.laravel.com): `quaestor.New()`
+implements `Register(*laravel.Registrar) error` and mounts everything from
+`bootstrap/app.go`, so an application no longer wires routes by hand.
+
+```go
+// bootstrap/app.go
+package bootstrap
+
+import (
+	"context"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/auth"
+	"go.laravel.com/config"
+
+	"app/models"
+	"app/policies"
+	quaestor "github.com/IvanGlazyrin/quaestor/adapters/laravel-go/laravel"
+)
+
+func Options() laravel.Options {
+	return laravel.Options{
+		Packages: []laravel.Package{
+			quaestor.New(func(o *quaestor.Options) {
+				o.ResourceDir = "admin/resources"
+				o.Authorize = func(ctx context.Context, key string) error {
+					return auth.Authorize(ctx, policies.Quaestor(key))
+				}
+			}),
+		},
+		Middleware: func(m *laravel.Middleware, _ *config.Config) {
+			m.Web.Append(auth.Session[models.User]{})
+		},
+	}
+}
+```
+
+The package registers the admin routes in the **web** group (so sessions,
+CSRF, authentication and flash are the application's own), serves the embedded
+UI through `app.Assets("quaestor", fs)` at `/vendor/quaestor/`, and mounts the
+upload tree at `/_quaestor/uploads/{file}`.
+
+### Options
+
+| Option                | Default                 | Purpose                                                                                                                                                                                               |
+| --------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Adapter`             | built per database pool | A pre-built `laravelgo.Adapter` from the parent module. When nil, the package builds one from the application's database connection (`db.From(ctx).Pool()`) and `ResourceDir`.                        |
+| `BaseURL`             | `/admin`                | Admin route prefix (`QUAESTOR_BASE_URL`). Must not be `/`.                                                                                                                                            |
+| `ResourceDir`         | `admin/resources`       | Resource YAML directory (`QUAESTOR_RESOURCE_DIR`), resolved against `APP_BASE_PATH`. A missing directory is an empty panel; invalid YAML stops startup.                                               |
+| `Env`                 | `APP_ENV`               | Adapter environment: `local`/`development` serve the Builder and allow every permission when no bridge is set.                                                                                        |
+| `InertiaVersion`      | adapter's (`"1"`)       | Asset version in Quaestor pages. Bump it when the embedded UI changes. It is not meant to match Laravel's Inertia version: a mismatch makes cross-stack Inertia visits fall back to a full page load. |
+| `AssetNamespace`      | `quaestor`              | `app.Assets` namespace, so the UI lives at `/vendor/quaestor/`.                                                                                                                                       |
+| `AssetURL`            | `/vendor/<namespace>`   | Public asset base; a custom local path is mounted through the adapter, an absolute URL is not mounted.                                                                                                |
+| `Dialect`             | from the connection     | SQL dialect for the built adapter (PostgreSQL, MySQL/MariaDB; SQLite uses the adapter's MySQL-compatible path).                                                                                       |
+| `Perms` / `Authorize` | see below               | Permission bridges.                                                                                                                                                                                   |
+| `Permissions`         | -                       | Granted permission keys exposed to the UI.                                                                                                                                                            |
+| `FlashKeys`           | `["status"]`            | Session keys shown as Quaestor flash data; `[]string{}` disables the bridge.                                                                                                                          |
+
+Everything else (`Hooks`, uploads, `Navigation`, `Branding`, `Locale`, ...)
+belongs to the adapter: pass it through `Adapter` when you need those fields.
+
+### Permissions
+
+The adapter asks a `PermissionChecker` for each resource permission key
+(`view`/`manage` and October `model*` keys). The package answers, in order:
+
+1. `Options.Perms` - the application decides with the request in hand; its
+   context carries the Laravel auth guard, so it may call `auth.User`,
+   `auth.Can` or `r.User`.
+2. `Options.Authorize` - policies decide; `nil` allows, a `*auth.Denial`
+   (`auth.Allow`/`auth.Deny`) denies, any other error denies and is reported.
+3. `local`/`development` - allow, matching the adapter's own default.
+4. Otherwise - allow authenticated users only (`auth.ID(ctx) != ""`).
+
+Rule 4 is a real check, but a weak one: mount the panel behind
+`auth.Session` and add `Authorize` (or `Perms`) for per-key authorization.
+
+```go
+o.Authorize = func(ctx context.Context, key string) error {
+	return auth.Authorize(ctx, policies.Quaestor(key))
+}
+```
+
+### Inertia, CSRF and flash
+
+- **One Inertia stack.** Quaestor renders its own Inertia pages, so the
+  package registers its routes with
+  `route.Prefix(base).Without(inertia.Middleware{})`. Do not re-add Laravel's
+  `inertia.Middleware` to those routes: the two stacks disagree about the asset
+  version and each `409` sends the client to the other stack's version.
+  Navigate between the two panels with plain `<a href>` links (or accept one
+  full-page reload per cross-stack Inertia visit): the `409 X-Inertia-Location`
+  answer is what loads the other UI bundle, and it is not a loop because a full
+  visit no longer sends `X-Inertia`. Align
+  `InertiaVersion` with Laravel's only if the host application really
+  registers Quaestor's page components in its own Inertia client - otherwise a
+  matching version makes the host client try to render `ResourceIndex` and
+  fail.
+- **CSRF stays on.** The embedded UI sends `X-XSRF-TOKEN` from the
+  `XSRF-TOKEN` cookie that `ValidateCSRFToken` sets, so mutations pass without
+  disabling CSRF. Non-browser clients need the token or a same-origin
+  `Sec-Fetch-Site` header. The adapter's own same-origin guard also stays on
+  (`DisableSameOrigin` opts out). A manual mount outside Laravel's web group
+  has neither, which is why `ADMIN_SETUP.md`-style wiring disables CSRF; with
+  this package, don't.
+- **Two flash systems.** Quaestor pages show the adapter's one-time
+  `quaestor_flash` cookie, not Laravel's Inertia flash (`inertia.Flash` writes
+  session data that only `inertia.Middleware` renders). The package bridges
+  the session's `status` key (configurable with `FlashKeys`) into Quaestor
+  flash, so `web.Redirect(...)` after flashing `status` works as usual. For
+  other keys, add them to `FlashKeys`; the adapter's `SetFlash` helper takes an
+  `http.ResponseWriter`, so it fits standard middleware rather than Laravel
+  handlers.
+
 ## Diagnostics
 
 `Env` decides how much detail leaves the process:

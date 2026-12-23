@@ -45,9 +45,17 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: adapters/laravel-go/go.mod
-          cache-dependency-path: adapters/laravel-go/go.sum
+          cache-dependency-path: |
+            adapters/laravel-go/go.sum
+            adapters/laravel-go/laravel/go.sum
       - run: go test -race ./...
       - run: go vet ./...
+      - name: Laravel Go package module (nested)
+        working-directory: adapters/laravel-go/laravel
+        run: |
+          go build ./...
+          go vet ./...
+          go test ./...
 
   php:
     name: PHP adapter (assert tests)

@@ -71,6 +71,9 @@ route.Handle("/_quaestor/assets/{path...}", adapter.Handler())
 route.Handle("/_quaestor/uploads/{path...}", adapter.Handler())
 ```
 
+The [`laravel` submodule](#laravel-go-package) does these mounts (and more) for
+you when you install it as a `laravel.Package`.
+
 Keep `AssetURL` / `UploadURL` outside `BaseURL`. Moving them under `/admin`
 overlaps the `/admin/{resource}/{action}` patterns and `ServeMux` panics at
 registration.
@@ -94,6 +97,28 @@ the asset version: each `409` sends the client to the other stack's version and
 the page reloads forever. Mount Quaestor outside that middleware group, or set
 `Adapter.InertiaVersion` to the middleware's version and keep exactly one source
 of shared props and root view.
+
+## Laravel Go package
+
+`laravel/` is a nested module (`github.com/IvanGlazyrin/quaestor/adapters/laravel-go/laravel`,
+package `quaestor`) that installs the adapter as a first-class `laravel.Package`:
+
+```go
+Packages: []laravel.Package{
+	quaestor.New(func(o *quaestor.Options) {
+		o.Authorize = func(ctx context.Context, key string) error {
+			return auth.Authorize(ctx, policies.Quaestor(key))
+		}
+	}),
+},
+```
+
+It mounts the admin routes in the web group (excluding Laravel's
+`inertia.Middleware` on purpose), serves the UI with
+`app.Assets("quaestor", fs)` at `/vendor/quaestor/`, and bridges Laravel's
+authenticated user to the adapter's permission checks. The full option list and
+the CSRF/Inertia/Perms/flash caveats are in
+[docs-site/adapters-go.md](../../docs-site/adapters-go.md#laravel-go-package).
 
 ## CSRF and the same-origin guard
 
