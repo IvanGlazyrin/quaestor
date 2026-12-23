@@ -42,9 +42,11 @@ fn web(route: &mut Router) {
 
 `Admin::routes` registers `GET /admin/{resource}`, `GET /admin/{resource}/create`,
 `GET /admin/{resource}/{id}/edit`, `POST /admin/{resource}`,
-`PUT|PATCH /admin/{resource}/{id}` and `DELETE /admin/{resource}/{id}`, and
-attaches `HandleInertiaRequests` to them. Mount the route file in the `web`
-group (`routing.web(routes::web::routes)`) so sessions and CSRF protection are
+`PUT|PATCH /admin/{resource}/{id}`, `DELETE /admin/{resource}/{id}`,
+`POST /admin/{resource}/bulk-delete`, `POST /admin/upload` and
+`GET /_quaestor/uploads/{file}`, and attaches `HandleInertiaRequests` to the
+admin group. Mount the route file in the `web` group
+(`routing.web(routes::web::routes)`) so sessions and CSRF protection are
 available, and provide the Inertia root view (`resources/views/app.html` with
 `{{ inertia }}`) plus the UI bundle and Vite manifest like any Laravel Rust
 Inertia application.
@@ -59,6 +61,10 @@ Configuration comes from the environment or from the builder:
 | `QUAESTOR_PER_PAGE_CAP`      | Maximum `perPage`                            | `500`              |
 | `QUAESTOR_PERMISSIONS`       | Comma-separated granted permission keys      | none               |
 | `QUAESTOR_ASSET_VERSION`     | Inertia asset version override               | Vite manifest hash |
+| `QUAESTOR_UPLOAD_DISK`       | Storage disk for uploads                     | default disk       |
+| `QUAESTOR_UPLOAD_DIR`        | Directory on that disk                       | `uploads`          |
+| `QUAESTOR_UPLOAD_URL`        | URL uploads are served from                  | `/_quaestor/uploads` |
+| `QUAESTOR_UPLOAD_PERMISSION` | Permission for unscoped uploads              | none               |
 
 ## What is implemented
 
@@ -68,32 +74,44 @@ Configuration comes from the environment or from the builder:
   `contractVersion` (1), `navigation`, `permissions`, `currentUrl`, `adminUrl`.
 - Handlers return `laravel::inertia::Page` for `ResourceIndex` and
   `ResourceForm`, with props matching the contract (`resource`, `records`,
-  `query`, `baseUrl`, `canView`, `canManage`, ...).
+  `query`, `baseUrl`, `canView`, `canManage`, `canCreate`, `canUpdate`,
+  `canDelete`, ...).
 - List queries on Laravel's query builder: whitelisted sort/filters, bound
   values, `defaultSort`, capped `perPage`, count + page fetch, records decoded
   to JSON.
-- Write endpoints: `POST` store, `PUT|PATCH` update and `DELETE` destroy on the
-  query builder (`insert`/`update`/`delete` with `Values::set` and bound
-  parameters). Submitted data is validated against the field `rules` strings -
-  the shared subset from `spec/rule-vectors.md` (the Rust engine passes the
-  whole 198-vector fixture) plus `unique`/`exists` on the database - and only
+- Write endpoints: `POST` store, `PUT|PATCH` update, `DELETE` destroy and
+  `POST .../bulk-delete` on the query builder (`insert`/`update`/`delete` with
+  `Values::set`, bound parameters and `is_in` for selected ids). Submitted data
+  is validated against the field `rules` strings - the shared subset from
+  `spec/rule-vectors.md` (the Rust engine passes the whole 198-vector fixture)
+  plus `unique`/`exists` on the database - including `nestedform`/`repeater`
+  children (`field.child`, `field.index.child`, `minItems`/`maxItems`), and only
   whitelisted columns are written: read-only, disabled and display-only fields
   never, and an empty password/hidden widget value is skipped so an untouched
-  input cannot erase a stored secret.
+  input cannot erase a stored secret. On create, read-only fields' schema
+  `default`s are applied server-side (HTTP values for them are dropped first).
 - Validation failures answer `422` with `{ "errors": { field: message } }`; a
   successful mutation answers `303` to the resource list with an Inertia flash
   message (`laravel::inertia::flash`, overridable through
   `customMessages.flashCreate`/`flashUpdate`/`flashDelete`).
+- Uploads over the framework's file storage (`laravel::storage`):
+  `POST /admin/upload` stores one multipart file (`UploadedFile::store`) and
+  answers `{url, path, name, size, disk}`; `GET /_quaestor/uploads/{file}`
+  serves it with `FileResponse` (content type, `nosniff`, sandboxing CSP,
+  ranges, `HEAD`).
 - String permission keys (`view`, `manage`, `modelCreate`, ...), with `*`
-  granting everything. Write routes enforce `create`/`update`/`delete`
-  (`modelCreate`/`modelUpdate`/`modelDelete`, falling back to `manage`) and
-  answer `403`; read routes still only report `can*` props.
+  granting everything and undeclared keys open. Every route enforces them like
+  the Go adapter: reads `view` + `modelView`, create page/store `manage` +
+  `modelCreate`, edit/update `manage` + `modelUpdate`, delete/bulk-delete
+  `manage` + `modelDelete`, answering `403`; uploads scoped with
+  `?resource=` require that resource's `manage`.
 
 ## Not implemented yet
 
-Uploads, bulk actions, relation managers, the Builder, read-route permission
-enforcement, nested form validation, and UI asset embedding (the old
-`rust-embed` over a non-existent `ui/dist` was removed; serve the built UI from
-`public/`).
+Relation managers, the Builder, navigation beyond grouping resources,
+field-level upload checks (`accept`/`maxSize`), deeper nested validation
+(one level, no database rules inside nested widgets), and UI asset embedding
+(the old `rust-embed` over a non-existent `ui/dist` was removed; serve the
+built UI from `public/`).
 
 The Go adapter remains the reference implementation.

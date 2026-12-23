@@ -65,7 +65,11 @@ pub fn flatten_fields(form: Option<&FormSchema>) -> IndexMap<String, FieldSchema
 /// `required`, `hiddenOnCreate`, ...). `true`/`1`/`"true"`/`"1"` all count.
 #[must_use]
 pub fn field_flag(field: &FieldSchema, name: &str) -> bool {
-    field.extra.get(name).is_some_and(|value| match value {
+    flag(&field.extra, name)
+}
+
+fn flag(extra: &BTreeMap<String, Json>, name: &str) -> bool {
+    extra.get(name).is_some_and(|value| match value {
         Json::Bool(flag) => *flag,
         Json::Number(number) => number.as_i64().is_some_and(|number| number != 0),
         Json::String(text) => matches!(
@@ -115,6 +119,51 @@ pub fn visible_in(field: &FieldSchema, mode: SaveMode) -> bool {
             !field_flag(field, "hiddenOnUpdate") && !field_flag(field, "createOnly")
         }
     }
+}
+
+/// The nested field definitions of a `nestedform` or `repeater` field: the
+/// `form:` map inside the field's pass-through keys.
+#[must_use]
+pub fn nested_fields(field: &FieldSchema) -> IndexMap<String, FieldSchema> {
+    field
+        .extra
+        .get("form")
+        .and_then(|form| serde_json::from_value(form.clone()).ok())
+        .unwrap_or_default()
+}
+
+/// A repeater's `minItems`/`maxItems` limit, when the schema sets one.
+#[must_use]
+pub fn item_limit(field: &FieldSchema, name: &str) -> Option<usize> {
+    field
+        .extra
+        .get(name)
+        .and_then(Json::as_u64)
+        .and_then(|limit| usize::try_from(limit).ok())
+}
+
+/// Schema defaults of read-only fields for a create.
+///
+/// October persists read-only fields, but this adapter never accepts them from
+/// HTTP: their value is server-owned, so the schema `default` is applied on
+/// create. Disabled/hidden fields and non-data widgets are left out.
+#[must_use]
+pub fn readonly_defaults(resource: &Resource) -> BTreeMap<String, Json> {
+    let mut out = BTreeMap::new();
+    for (name, field) in flatten_fields(resource.form.as_ref()) {
+        if !is_readonly(&field)
+            || is_disabled(&field)
+            || is_hidden(&field)
+            || NON_DATA_WIDGETS.contains(&field.field_type.as_str())
+            || !visible_in(&field, SaveMode::Create)
+        {
+            continue;
+        }
+        if let Some(default) = &field.default {
+            out.insert(name, default.clone());
+        }
+    }
+    out
 }
 
 /// The rules a field validates with: its `rules` string plus `required` when
@@ -383,5 +432,57 @@ form:
             bind_value(&serde_json::json!([1, 2])),
             Value::Json(Some(_))
         ));
+    }
+
+    #[test]
+    fn reads_nested_field_definitions_and_item_limits() {
+        let field: FieldSchema = serde_yaml_ng::from_str(
+            r#"
+type: repeater
+minItems: 1
+maxItems: 3
+form:
+  qty: { type: number, rules: "required" }
+  note: { type: text }
+"#,
+        )
+        .unwrap();
+        let nested = nested_fields(&field);
+        assert_eq!(nested.len(), 2);
+        assert_eq!(nested["qty"].field_type, "number");
+        assert_eq!(nested["qty"].rules.as_deref(), Some("required"));
+        assert_eq!(item_limit(&field, "minItems"), Some(1));
+        assert_eq!(item_limit(&field, "maxItems"), Some(3));
+        assert_eq!(item_limit(&field, "missing"), None);
+
+        let plain: FieldSchema = serde_yaml_ng::from_str("type: text").unwrap();
+        assert!(nested_fields(&plain).is_empty());
+    }
+
+    #[test]
+    fn readonly_defaults_only_cover_visible_server_owned_fields() {
+        let resource: Resource = serde_yaml_ng::from_str(
+            r#"
+resource: posts
+table: posts
+label: Posts
+form:
+  fields:
+    slug: { type: text, readonly: true, default: from-schema }
+    owner_id: { type: relation, readonly: true, default: 1 }
+    title: { type: text, default: http }
+    off: { type: text, readonly: true, default: x, disabled: true }
+    gone: { type: text, readonly: true, default: x, hidden: true }
+    later: { type: text, readonly: true, default: x, updateOnly: true }
+    section: { type: section, readonly: true, default: x }
+"#,
+        )
+        .unwrap();
+        let defaults = readonly_defaults(&resource);
+        assert_eq!(defaults["slug"], "from-schema");
+        assert_eq!(defaults["owner_id"], 1);
+        for skipped in ["title", "off", "gone", "later", "section"] {
+            assert!(!defaults.contains_key(skipped), "{skipped}");
+        }
     }
 }

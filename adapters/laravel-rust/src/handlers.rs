@@ -4,12 +4,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use laravel::db::{self, col};
-use laravel::http::{Json, Redirect, Request, Response, StatusCode};
+use laravel::http::{IntoResponse, Json, Redirect, Request, Response, StatusCode, UploadedFile};
 use laravel::inertia::{self, Page};
+use laravel::storage;
 use serde_json::{Map, Value};
 
 use crate::Admin;
-use crate::form::{SaveMode, to_db_values, writable_values};
+use crate::form::{SaveMode, readonly_defaults, to_db_values, writable_values};
 use crate::middleware::schema_error;
 use crate::props::{FormPageProps, ListPageProps};
 use crate::query::{ListQuery, find, paginate};
@@ -36,6 +37,7 @@ pub(crate) async fn index(
     request: Request,
 ) -> laravel::Result<Page> {
     let resource = resource(&admin, &name)?;
+    require(&admin, |admin| admin.can_view(&resource))?;
     let connection = db::default_connection()?;
     let query = ListQuery::parse(
         request.uri().query().unwrap_or_default(),
@@ -46,7 +48,10 @@ pub(crate) async fn index(
 
     let props = ListPageProps {
         can_manage: admin.can("manage", &resource),
-        can_view: admin.can("view", &resource),
+        can_view: admin.can_view(&resource),
+        can_create: admin.can_create(&resource),
+        can_update: admin.can_update(&resource),
+        can_delete: admin.can_delete(&resource),
         base_url: admin.resource_url(&resource),
         resource,
         records,
@@ -63,6 +68,14 @@ pub(crate) async fn form(
     id: Option<String>,
 ) -> laravel::Result<Page> {
     let resource = resource(&admin, &name)?;
+    let editing = id.is_some();
+    require(&admin, |admin| {
+        if editing {
+            admin.can_update(&resource)
+        } else {
+            admin.can_create(&resource)
+        }
+    })?;
     let base_url = admin.resource_url(&resource);
 
     let (record, mode, submit_url, method) = match id {
@@ -79,8 +92,8 @@ pub(crate) async fn form(
 
     let props = FormPageProps {
         can_manage: admin.can("manage", &resource),
-        can_create: admin.can("create", &resource),
-        can_update: admin.can("update", &resource),
+        can_create: !editing,
+        can_update: editing,
         resource,
         record,
         mode: mode.to_owned(),
@@ -96,9 +109,9 @@ fn record_id(raw: &str) -> laravel::Result<i64> {
     raw.parse().map_err(|_| laravel::abort(404))
 }
 
-/// Enforce a permission action (`create`/`update`/`delete`), or answer `403`.
-fn require_permission(admin: &Admin, action: &str, resource: &Resource) -> laravel::Result<()> {
-    if admin.can(action, resource) {
+/// Enforce a permission predicate, or answer `403`.
+fn require(admin: &Admin, allowed: impl FnOnce(&Admin) -> bool) -> laravel::Result<()> {
+    if allowed(admin) {
         Ok(())
     } else {
         Err(laravel::abort(403))
@@ -161,7 +174,7 @@ pub(crate) async fn store(
     request: Request,
 ) -> laravel::Result<Response> {
     let resource = resource(&admin, &name)?;
-    require_permission(&admin, "create", &resource)?;
+    require(&admin, |admin| admin.can_create(&resource))?;
 
     let data: Map<String, Value> = request.parse()?;
     let connection = db::default_connection()?;
@@ -177,7 +190,8 @@ pub(crate) async fn store(
         return Ok(validation_error(&request, errors));
     }
 
-    let values = writable_values(&resource, &data);
+    let mut values = writable_values(&resource, &data);
+    apply_readonly_defaults(&connection, &resource, &mut values).await;
     if !values.is_empty() {
         connection
             .table(resource.table.as_str())
@@ -188,6 +202,32 @@ pub(crate) async fn store(
     flash_redirect(&admin, &resource, "flashCreate", "создано")
 }
 
+/// Add the schema defaults of read-only fields to a create.
+///
+/// HTTP values of read-only fields never reach `values`, so the default always
+/// wins: a submitted value can neither suppress nor override it. A default is
+/// dropped when its field is not a physical column of the table (a virtual
+/// display field would become an unknown INSERT column).
+async fn apply_readonly_defaults(
+    connection: &laravel::db::Connection,
+    resource: &Resource,
+    values: &mut BTreeMap<String, Value>,
+) {
+    for (name, default) in readonly_defaults(resource) {
+        if values.contains_key(&name) {
+            continue;
+        }
+        let is_column = connection
+            .schema()
+            .has_column(resource.table.clone(), name.clone())
+            .await
+            .unwrap_or(false);
+        if is_column {
+            values.insert(name, default);
+        }
+    }
+}
+
 /// `PUT|PATCH /admin/{resource}/{id}`: validate, whitelist and update a record.
 pub(crate) async fn update(
     admin: Arc<Admin>,
@@ -196,7 +236,7 @@ pub(crate) async fn update(
     request: Request,
 ) -> laravel::Result<Response> {
     let resource = resource(&admin, &name)?;
-    require_permission(&admin, "update", &resource)?;
+    require(&admin, |admin| admin.can_update(&resource))?;
     let id = record_id(&raw_id)?;
 
     let data: Map<String, Value> = request.parse()?;
@@ -241,7 +281,7 @@ pub(crate) async fn destroy(
     raw_id: String,
 ) -> laravel::Result<Response> {
     let resource = resource(&admin, &name)?;
-    require_permission(&admin, "delete", &resource)?;
+    require(&admin, |admin| admin.can_delete(&resource))?;
     let id = record_id(&raw_id)?;
 
     let connection = db::default_connection()?;
@@ -255,4 +295,152 @@ pub(crate) async fn destroy(
     }
 
     flash_redirect(&admin, &resource, "flashDelete", "удалено")
+}
+
+/// `POST /admin/{resource}/bulk-delete`: delete the selected ids.
+///
+/// The body carries `ids` as a JSON array (Inertia's `router.post`), a form
+/// array or a comma-separated string. Ids that are not integers are ignored,
+/// as is an empty selection.
+pub(crate) async fn bulk_delete(
+    admin: Arc<Admin>,
+    name: String,
+    request: Request,
+) -> laravel::Result<Response> {
+    let resource = resource(&admin, &name)?;
+    require(&admin, |admin| admin.can_delete(&resource))?;
+
+    let data: Map<String, Value> = request.parse()?;
+    let ids = parse_ids(&data);
+    if !ids.is_empty() {
+        let connection = db::default_connection()?;
+        connection
+            .table(resource.table.as_str())
+            .filter(col("id").is_in(ids))
+            .delete()
+            .await?;
+    }
+
+    flash_redirect(&admin, &resource, "flashDelete", "удалено выбранное")
+}
+
+/// The integer primary keys in a submitted `ids` value.
+fn parse_ids(data: &Map<String, Value>) -> Vec<i64> {
+    fn push(value: &Value, out: &mut Vec<i64>) {
+        let id = match value {
+            Value::Number(number) => number.as_i64(),
+            Value::String(text) => text.trim().parse().ok(),
+            _ => None,
+        };
+        if let Some(id) = id {
+            out.push(id);
+        }
+    }
+
+    let mut ids = Vec::new();
+    match data.get("ids") {
+        Some(Value::Array(items)) => {
+            for item in items {
+                push(item, &mut ids);
+            }
+        }
+        Some(Value::String(text)) => {
+            for part in text.split(',') {
+                push(&Value::String(part.trim().to_owned()), &mut ids);
+            }
+        }
+        Some(other) => push(other, &mut ids),
+        None => {}
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// The one-file multipart form of `POST /admin/upload`.
+///
+/// Decoding an [`UploadedFile`] goes through the framework's validation, which
+/// writes the upload to a temporary file; `disk` optionally picks the disk.
+#[derive(serde::Deserialize, laravel::validation::Validate)]
+#[validate(anyone)]
+struct UploadForm {
+    #[validate(required, file)]
+    file: UploadedFile,
+    #[validate(string)]
+    disk: Option<String>,
+}
+
+/// `POST /admin/upload`: store one uploaded file on the configured disk.
+///
+/// Answers `{url, path, name, size, disk}`: `url` is served by the upload route,
+/// `path` is the file's path on the disk and `name` its last segment. The
+/// `?resource=` query scope requires that resource's `manage` permission; an
+/// `upload_permission` guards unscoped uploads when configured.
+pub(crate) async fn upload(admin: Arc<Admin>, request: Request) -> laravel::Result<Response> {
+    authorize_upload(&admin, &request)?;
+
+    let form: UploadForm = request.validate().await?;
+    let disk_name = form
+        .disk
+        .clone()
+        .or_else(|| admin.upload_disk().map(str::to_owned));
+    let pending = form.file.store(admin.upload_dir());
+    let pending = match &disk_name {
+        Some(disk) => pending.disk(disk.clone()),
+        None => pending,
+    };
+    let path = pending.await?;
+    let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
+
+    Ok(Response::new(Json(serde_json::json!({
+        "url": format!("{}/{}", admin.upload_url(), name),
+        "path": path,
+        "name": name,
+        "size": form.file.size(),
+        "disk": disk_name,
+    }))))
+}
+
+/// Enforce the upload permission scope, or answer `403`.
+fn authorize_upload(admin: &Admin, request: &Request) -> laravel::Result<()> {
+    let params: BTreeMap<String, String> =
+        serde_urlencoded::from_str(request.uri().query().unwrap_or_default()).unwrap_or_default();
+
+    if let Some(name) = params.get("resource") {
+        let resource = admin
+            .loader()
+            .get(name)
+            .map_err(|error| schema_error(&error))?;
+        return match resource {
+            Some(resource) if admin.can("manage", &resource) => Ok(()),
+            _ => Err(laravel::abort(403)),
+        };
+    }
+    if let Some(required) = admin.upload_permission()
+        && !admin.has_permission(required)
+    {
+        return Err(laravel::abort(403));
+    }
+    Ok(())
+}
+
+/// `GET /_quaestor/uploads/{file}`: serve a stored upload from the disk.
+///
+/// The file name is one path segment: slashes, `..` and an empty name are
+/// `404`. The framework's file response sets the content type, `nosniff` and a
+/// sandboxing CSP, and supports range and `HEAD` requests.
+pub(crate) async fn serve_upload(admin: Arc<Admin>, file: String) -> laravel::Result<Response> {
+    if file.is_empty() || file == "." || file == ".." || file.contains(['/', '\\']) {
+        return Err(laravel::abort(404));
+    }
+    let disk = upload_disk(&admin)?;
+    let path = format!("{}/{}", admin.upload_dir(), file);
+    Ok(disk.response(&path)?.into_response())
+}
+
+fn upload_disk(admin: &Admin) -> laravel::Result<storage::Disk> {
+    match admin.upload_disk() {
+        Some(name) => storage::disk(name),
+        None => storage::default_disk(),
+    }
 }

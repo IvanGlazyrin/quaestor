@@ -20,6 +20,10 @@ routes, and the adapter renders the Inertia pages. It is built on
   - `POST /admin/{resource}` - store
   - `PUT|PATCH /admin/{resource}/{id}` - update
   - `DELETE /admin/{resource}/{id}` - destroy
+  - `POST /admin/{resource}/bulk-delete` - delete the selected ids
+  - `POST /admin/upload` - store one uploaded file
+  - `GET /_quaestor/uploads/{file}` - serve a stored upload (outside the
+    admin prefix; the URL is configurable)
 - **Inertia** - `HandleInertiaRequests` shares `contractVersion` (1),
   `navigation`, `permissions`, `currentUrl` and `adminUrl` with every page,
   through `laravel::inertia::Middleware`. Handlers return
@@ -39,16 +43,32 @@ routes, and the adapter renders the Inertia pages. It is built on
   `spec/rule-vectors.md`: `required`, `nullable`, `sometimes`, `string`,
   `numeric`, `integer`, `boolean`, `array`, `email`, `url`, `date`, `max`, `min`,
   `between`, `size`, `in`, `not_in`, `regex`, `not_regex`, plus `unique`/`exists`
-  against the database) and then narrowed to the columns the schema declares as
-  data fields: read-only, disabled and display-only fields are never written,
-  and an empty value of a never-read widget (password, hidden) is skipped so an
-  untouched input cannot erase a stored secret. Invalid input answers `422`
-  with an `errors` object; a successful write redirects `303` to the list with
-  an Inertia flash message.
+  against the database), including the child fields of `nestedform` (keyed
+  `field.child`) and `repeater` (keyed `field.index.child`, with `minItems`/
+  `maxItems`), and then narrowed to the columns the schema declares as data
+  fields: read-only, disabled and display-only fields are never written, and an
+  empty value of a never-read widget (password, hidden) is skipped so an
+  untouched input cannot erase a stored secret. On create, the schema `default`
+  of read-only fields is applied server-side for real table columns: a
+  submitted read-only value can neither suppress nor override it. Invalid input
+  answers `422` with an `errors` object; a successful write redirects `303` to
+  the list with an Inertia flash message.
+- **Bulk actions** - `POST /admin/{resource}/bulk-delete` takes `ids` (a JSON
+  array, a form array or a comma-separated string), deletes them through the
+  query builder and redirects with a flash message.
+- **Uploads** - `POST /admin/upload` stores one multipart `file` on a storage
+  disk (`laravel::storage`, `UploadedFile::store`) and answers
+  `{url, path, name, size, disk}`; `GET /_quaestor/uploads/{file}` serves it
+  through the framework's `FileResponse` (content type, `nosniff`, sandboxing
+  CSP, ranges and `HEAD`).
 - **Permissions** - string permission keys from the schema (`view`, `manage`,
   `modelCreate`, ...); `*` grants everything, and a resource that declares no
-  permission is open. Write routes enforce `create`/`update`/`delete`
-  (`modelCreate`/`modelUpdate`/`modelDelete`, falling back to `manage`).
+  permission is open. Every route enforces them like the Go adapter: reads
+  require `view` + `modelView`, create page/store `manage` + `modelCreate`,
+  edit/update `manage` + `modelUpdate`, delete/bulk-delete `manage` +
+  `modelDelete`; the props report `canView`/`canManage`/`canCreate`/
+  `canUpdate`/`canDelete`. Uploads scoped with `?resource=` require that
+  resource's `manage` permission.
 
 ## Usage
 
@@ -79,6 +99,10 @@ methods (`Admin::new(SchemaLoader::new(dir, dev)).with_base_url(...)`).
 | `QUAESTOR_PER_PAGE_CAP`      | Maximum `perPage`                       | `500`              |
 | `QUAESTOR_PERMISSIONS`       | Comma-separated granted permission keys | none               |
 | `QUAESTOR_ASSET_VERSION`     | Inertia asset version override          | Vite manifest hash |
+| `QUAESTOR_UPLOAD_DISK`       | Storage disk for uploads                | default disk       |
+| `QUAESTOR_UPLOAD_DIR`        | Directory on that disk                  | `uploads`          |
+| `QUAESTOR_UPLOAD_URL`        | URL uploads are served from             | `/_quaestor/uploads` |
+| `QUAESTOR_UPLOAD_PERMISSION` | Permission for unscoped uploads         | none               |
 
 The app still provides the Inertia root view (`resources/views/app.html` with
 `{{ inertia }}`), the UI bundle and the Vite manifest, as for any Laravel Rust
@@ -86,15 +110,13 @@ Inertia application.
 
 ## What is not implemented yet
 
-- Uploads and bulk actions
-- Relation managers, the Builder, navigation beyond grouping resources
-- Read routes do not enforce permissions yet (the props report
-  `canView`/`canManage`/`canCreate`/`canUpdate`; only write routes check them)
+- Relation managers, the Builder, and navigation beyond grouping resources
 - `unique`/`exists` are checked but a concurrent insert can still race past
   them (as in Laravel); put a unique index on the column
-- Nested form validation (`nestedform`/`repeater` children) - only top-level
-  fields are validated
-- Read-only fields' schema defaults are not applied on create
+- Nested validation walks one level (a nested widget's own children are not
+  validated) and database-backed rules do not run on nested values
+- Field-level upload checks (`accept`/`maxSize` of the schema field): the
+  framework's global upload limit applies, and the field is not inspected
 - UI asset embedding: the old `rust-embed` over `ui/dist` was removed because
   the directory does not exist in this repository; serve the built UI from
   `public/` (or a Vite dev server) instead.
@@ -106,11 +128,13 @@ cargo test
 ```
 
 Unit tests cover schema parsing/validation/caching, query normalization,
-form write filtering and the rule engine; `tests/admin_routes.rs` boots a
-Laravel application on SQLite in memory and asserts the Inertia JSON of the
-admin pages and the write endpoints (create, validation `422`, permission
-`403`, update, delete, read-only and password columns);
-`tests/rule_vectors.rs` runs the whole shared fixture
-(`spec/rule-vectors.json`, 198 vectors) through the Rust rule engine.
+form write filtering, nested field definitions, read-only defaults and the
+rule engine; `tests/admin_routes.rs` boots a Laravel application on SQLite in
+memory and asserts the Inertia JSON of the admin pages and every endpoint
+(create, validation `422`, read/write permission `403`, update, delete, bulk
+delete, nested `nestedform`/`repeater` errors, read-only defaults, upload and
+serve, read-only and password columns); `tests/rule_vectors.rs` runs the whole
+shared fixture (`spec/rule-vectors.json`, 198 vectors) through the Rust rule
+engine.
 
 The reference implementation is `../laravel-go`.

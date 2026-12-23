@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use laravel::Application;
 use laravel::config::Env;
 use laravel::config::database::ConnectionConfig;
+use laravel::config::filesystems::LocalDisk;
 use laravel::config::session::Driver;
 use laravel::crypt::{Cipher, Encrypter};
 use laravel::db::DatabaseManager;
@@ -45,7 +46,30 @@ form:
     done: { label: Done, type: switch, default: false }
     slug: { label: Slug, type: text, rules: "required|max:10" }
     secret: { label: Secret, type: password }
-    created_by: { label: Created by, type: text, readonly: true }
+    created_by: { label: Created by, type: text, readonly: true, default: system }
+    stamp: { label: Stamp, type: text, readonly: true, default: "virtual" }
+    meta:
+      label: Meta
+      type: repeater
+      minItems: 1
+      form:
+        qty: { label: Qty, type: number, rules: "required|integer" }
+        note: { label: Note, type: text, rules: "max:3" }
+    profile:
+      label: Profile
+      type: nestedform
+      form:
+        bio: { label: Bio, type: text, rules: "max:5" }
+        secret: { label: Secret, type: text, hidden: true, rules: "required" }
+"#;
+
+const AUDITS_YAML: &str = r#"
+resource: audits
+table: todos
+label: Audits
+permissions:
+  view: audits.view
+  modelView: audits.modelView
 "#;
 
 struct Fixture {
@@ -69,13 +93,17 @@ fn resource_dir() -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("resource dir");
     std::fs::write(dir.join("todos.yaml"), TODOS_YAML).expect("todos.yaml");
+    std::fs::write(dir.join("audits.yaml"), AUDITS_YAML).expect("audits.yaml");
     dir
 }
 
 async fn fixture(permissions: &[&str]) -> Fixture {
     let dir = resource_dir();
-    let admin =
-        Admin::new(SchemaLoader::new(&dir, true)).with_permissions(permissions.iter().copied());
+    let upload_root = dir.join("uploads-disk");
+    std::fs::create_dir_all(&upload_root).expect("upload dir");
+    let admin = Admin::new(SchemaLoader::new(&dir, true))
+        .with_permissions(permissions.iter().copied())
+        .with_upload_disk("uploads");
 
     let app = Application::configure()
         .replace_env(Env::default())
@@ -89,6 +117,9 @@ async fn fixture(permissions: &[&str]) -> Fixture {
                 .database
                 .connections
                 .insert("primary".into(), connection);
+            config
+                .filesystems
+                .add_disk("uploads", LocalDisk::new(&upload_root));
         })
         .with_routing(move |routing, _| {
             routing.web(move |route| admin.routes(route));
@@ -99,7 +130,7 @@ async fn fixture(permissions: &[&str]) -> Fixture {
     let connection = manager.default_connection().expect("default connection");
     connection
         .query(
-            "CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT, done BOOLEAN, slug TEXT, secret TEXT, created_by TEXT)",
+            "CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT, done BOOLEAN, slug TEXT, secret TEXT, created_by TEXT, meta TEXT, profile TEXT)",
         )
         .statement()
         .await
@@ -144,9 +175,14 @@ async fn index_renders_a_resource_index_page_with_shared_props() {
         props["permissions"],
         serde_json::json!(["todos.view", "todos.manage"])
     );
-    assert_eq!(props["navigation"][0]["label"], "Content");
-    assert_eq!(props["navigation"][0]["items"][0]["resource"], "todos");
-    assert_eq!(props["navigation"][0]["items"][0]["url"], "/admin/todos");
+    let content = props["navigation"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|group| group["label"] == "Content")
+        .expect("Content group");
+    assert_eq!(content["items"][0]["resource"], "todos");
+    assert_eq!(content["items"][0]["url"], "/admin/todos");
 
     assert_eq!(props["resource"]["resource"], "todos");
     assert_eq!(props["baseUrl"], "/admin/todos");
@@ -187,7 +223,7 @@ async fn index_caps_page_size_and_applies_whitelisted_filters() {
 
 #[tokio::test]
 async fn form_pages_render_create_and_edit() {
-    let fixture = fixture(&["todos.view", "todos.manage"]).await;
+    let fixture = fixture(&["todos.view", "todos.manage", "todos.create", "todos.update"]).await;
 
     let response = fixture
         .app
@@ -218,7 +254,7 @@ async fn form_pages_render_create_and_edit() {
 
 #[tokio::test]
 async fn unknown_resource_and_missing_record_are_404() {
-    let fixture = fixture(&["todos.view"]).await;
+    let fixture = fixture(&["todos.view", "todos.manage", "todos.update"]).await;
     fixture
         .app
         .get("/admin/nope")
@@ -257,7 +293,7 @@ fn text(row: &laravel::db::Row, column: &str) -> Option<String> {
 
 #[tokio::test]
 async fn store_creates_a_record_and_redirects_with_a_flash_message() {
-    let fixture = fixture(&["todos.manage", "todos.create"]).await;
+    let fixture = fixture(&["todos.view", "todos.manage", "todos.create"]).await;
     let response = fixture
         .app
         .post("/admin/todos")
@@ -427,4 +463,312 @@ async fn writes_require_a_known_resource() {
         .form(serde_json::json!({ "title": "x" }))
         .await
         .assert_not_found();
+}
+
+#[tokio::test]
+async fn read_routes_require_view_and_model_view() {
+    let no_view = fixture(&[]).await;
+    no_view
+        .app
+        .get("/admin/todos")
+        .header("X-Inertia", "true")
+        .await
+        .assert_forbidden();
+
+    let audits = fixture(&["audits.view"]).await;
+    audits
+        .app
+        .get("/admin/audits")
+        .header("X-Inertia", "true")
+        .await
+        .assert_forbidden();
+
+    let allowed = fixture(&["audits.view", "audits.modelView"]).await;
+    allowed
+        .app
+        .get("/admin/audits")
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok();
+}
+
+#[tokio::test]
+async fn form_pages_require_manage_and_model_permissions() {
+    let manage_only = fixture(&["todos.manage"]).await;
+    manage_only
+        .app
+        .get("/admin/todos/create")
+        .header("X-Inertia", "true")
+        .await
+        .assert_forbidden();
+    manage_only
+        .app
+        .get("/admin/todos/1/edit")
+        .header("X-Inertia", "true")
+        .await
+        .assert_forbidden();
+
+    let can_create = fixture(&["todos.manage", "todos.create"]).await;
+    can_create
+        .app
+        .get("/admin/todos/create")
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok();
+    let can_update = fixture(&["todos.manage", "todos.update"]).await;
+    can_update
+        .app
+        .get("/admin/todos/1/edit")
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok();
+}
+
+#[tokio::test]
+async fn index_reports_crud_permissions_in_props() {
+    let full = fixture(&[
+        "todos.view",
+        "todos.manage",
+        "todos.create",
+        "todos.update",
+        "todos.delete",
+    ])
+    .await;
+    let response = full
+        .app
+        .get("/admin/todos")
+        .header("X-Inertia", "true")
+        .await;
+    response.assert_ok();
+    let props = &response.json()["props"];
+    for key in ["canCreate", "canUpdate", "canDelete", "canManage"] {
+        assert_eq!(props[key], true, "{key}");
+    }
+
+    let restricted = fixture(&["todos.view"]).await;
+    let response = restricted
+        .app
+        .get("/admin/todos")
+        .header("X-Inertia", "true")
+        .await;
+    response.assert_ok();
+    let props = &response.json()["props"];
+    for key in ["canCreate", "canUpdate", "canDelete", "canManage"] {
+        assert_eq!(props[key], false, "{key}");
+    }
+}
+
+#[tokio::test]
+async fn create_applies_readonly_defaults_and_drops_virtual_columns() {
+    let fixture = fixture(&["todos.manage", "todos.create"]).await;
+    fixture
+        .app
+        .post("/admin/todos")
+        .form(serde_json::json!({
+            "title": "delta",
+            "slug": "d",
+            "created_by": "hacker",
+        }))
+        .await
+        .assert_status(303);
+
+    let row = db_row(
+        &fixture,
+        "SELECT created_by FROM todos WHERE title = 'delta'",
+    )
+    .await;
+    assert_eq!(
+        text(&row, "created_by").as_deref(),
+        Some("system"),
+        "the schema default wins over submitted read-only data"
+    );
+
+    // `stamp` has a default but no column: it must be dropped, not break the INSERT.
+    let count = db_row(&fixture, "SELECT COUNT(*) AS n FROM todos").await;
+    assert_eq!(count.try_get::<Option<i64>>("n").unwrap(), Some(3));
+}
+
+#[tokio::test]
+async fn nested_form_and_repeater_children_are_validated() {
+    let fixture = fixture(&["todos.manage", "todos.create"]).await;
+    let response = fixture
+        .app
+        .post("/admin/todos")
+        .header("X-Inertia", "true")
+        .json(serde_json::json!({
+            "title": "nested",
+            "slug": "n",
+            "meta": [{ "qty": "", "note": "toolong" }],
+            "profile": { "bio": "toolong", "secret": "" },
+        }))
+        .await;
+    response.assert_status(422);
+    let errors = &response.json()["errors"];
+    assert!(errors["meta.0.qty"].as_str().is_some_and(|m| !m.is_empty()));
+    assert!(
+        errors["meta.0.note"]
+            .as_str()
+            .is_some_and(|m| !m.is_empty())
+    );
+    assert!(
+        errors["profile.bio"]
+            .as_str()
+            .is_some_and(|m| !m.is_empty())
+    );
+    assert_eq!(
+        errors["profile.secret"],
+        serde_json::Value::Null,
+        "hidden nested fields are not validated"
+    );
+
+    let response = fixture
+        .app
+        .post("/admin/todos")
+        .header("X-Inertia", "true")
+        .json(serde_json::json!({ "title": "empty", "slug": "e", "meta": [] }))
+        .await;
+    response.assert_status(422);
+    assert!(
+        response.json()["errors"]["meta"]
+            .as_str()
+            .is_some_and(|m| m.contains("минимум 1")),
+        "{}",
+        response.json()
+    );
+
+    fixture
+        .app
+        .post("/admin/todos")
+        .json(serde_json::json!({
+            "title": "nested-ok",
+            "slug": "ok",
+            "meta": [{ "qty": 2, "note": "ok" }],
+            "profile": { "bio": "ok" },
+        }))
+        .await
+        .assert_status(303);
+}
+
+#[tokio::test]
+async fn bulk_delete_removes_selected_records() {
+    let first = fixture(&["todos.manage", "todos.delete"]).await;
+    let response = first
+        .app
+        .post("/admin/todos/bulk-delete")
+        .json(serde_json::json!({ "ids": [1, 2] }))
+        .await;
+    response.assert_status(303);
+    response.assert_redirect_to("/admin/todos");
+    let count = db_row(&first, "SELECT COUNT(*) AS n FROM todos").await;
+    assert_eq!(count.try_get::<Option<i64>>("n").unwrap(), Some(0));
+
+    // A comma-separated string works too; an empty selection deletes nothing.
+    let second = fixture(&["todos.manage", "todos.delete"]).await;
+    second
+        .app
+        .post("/admin/todos/bulk-delete")
+        .json(serde_json::json!({ "ids": "1" }))
+        .await
+        .assert_status(303);
+    let count = db_row(&second, "SELECT COUNT(*) AS n FROM todos").await;
+    assert_eq!(count.try_get::<Option<i64>>("n").unwrap(), Some(1));
+    second
+        .app
+        .post("/admin/todos/bulk-delete")
+        .json(serde_json::json!({ "ids": [] }))
+        .await
+        .assert_status(303);
+    let count = db_row(&second, "SELECT COUNT(*) AS n FROM todos").await;
+    assert_eq!(count.try_get::<Option<i64>>("n").unwrap(), Some(1));
+
+    let restricted = fixture(&["todos.manage"]).await;
+    restricted
+        .app
+        .post("/admin/todos/bulk-delete")
+        .json(serde_json::json!({ "ids": [1] }))
+        .await
+        .assert_forbidden();
+
+    let unmanaged = fixture(&["todos.delete"]).await;
+    unmanaged
+        .app
+        .post("/admin/todos/bulk-delete")
+        .json(serde_json::json!({ "ids": [1] }))
+        .await
+        .assert_forbidden();
+}
+
+#[tokio::test]
+async fn upload_stores_a_file_and_serves_it_back() {
+    let fixture = fixture(&["todos.manage"]).await;
+    let response = fixture
+        .app
+        .post("/admin/upload?resource=todos")
+        .form(serde_json::json!({}))
+        .attach(
+            "file",
+            laravel::http::client::Attachment::from_data(b"hello upload".to_vec(), "note.txt"),
+        )
+        .await;
+    response.assert_ok();
+    let payload = response.json();
+    let url = payload["url"].as_str().expect("url");
+    assert!(url.starts_with("/_quaestor/uploads/"), "{url}");
+    assert_eq!(payload["size"], 12);
+    assert!(
+        payload["path"]
+            .as_str()
+            .is_some_and(|path| path.starts_with("uploads/")),
+        "{}",
+        payload
+    );
+
+    let served = fixture.app.get(url).await;
+    served.assert_ok();
+    assert_eq!(served.text(), "hello upload");
+
+    fixture
+        .app
+        .get("/_quaestor/uploads/missing.txt")
+        .await
+        .assert_not_found();
+}
+
+#[tokio::test]
+async fn upload_requires_manage_for_a_resource_scope() {
+    let fixture = fixture(&[]).await;
+    fixture
+        .app
+        .post("/admin/upload?resource=todos")
+        .header("X-Inertia", "true")
+        .form(serde_json::json!({}))
+        .attach(
+            "file",
+            laravel::http::client::Attachment::from_data(b"x".to_vec(), "a.txt"),
+        )
+        .await
+        .assert_forbidden();
+    fixture
+        .app
+        .post("/admin/upload?resource=nope")
+        .header("X-Inertia", "true")
+        .form(serde_json::json!({}))
+        .attach(
+            "file",
+            laravel::http::client::Attachment::from_data(b"x".to_vec(), "a.txt"),
+        )
+        .await
+        .assert_forbidden();
+
+    // Without a resource scope there is nothing to enforce by default.
+    fixture
+        .app
+        .post("/admin/upload")
+        .form(serde_json::json!({}))
+        .attach(
+            "file",
+            laravel::http::client::Attachment::from_data(b"x".to_vec(), "a.txt"),
+        )
+        .await
+        .assert_ok();
 }

@@ -17,9 +17,10 @@ use laravel::validation::regex::{Regex, RegexBuilder};
 use serde_json::{Map, Value};
 
 use crate::form::{
-    SaveMode, bind_value, effective_rules, flatten_fields, is_data_field, is_hidden, visible_in,
+    SaveMode, bind_value, effective_rules, flatten_fields, is_data_field, is_hidden, item_limit,
+    nested_fields, visible_in,
 };
-use crate::schema::{FormSchema, is_valid_identifier};
+use crate::schema::{FieldSchema, FormSchema, is_valid_identifier};
 
 /// A JSON number as the rule engines define it: optional sign, digits with an
 /// optional fraction, and an optional exponent. Hex, `Infinity` and `NaN` are
@@ -153,9 +154,105 @@ pub async fn validate_form(
                 }
             }
         }
+
+        validate_nested(&name, &field, &value, &label, &mut errors);
     }
 
     Ok(errors)
+}
+
+/// Validate the child fields of a `nestedform` or `repeater`, keyed
+/// `field.child` and `field.index.child` like the Go adapter.
+///
+/// Only one level is walked: a nested field's own `form` children are not
+/// validated further, and database-backed rules do not run on nested values.
+fn validate_nested(
+    name: &str,
+    field: &FieldSchema,
+    value: &Value,
+    label: &str,
+    errors: &mut BTreeMap<String, Vec<String>>,
+) {
+    match field.field_type.as_str() {
+        "nestedform" => {
+            for (child_name, child) in nested_fields(field) {
+                let child_value = object_get(value, &child_name);
+                if let Some(message) =
+                    validate_one(&child_value, &child, &nested_label(&child_name, &child))
+                {
+                    errors
+                        .entry(format!("{name}.{child_name}"))
+                        .or_default()
+                        .push(message);
+                }
+            }
+        }
+        "repeater" => {
+            let Some(items) = value.as_array() else {
+                return;
+            };
+            if let Some(min) = item_limit(field, "minItems")
+                && items.len() < min
+            {
+                errors
+                    .entry(name.to_owned())
+                    .or_default()
+                    .push(format!("{label}: минимум {min} элементов."));
+            }
+            if let Some(max) = item_limit(field, "maxItems")
+                && items.len() > max
+            {
+                errors
+                    .entry(name.to_owned())
+                    .or_default()
+                    .push(format!("{label}: максимум {max} элементов."));
+            }
+            for (index, item) in items.iter().enumerate() {
+                for (child_name, child) in nested_fields(field) {
+                    let child_value = object_get(item, &child_name);
+                    if let Some(message) =
+                        validate_one(&child_value, &child, &nested_label(&child_name, &child))
+                    {
+                        errors
+                            .entry(format!("{name}.{index}.{child_name}"))
+                            .or_default()
+                            .push(message);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// One nested value: a child key of an object, or `null`.
+fn object_get(value: &Value, key: &str) -> Value {
+    value
+        .as_object()
+        .and_then(|object| object.get(key))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+fn nested_label(name: &str, field: &FieldSchema) -> String {
+    field
+        .label
+        .clone()
+        .filter(|label| !label.is_empty())
+        .unwrap_or_else(|| humanize(name))
+}
+
+/// The first rule failure of one nested field, like the Go adapter's
+/// `validateOne`: non-data and hidden fields are skipped, and only the first
+/// message is reported.
+fn validate_one(value: &Value, field: &FieldSchema, label: &str) -> Option<String> {
+    if !is_data_field(field) || is_hidden(field) {
+        return None;
+    }
+    let present = !value.is_null();
+    parse_rules(&effective_rules(field))
+        .iter()
+        .find_map(|rule| check_rule(value, present, rule, label))
 }
 
 fn check_rule(value: &Value, present: bool, rule: &Rule, label: &str) -> Option<String> {
@@ -680,6 +777,75 @@ form:
         .unwrap();
         assert!(errors.contains_key("title"));
         assert!(errors.contains_key("updated_only"));
+    }
+
+    #[tokio::test]
+    async fn validates_nested_form_and_repeater_children() {
+        let form: FormSchema = serde_yaml_ng::from_str(
+            r#"
+fields:
+  profile:
+    type: nestedform
+    form:
+      bio: { type: text, rules: "required|max:5" }
+      age: { type: number, rules: "integer" }
+      secret: { type: text, hidden: true, rules: "required" }
+  items:
+    type: repeater
+    minItems: 1
+    maxItems: 2
+    form:
+      qty: { type: number, rules: "required|integer" }
+"#,
+        )
+        .unwrap();
+        let data = |value: Value| value.as_object().unwrap().clone();
+
+        let errors = validate_form(
+            Some(&form),
+            &data(serde_json::json!({
+                "profile": { "bio": "toolong" },
+                "items": [{ "qty": "" }],
+            })),
+            SaveMode::Create,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(errors["profile.bio"], ["Bio не должно превышать 5."]);
+        assert_eq!(errors["items.0.qty"], ["Qty обязательно."]);
+        assert!(
+            !errors.contains_key("profile.secret"),
+            "hidden nested fields are not validated"
+        );
+
+        let errors = validate_form(
+            Some(&form),
+            &data(serde_json::json!({
+                "profile": { "bio": "ok", "age": "x" },
+                "items": [{}, {}, {}],
+            })),
+            SaveMode::Create,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(errors["profile.age"], ["Age должно быть целым числом."]);
+        assert_eq!(errors["items"], ["Items: максимум 2 элементов."]);
+        assert_eq!(errors["items.1.qty"], ["Qty обязательно."]);
+
+        let errors = validate_form(
+            Some(&form),
+            &data(serde_json::json!({ "profile": { "bio": "ok" }, "items": [] })),
+            SaveMode::Create,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(errors["items"], ["Items: минимум 1 элементов."]);
     }
 
     #[tokio::test]

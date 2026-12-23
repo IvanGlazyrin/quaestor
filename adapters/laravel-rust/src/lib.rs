@@ -37,17 +37,30 @@
 //!
 //! The adapter registers `GET /admin/{resource}`, `GET /admin/{resource}/create`,
 //! `GET /admin/{resource}/{id}/edit`, `POST /admin/{resource}`,
-//! `PUT|PATCH /admin/{resource}/{id}` and `DELETE /admin/{resource}/{id}`, and
-//! shares `contractVersion`, `navigation`, `permissions`, `currentUrl` and
-//! `adminUrl` with every page through [`HandleInertiaRequests`].
+//! `PUT|PATCH /admin/{resource}/{id}`, `DELETE /admin/{resource}/{id}`,
+//! `POST /admin/{resource}/bulk-delete`, `POST /admin/upload` and
+//! `GET /_quaestor/uploads/{file}`, and shares `contractVersion`, `navigation`,
+//! `permissions`, `currentUrl` and `adminUrl` with every page through
+//! [`HandleInertiaRequests`].
+//!
+//! Every route enforces the resource's permission keys: reads require `view`
+//! and `modelView`, the create page and store require `manage` and
+//! `modelCreate`, edit and update `manage` and `modelUpdate`, delete and bulk
+//! delete `manage` and `modelDelete`. A declared key that is not granted
+//! answers `403`; undeclared keys are open, and `*` grants everything.
 //!
 //! Writes validate the submitted form against the resource's rule strings
 //! (the shared subset in `spec/rule-vectors.md`, plus `unique`/`exists` on the
-//! database), keep only whitelisted columns, answer `422` with an `errors`
-//! object when validation fails, and redirect `303` to the list with a flash
-//! message on success. `create`, `update` and `delete` are checked against the
-//! resource's permission keys (`modelCreate`/`modelUpdate`/`modelDelete`,
-//! falling back to `manage`).
+//! database), including the child fields of `nestedform`/`repeater` widgets,
+//! keep only whitelisted columns, answer `422` with an `errors` object when
+//! validation fails, and redirect `303` to the list with a flash message on
+//! success. On create the schema `default` of read-only fields is applied
+//! server-side: HTTP values for them are never trusted.
+//!
+//! Uploads go through the framework's file storage (`laravel::storage`):
+//! `POST /admin/upload` stores one multipart file on the configured disk and
+//! answers `{url, path, name, size, disk}`; the file is served back by
+//! `GET /_quaestor/uploads/{file}`.
 //!
 //! # Configuration
 //!
@@ -59,6 +72,10 @@
 //! | `QUAESTOR_PER_PAGE_CAP` | Maximum `perPage` | `500` |
 //! | `QUAESTOR_PERMISSIONS` | Comma-separated granted permission keys | none |
 //! | `QUAESTOR_ASSET_VERSION` | Inertia asset version override | Vite manifest hash |
+//! | `QUAESTOR_UPLOAD_DISK` | Storage disk for uploads | default disk |
+//! | `QUAESTOR_UPLOAD_DIR` | Directory on that disk | `uploads` |
+//! | `QUAESTOR_UPLOAD_URL` | URL uploads are served from | `/_quaestor/uploads` |
+//! | `QUAESTOR_UPLOAD_PERMISSION` | Permission for unscoped uploads | none |
 
 pub mod form;
 pub mod handlers;
@@ -82,8 +99,8 @@ use crate::query::DEFAULT_PER_PAGE_CAP;
 pub use form::{SaveMode, flatten_fields, writable_values};
 pub use middleware::HandleInertiaRequests as InertiaMiddleware;
 pub use props::{
-    CONTRACT_VERSION, FormPageProps, ListPageProps, NavigationGroup, NavigationItem, navigation,
-    permission_key,
+    CONTRACT_VERSION, FormPageProps, ListPageProps, NavigationGroup, NavigationItem,
+    model_permission_key, navigation, permission_key,
 };
 pub use query::{
     DEFAULT_PER_PAGE, ListQuery, PaginatedRecords, apply, count_rows, find, is_sortable, paginate,
@@ -96,7 +113,8 @@ pub use schema::{
 pub use validation::{Rule, parse_rules, validate_form, validate_value};
 
 /// Everything the adapter needs at request time: the schema loader, the admin
-/// base URL, the page-size cap and the granted permissions.
+/// base URL, the page-size cap, the granted permissions and the upload
+/// configuration.
 #[derive(Clone, Debug)]
 pub struct Admin {
     loader: SchemaLoader,
@@ -104,12 +122,21 @@ pub struct Admin {
     per_page_cap: u32,
     permissions: Arc<[String]>,
     asset_version: Option<String>,
+    upload_disk: Option<String>,
+    upload_dir: String,
+    upload_url: String,
+    upload_permission: Option<String>,
 }
+
+/// Default URL uploaded files are served from, matching the Go adapter.
+pub const DEFAULT_UPLOAD_URL: &str = "/_quaestor/uploads";
+/// Default directory (on the upload disk) stored files go to.
+pub const DEFAULT_UPLOAD_DIR: &str = "uploads";
 
 impl Admin {
     /// Build an admin from an explicit schema loader, with defaults for the
     /// rest (`/admin`, a `500`-row cap, no permissions, the Vite manifest hash
-    /// as asset version).
+    /// as asset version, the default disk for uploads).
     #[must_use]
     pub fn new(loader: SchemaLoader) -> Self {
         Self {
@@ -118,6 +145,10 @@ impl Admin {
             per_page_cap: DEFAULT_PER_PAGE_CAP,
             permissions: Arc::from(Vec::new()),
             asset_version: None,
+            upload_disk: None,
+            upload_dir: DEFAULT_UPLOAD_DIR.to_owned(),
+            upload_url: DEFAULT_UPLOAD_URL.to_owned(),
+            upload_permission: None,
         }
     }
 
@@ -145,6 +176,18 @@ impl Admin {
         }
         if let Ok(version) = std::env::var("QUAESTOR_ASSET_VERSION") {
             admin.asset_version = Some(version);
+        }
+        if let Ok(disk) = std::env::var("QUAESTOR_UPLOAD_DISK") {
+            admin.upload_disk = Some(disk);
+        }
+        if let Ok(dir) = std::env::var("QUAESTOR_UPLOAD_DIR") {
+            admin.upload_dir = dir;
+        }
+        if let Ok(url) = std::env::var("QUAESTOR_UPLOAD_URL") {
+            admin.upload_url = url;
+        }
+        if let Ok(permission) = std::env::var("QUAESTOR_UPLOAD_PERMISSION") {
+            admin.upload_permission = Some(permission);
         }
         admin
     }
@@ -186,19 +229,86 @@ impl Admin {
         format!("{}/{}", self.base_url(), resource.resource)
     }
 
+    /// Whether the granted permissions include `key`; `*` grants every key.
+    #[must_use]
+    pub fn has_permission(&self, key: &str) -> bool {
+        self.permissions
+            .iter()
+            .any(|granted| granted == key || granted == "*")
+    }
+
     /// Whether the granted permissions satisfy `action` on `resource`.
     ///
     /// A resource that declares no permission for the action is open; `*`
-    /// grants everything.
+    /// grants everything. `create`/`update`/`delete` fall back to `manage`
+    /// when no `model*` permission is declared.
     #[must_use]
     pub fn can(&self, action: &str, resource: &Resource) -> bool {
         match permission_key(resource, action) {
             None => true,
-            Some(required) => self
-                .permissions
-                .iter()
-                .any(|granted| granted == required || granted == "*"),
+            Some(required) => self.has_permission(required),
         }
+    }
+
+    /// Whether the granted permissions satisfy the October-style `model*`
+    /// permission for `action` (`modelView`, `modelCreate`, ...).
+    ///
+    /// A resource that declares no `model*` permission for the action is open.
+    #[must_use]
+    pub fn can_model(&self, action: &str, resource: &Resource) -> bool {
+        match model_permission_key(resource, action) {
+            None => true,
+            Some(required) => self.has_permission(required),
+        }
+    }
+
+    /// Whether the user may view the resource: `view` and `modelView`.
+    #[must_use]
+    pub fn can_view(&self, resource: &Resource) -> bool {
+        self.can("view", resource) && self.can_model("view", resource)
+    }
+
+    /// Whether the user may create records: `manage` and `modelCreate`.
+    #[must_use]
+    pub fn can_create(&self, resource: &Resource) -> bool {
+        self.can("manage", resource) && self.can_model("create", resource)
+    }
+
+    /// Whether the user may update records: `manage` and `modelUpdate`.
+    #[must_use]
+    pub fn can_update(&self, resource: &Resource) -> bool {
+        self.can("manage", resource) && self.can_model("update", resource)
+    }
+
+    /// Whether the user may delete records: `manage` and `modelDelete`.
+    #[must_use]
+    pub fn can_delete(&self, resource: &Resource) -> bool {
+        self.can("manage", resource) && self.can_model("delete", resource)
+    }
+
+    /// The disk uploads are stored on; `None` uses the application's default
+    /// disk.
+    #[must_use]
+    pub fn upload_disk(&self) -> Option<&str> {
+        self.upload_disk.as_deref()
+    }
+
+    /// The directory (on the upload disk) stored files go to.
+    #[must_use]
+    pub fn upload_dir(&self) -> &str {
+        self.upload_dir.trim_matches('/')
+    }
+
+    /// The URL uploaded files are served from, without a trailing slash.
+    #[must_use]
+    pub fn upload_url(&self) -> &str {
+        self.upload_url.trim_end_matches('/')
+    }
+
+    /// The permission required to upload without a `?resource=` scope, if any.
+    #[must_use]
+    pub fn upload_permission(&self) -> Option<&str> {
+        self.upload_permission.as_deref()
     }
 
     /// Set the admin base URL (`/admin` by default).
@@ -233,6 +343,35 @@ impl Admin {
     #[must_use]
     pub fn with_asset_version(mut self, version: impl Into<String>) -> Self {
         self.asset_version = Some(version.into());
+        self
+    }
+
+    /// Store uploads on the named disk instead of the default one.
+    #[must_use]
+    pub fn with_upload_disk(mut self, disk: impl Into<String>) -> Self {
+        self.upload_disk = Some(disk.into());
+        self
+    }
+
+    /// Store uploads under `dir` on the upload disk (`uploads` by default).
+    #[must_use]
+    pub fn with_upload_dir(mut self, dir: impl Into<String>) -> Self {
+        self.upload_dir = dir.into();
+        self
+    }
+
+    /// Serve uploads under `url` (`/_quaestor/uploads` by default). Only a
+    /// path starting with `/` gets a serving route.
+    #[must_use]
+    pub fn with_upload_url(mut self, url: impl Into<String>) -> Self {
+        self.upload_url = url.into();
+        self
+    }
+
+    /// Require `permission` for uploads that carry no `?resource=` scope.
+    #[must_use]
+    pub fn with_upload_permission(mut self, permission: impl Into<String>) -> Self {
+        self.upload_permission = Some(permission.into());
         self
     }
 
@@ -308,7 +447,36 @@ impl Admin {
                         async move { handlers::destroy(admin, resource, id).await }
                     },
                 );
+
+                let bulk_admin = Arc::clone(&admin);
+                route.post(
+                    "/{resource}/bulk-delete",
+                    move |Params(resource): Params<String>, request: Request| {
+                        let admin = Arc::clone(&bulk_admin);
+                        async move { handlers::bulk_delete(admin, resource, request).await }
+                    },
+                );
+
+                let upload_admin = Arc::clone(&admin);
+                route.post("/upload", move |request: Request| {
+                    let admin = Arc::clone(&upload_admin);
+                    async move { handlers::upload(admin, request).await }
+                });
             });
+
+        // Uploaded files are served outside the admin prefix, as in the Go
+        // adapter. An absolute upload URL (a CDN) is served elsewhere.
+        let upload_url = self.upload_url().to_owned();
+        if upload_url.starts_with('/') {
+            let serve_admin = Arc::new(self.clone());
+            route.get(
+                &format!("{upload_url}/{{file}}"),
+                move |Params(file): Params<String>| {
+                    let admin = Arc::clone(&serve_admin);
+                    async move { handlers::serve_upload(admin, file).await }
+                },
+            );
+        }
     }
 }
 

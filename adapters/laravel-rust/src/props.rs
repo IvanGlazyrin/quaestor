@@ -120,6 +120,20 @@ pub fn permission_key<'a>(resource: &'a Resource, action: &str) -> Option<&'a st
     }
 }
 
+/// The October-style `model*` permission key for `action` on `resource`
+/// (`modelView`, `modelCreate`, ...), if the schema declares one.
+#[must_use]
+pub fn model_permission_key<'a>(resource: &'a Resource, action: &str) -> Option<&'a str> {
+    let permissions = &resource.permissions;
+    match action {
+        "view" => permissions.model_view.as_deref(),
+        "create" => permissions.model_create.as_deref(),
+        "update" => permissions.model_update.as_deref(),
+        "delete" => permissions.model_delete.as_deref(),
+        _ => None,
+    }
+}
+
 /// Props for the `ResourceIndex` page (`GET /admin/{resource}`).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -130,6 +144,9 @@ pub struct ListPageProps {
     pub base_url: String,
     pub can_manage: bool,
     pub can_view: bool,
+    pub can_create: bool,
+    pub can_update: bool,
+    pub can_delete: bool,
 }
 
 /// Props for the `ResourceForm` page (`GET .../create` and `GET .../{id}/edit`).
