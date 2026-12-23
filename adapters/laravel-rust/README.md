@@ -113,6 +113,15 @@ routes, and the adapter renders the Inertia pages. It is built on
   configured storage disk (`laravel::storage`, `UploadedFile::store`) and
   answers `{url, path, name, size, disk}`; a client-submitted `disk` field is
   ignored - only `QUAESTOR_UPLOAD_DISK` (or `with_upload_disk`) picks the disk.
+  When the request names a schema field
+  (`?resource=<name>&field=<field>`, as the UI sends for top-level fields),
+  that field's `accept` and `maxSize` are enforced like the Go adapter: a file
+  over `maxSize` kilobytes answers `413`, and one that fits neither an
+  `accept` extension token (`.pdf`, `pdf`) nor a sniffed MIME token
+  (`image/*`, `application/pdf`) answers `415` - the client-declared content
+  type is never trusted. An unresolvable `?field=` answers `400`. This is
+  input validation, not a security boundary: omitting `field` skips it, and
+  the framework's global body limit applies in every case.
   `GET /_quaestor/uploads/{file}` serves it through the framework's
   `FileResponse` (content type, `nosniff`, sandboxing CSP, ranges and `HEAD`);
   active content (HTML, SVG, XML, JavaScript - the name's extension comes from
@@ -172,20 +181,23 @@ Inertia application.
 
 ## What is not implemented yet
 
-- Relation search is a bound `LIKE` on the label/value columns: it is
-  case-insensitive on SQLite and MySQL, but case-sensitive on PostgreSQL (Go
-  lowercases the term), and a non-text value column needs the driver to cast
-  it
+- Relation search folds case with `LOWER(CAST(..))` and literal LIKE escaping,
+  like Go. SQLite's `LOWER` folds ASCII only, so non-ASCII text (Cyrillic, for
+  example) is still matched case-sensitively there; MySQL and PostgreSQL fold
+  per collation.
 - The Builder, and navigation beyond grouping resources
 - `unique`/`exists` are checked but a concurrent insert can still race past
   them (as in Laravel); put a unique index on the column
-- Nested validation walks one level (a nested widget's own children are not
-  validated) and database-backed rules do not run on nested values
-- Field-level upload checks (`accept`/`maxSize` of the schema field): the
-  framework's global upload limit applies, and the field is not inspected
-- UI asset embedding: the old `rust-embed` over `ui/dist` was removed because
-  the directory does not exist in this repository; serve the built UI from
-  `public/` (or a Vite dev server) instead.
+- Nested validation walks one level and database-backed rules do not run on
+  nested values: a `nestedform`/`repeater` child's own children are not
+  validated, and `unique`/`exists` inside a nested widget are skipped. The Go
+  and PHP engines do the same - a child row's `unique` would need its own
+  "except id", which the parent's `current_id` cannot stand in for.
+- UI asset embedding: this adapter is a library, and `adapters/laravel-rust`
+  has no `ui/dist` (the sync script targets the Go and PHP adapters only). A
+  Laravel Rust application serves the built UI from `public/` through Vite
+  (`laravel-vite-rust` reads the build manifest and renders the tags of the
+  Inertia root view), so there is nothing to embed or serve here.
 
 ## Tests
 
@@ -201,10 +213,11 @@ SQLite in memory and asserts the Inertia JSON of the admin pages and every
 endpoint (create, validation `422`, read/write permission `403`, update,
 delete, bulk delete, nested `nestedform`/`repeater` errors, read-only
 defaults, upload and serve, upload permissions and disk selection,
-active-content downloads, mode-visible writes, empty-write `422`, empty
-permission keys, read-only and password columns); `tests/relation_routes.rs`
-does the same for the relation managers (pivot attached/available with
-`_pivot`, paging/search/cap, attach/detach/pivot update, transactional attach,
+active-content downloads, field-level upload checks (`accept`/`maxSize`),
+mode-visible writes, empty-write `422`, empty permission keys, read-only and
+password columns); `tests/relation_routes.rs` does the same for the relation
+managers (pivot attached/available with `_pivot`, paging/search/cap, literal
+and case-folded search, attach/detach/pivot update, transactional attach,
 permissions, `hasOne`/`belongsTo`/`morphToMany`/`morphMany`/`morphTo`, create/
 update/delete of related records, form-save relation sync and its rollback, and
 the preloaded form props); `tests/rule_vectors.rs` runs the whole shared fixture

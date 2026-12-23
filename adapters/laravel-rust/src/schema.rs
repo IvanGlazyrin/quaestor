@@ -270,6 +270,15 @@ pub struct FieldSchema {
     pub rules: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<serde_json::Value>,
+    /// `accept` of a file input: comma-separated extensions (`.pdf`, `pdf`) or
+    /// MIME types (`image/*`, `application/pdf`), enforced by the upload
+    /// endpoint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accept: Option<String>,
+    /// Maximum upload size in kilobytes, matching the UI check
+    /// (`size / 1024 > maxSize`); the upload endpoint answers `413` above it.
+    #[serde(default, rename = "maxSize", skip_serializing_if = "Option::is_none")]
+    pub max_size: Option<u64>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
 }

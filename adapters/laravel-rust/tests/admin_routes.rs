@@ -67,6 +67,8 @@ form:
     created_note: { label: Created note, type: text, createOnly: true }
     updated_note: { label: Updated note, type: text, updateOnly: true }
     internal: { label: Internal, type: text, hidden: true, rules: "max:3" }
+    document: { label: Document, type: fileupload, accept: ".pdf", maxSize: 1 }
+    image: { label: Image, type: fileupload, accept: "image/*" }
 "#;
 
 const AUDITS_YAML: &str = r#"
@@ -1069,4 +1071,103 @@ async fn upload_ignores_the_client_disk_and_serves_active_types_as_downloads() {
     let served = fixture.app.get(payload["url"].as_str().expect("url")).await;
     served.assert_ok();
     served.assert_header_contains("content-disposition", "attachment");
+}
+
+/// Upload one in-memory file to `url`, as the UI's multipart form does.
+///
+/// `Accept: application/json` only picks the error rendering: the test app
+/// has no Inertia root view, and the status code is what these tests assert.
+async fn upload_file(
+    fixture: &Fixture,
+    url: &str,
+    bytes: Vec<u8>,
+    name: &str,
+) -> laravel::testing::TestResponse {
+    fixture
+        .app
+        .post(url)
+        .header("Accept", "application/json")
+        .form(serde_json::json!({}))
+        .attach(
+            "file",
+            laravel::http::client::Attachment::from_data(bytes, name),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn upload_enforces_the_field_accept_and_max_size() {
+    let fixture = fixture(&["todos.manage"]).await;
+    let pdf = b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n1 0 obj\n".to_vec();
+
+    // accept: ".pdf" - a text file under another extension is refused.
+    upload_file(
+        &fixture,
+        "/admin/upload?resource=todos&field=document",
+        b"plain text".to_vec(),
+        "note.txt",
+    )
+    .await
+    .assert_status(415);
+
+    // A real PDF satisfies the extension and the sniffed type.
+    upload_file(
+        &fixture,
+        "/admin/upload?resource=todos&field=document",
+        pdf.clone(),
+        "report.pdf",
+    )
+    .await
+    .assert_ok();
+
+    // maxSize is kilobytes: a 2 KB file exceeds maxSize: 1.
+    upload_file(
+        &fixture,
+        "/admin/upload?resource=todos&field=document",
+        vec![0u8; 2048],
+        "big.pdf",
+    )
+    .await
+    .assert_status(413);
+
+    // accept: "image/*" matches the sniffed content, not the file name.
+    upload_file(
+        &fixture,
+        "/admin/upload?resource=todos&field=image",
+        b"not an image".to_vec(),
+        "photo.png",
+    )
+    .await
+    .assert_status(415);
+
+    // An unresolvable ?field= is a client error, never a silent fallback to
+    // the global limits.
+    upload_file(
+        &fixture,
+        "/admin/upload?resource=todos&field=missing",
+        b"x".to_vec(),
+        "a.txt",
+    )
+    .await
+    .assert_status(400);
+
+    // Without ?resource= the field cannot resolve either.
+    upload_file(
+        &fixture,
+        "/admin/upload?field=document",
+        b"x".to_vec(),
+        "a.txt",
+    )
+    .await
+    .assert_status(400);
+
+    // No ?field= keeps the global upload behavior untouched.
+    upload_file(
+        &fixture,
+        "/admin/upload?resource=todos",
+        b"x".to_vec(),
+        "a.txt",
+    )
+    .await
+    .assert_ok();
 }

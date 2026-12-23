@@ -119,7 +119,11 @@ Configuration comes from the environment or from the builder:
   `POST /admin/upload` stores one multipart file (`UploadedFile::store`) and
   answers `{url, path, name, size, disk}`; `GET /_quaestor/uploads/{file}`
   serves it with `FileResponse` (content type, `nosniff`, sandboxing CSP,
-  ranges, `HEAD`).
+  ranges, `HEAD`). When the request names a schema field
+  (`?resource=<name>&field=<field>`), the field's `accept` and `maxSize` are
+  enforced like the Go adapter (`415` / `413`; the sniffed content type, never
+  the client's, decides MIME matches), and an unresolvable `?field=` answers
+  `400`.
 - String permission keys (`view`, `manage`, `modelCreate`, ...), with `*`
   granting everything and undeclared keys open. Every route enforces them like
   the Go adapter: reads `view` + `modelView`, create page/store `manage` +
@@ -129,11 +133,22 @@ Configuration comes from the environment or from the builder:
 
 ## Not implemented yet
 
-Relation search case-folding on PostgreSQL (a bound `LIKE` is case-insensitive
-on SQLite/MySQL only), the Builder, navigation beyond grouping resources,
-field-level upload checks (`accept`/`maxSize`), deeper nested validation (one
-level, no database rules inside nested widgets), and UI asset embedding (the
-old `rust-embed` over a non-existent `ui/dist` was removed; serve the built UI
-from `public/`).
+The Builder, navigation beyond grouping resources, and deeper nested
+validation: nested widgets are validated one level, and database-backed rules
+(`unique`/`exists`) inside them are skipped - the Go and PHP engines do the
+same, because a child row's `unique` needs its own "except id" that the
+parent's `current_id` cannot stand in for. `unique`/`exists` on the top level
+are checked, but a concurrent insert can still race past them (put a unique
+index on the column).
+
+Relation search folds case with `LOWER(CAST(..))` and escapes LIKE
+metacharacters, like Go; SQLite folds ASCII only, so non-ASCII text stays
+case-sensitive there.
+
+UI assets are not embedded: `adapters/laravel-rust` has no `ui/dist` (the
+sync script targets the Go and PHP adapters), and a Laravel Rust application
+serves the built UI from `public/` through Vite (`laravel-vite-rust` renders
+the tags of the Inertia root view), so the adapter has nothing to embed or
+serve.
 
 The Go adapter remains the reference implementation.

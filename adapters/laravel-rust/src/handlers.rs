@@ -11,8 +11,8 @@ use serde_json::{Map, Value};
 
 use crate::Admin;
 use crate::form::{
-    SaveMode, flatten_fields, nested_fields, readable_record, readonly_defaults, to_db_values,
-    writable_values,
+    SaveMode, find_upload_field, flatten_fields, nested_fields, readable_record, readonly_defaults,
+    to_db_values, writable_values,
 };
 use crate::middleware::schema_error;
 use crate::props::{FormPageProps, ListPageProps};
@@ -764,10 +764,21 @@ struct UploadForm {
 /// `path` is the file's path on the disk and `name` its last segment. The
 /// `?resource=` query scope requires that resource's `manage` permission; an
 /// `upload_permission` guards unscoped uploads when configured.
+///
+/// When the request names a schema field (`?resource=<name>&field=<field>`)
+/// and the field resolves, its `accept` and `maxSize` are enforced (`415` /
+/// `413`), like the Go adapter. This is input validation, not a security
+/// boundary: a client that omits `field` skips the field checks, and the
+/// framework's global body limit applies in every case. An unresolvable
+/// `?field=` is a `400`, never a silent fallback.
 pub(crate) async fn upload(admin: Arc<Admin>, request: Request) -> laravel::Result<Response> {
     authorize_upload(&admin, &request)?;
+    let field = upload_field(&admin, &request)?;
 
     let form: UploadForm = request.validate().await?;
+    if let Some(field) = &field {
+        check_upload_field(field, &form.file)?;
+    }
     let disk_name = admin.upload_disk().map(str::to_owned);
     let pending = form.file.store(admin.upload_dir());
     let pending = match &disk_name {
@@ -786,6 +797,136 @@ pub(crate) async fn upload(admin: Arc<Admin>, request: Request) -> laravel::Resu
     }))))
 }
 
+/// The query string parameters of a request, decoded.
+fn query_params(request: &Request) -> BTreeMap<String, String> {
+    serde_urlencoded::from_str(request.uri().query().unwrap_or_default()).unwrap_or_default()
+}
+
+/// The schema field named by `?resource=` and `?field=`, if the request names
+/// one: `Ok(None)` without a field, `400` when a field was requested but cannot
+/// be resolved (unknown resource or field), like the Go adapter.
+fn upload_field(admin: &Admin, request: &Request) -> laravel::Result<Option<FieldSchema>> {
+    let params = query_params(request);
+    let Some(name) = params.get("field").filter(|name| !name.is_empty()) else {
+        return Ok(None);
+    };
+    let Some(resource) = params.get("resource").filter(|name| !name.is_empty()) else {
+        return Err(laravel::abort_with(400, "unknown upload field"));
+    };
+    let resource = admin
+        .loader()
+        .get(resource)
+        .map_err(|error| schema_error(&error))?;
+    resource
+        .and_then(|resource| find_upload_field(&resource, name))
+        .map(Some)
+        .ok_or_else(|| laravel::abort_with(400, "unknown upload field"))
+}
+
+/// Enforce one field's upload limits: `maxSize` (kilobytes, `413`) and
+/// `accept` (`415`).
+///
+/// `accept` tokens match the file name's extension (`.pdf`, `pdf`) or the
+/// content sniffed from the bytes (`image/*`, `application/pdf`); the
+/// client-declared content type is never trusted, as in the Go adapter.
+fn check_upload_field(field: &FieldSchema, file: &UploadedFile) -> laravel::Result<()> {
+    if let Some(max_size) = field.max_size {
+        let max_bytes = max_size.saturating_mul(1024);
+        if max_bytes > 0 && file.size() > max_bytes {
+            return Err(laravel::abort_with(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "file exceeds field maxSize",
+            ));
+        }
+    }
+    if let Some(accept) = field
+        .accept
+        .as_deref()
+        .map(str::trim)
+        .filter(|accept| !accept.is_empty())
+    {
+        let sniffed = sniffed_content_type(file);
+        if !accept_matches(accept, file.client_name(), sniffed.as_deref()) {
+            return Err(laravel::abort_with(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "file type not allowed",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The content type of the uploaded bytes: what `infer` recognizes, or
+/// `text/plain` for text (Go's `http.DetectContentType` does the same, and
+/// `infer` has no plain-text format) and `application/octet-stream` otherwise.
+fn sniffed_content_type(file: &UploadedFile) -> Option<String> {
+    if let Some(kind) = file.content_type() {
+        return Some(kind.to_owned());
+    }
+    use std::io::Read;
+    let mut head = [0u8; 512];
+    let mut handle = std::fs::File::open(file.path()).ok()?;
+    let read = handle.read(&mut head).ok()?;
+    let head = &head[..read];
+    let text = !head.contains(&0)
+        && match std::str::from_utf8(head) {
+            Ok(_) => true,
+            // A multi-byte character cut by the 512-byte boundary is still text.
+            Err(error) => error.error_len().is_none(),
+        };
+    Some(if text {
+        "text/plain".to_owned()
+    } else {
+        "application/octet-stream".to_owned()
+    })
+}
+
+/// Whether a file satisfies an HTML `input[accept]` list: `.pdf`/`pdf` tokens
+/// match the file name's extension, `image/*`/`application/pdf` tokens match
+/// the sniffed content type.
+fn accept_matches(accept: &str, filename: &str, sniffed: Option<&str>) -> bool {
+    let extension = filename
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_ascii_lowercase())
+        .unwrap_or_default();
+    let actual = sniffed
+        .unwrap_or_default()
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    for raw in accept.split(',') {
+        let token = raw.trim().to_ascii_lowercase();
+        if token.is_empty() {
+            continue;
+        }
+        if let Some(extension_token) = token.strip_prefix('.') {
+            if extension == extension_token {
+                return true;
+            }
+        } else if token.contains('/') {
+            if mime_matches(&token, &actual) {
+                return true;
+            }
+        } else if extension == token {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether a sniffed MIME type matches an accept token, wildcards included.
+fn mime_matches(pattern: &str, actual: &str) -> bool {
+    if pattern == actual {
+        return true;
+    }
+    match pattern.strip_suffix('*') {
+        Some(prefix) => actual.starts_with(prefix),
+        None => false,
+    }
+}
+
 /// Enforce the upload permission scope shared by the upload and serve
 /// endpoints, or answer `403`.
 ///
@@ -794,8 +935,7 @@ pub(crate) async fn upload(admin: Arc<Admin>, request: Request) -> laravel::Resu
 /// the endpoint is public (stored names are unguessable capabilities, like
 /// October's public uploads).
 fn authorize_upload(admin: &Admin, request: &Request) -> laravel::Result<()> {
-    let params: BTreeMap<String, String> =
-        serde_urlencoded::from_str(request.uri().query().unwrap_or_default()).unwrap_or_default();
+    let params = query_params(request);
 
     if let Some(required) = admin.upload_permission() {
         return if admin.has_permission(required) {
@@ -861,5 +1001,40 @@ fn upload_disk(admin: &Admin) -> laravel::Result<storage::Disk> {
     match admin.upload_disk() {
         Some(name) => storage::disk(name),
         None => storage::default_disk(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::accept_matches;
+
+    #[test]
+    fn accept_tokens_match_extensions_and_sniffed_mime_types() {
+        // Extension tokens: with or without the dot, case-insensitive.
+        assert!(accept_matches(".pdf", "report.PDF", None));
+        assert!(accept_matches("pdf", "report.pdf", None));
+        assert!(!accept_matches(".pdf", "report.txt", None));
+
+        // MIME tokens match the sniffed type, never the file name.
+        assert!(accept_matches("image/*", "photo.bin", Some("image/png")));
+        assert!(accept_matches(
+            "image/png",
+            "photo.bin",
+            Some("image/png; charset=binary")
+        ));
+        assert!(
+            !accept_matches("image/*", "photo.png", Some("text/plain")),
+            "the client's file name is not a type claim"
+        );
+        assert!(accept_matches("text/plain", "note.txt", Some("text/plain")));
+        assert!(
+            !accept_matches("image/*", "photo.png", None),
+            "no sniffed type matches no MIME token"
+        );
+
+        // A list matches when any token does.
+        assert!(accept_matches(".pdf, image/*", "x.png", Some("image/png")));
+        assert!(!accept_matches("", "x.png", Some("image/png")));
+        assert!(!accept_matches(" , ", "x.png", Some("image/png")));
     }
 }

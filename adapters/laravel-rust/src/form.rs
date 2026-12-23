@@ -61,6 +61,31 @@ pub fn flatten_fields(form: Option<&FormSchema>) -> IndexMap<String, FieldSchema
     out
 }
 
+/// The form field named `name`, for the field-level upload checks: the main
+/// form first, then the per-page form overrides (`create`, `update`,
+/// `preview`) that the resource keeps in [`Resource::extra`] - the Go
+/// adapter's `findUploadField`.
+///
+/// Nested paths (repeater rows, pivot fields) are not fields of a form layout
+/// and do not resolve.
+#[must_use]
+pub fn find_upload_field(resource: &Resource, name: &str) -> Option<FieldSchema> {
+    if let Some(field) = flatten_fields(resource.form.as_ref()).get(name) {
+        return Some(field.clone());
+    }
+    for page in ["create", "update", "preview"] {
+        let form = resource
+            .extra
+            .get(page)
+            .and_then(|page| page.get("form"))
+            .and_then(|form| serde_json::from_value::<FormSchema>(form.clone()).ok());
+        if let Some(field) = flatten_fields(form.as_ref()).get(name) {
+            return Some(field.clone());
+        }
+    }
+    None
+}
+
 /// A boolean field flag from the schema (`readonly`, `disabled`, `hidden`,
 /// `required`, `hiddenOnCreate`, ...). `true`/`1`/`"true"`/`"1"` all count.
 #[must_use]
@@ -534,6 +559,53 @@ form:
             bind_value(&serde_json::json!([1, 2])),
             Value::Json(Some(_))
         ));
+    }
+
+    #[test]
+    fn finds_upload_fields_in_the_main_form_and_page_overrides() {
+        let resource: Resource = serde_yaml_ng::from_str(
+            r#"
+resource: posts
+table: posts
+label: Posts
+form:
+  fields:
+    cover: { type: fileupload, accept: "image/*", maxSize: 512 }
+  tabs:
+    Files:
+      manual: { type: fileupload }
+create:
+  form:
+    fields:
+      extra: { type: fileupload, accept: ".pdf" }
+"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            find_upload_field(&resource, "cover")
+                .unwrap()
+                .accept
+                .as_deref(),
+            Some("image/*")
+        );
+        assert_eq!(
+            find_upload_field(&resource, "cover").unwrap().max_size,
+            Some(512)
+        );
+        assert!(
+            find_upload_field(&resource, "manual").is_some(),
+            "tab field"
+        );
+        assert_eq!(
+            find_upload_field(&resource, "extra")
+                .unwrap()
+                .accept
+                .as_deref(),
+            Some(".pdf"),
+            "per-page form override"
+        );
+        assert!(find_upload_field(&resource, "missing").is_none());
     }
 
     #[test]

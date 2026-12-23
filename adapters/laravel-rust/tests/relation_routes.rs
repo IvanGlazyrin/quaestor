@@ -310,6 +310,61 @@ async fn relation_index_pages_searches_and_caps() {
 }
 
 #[tokio::test]
+async fn relation_search_folds_case_and_matches_literally() {
+    let fixture = fixture(&["todos.manage"]).await;
+    let manager = fixture.app.resolve::<DatabaseManager>().await;
+    let connection = manager.default_connection().expect("default connection");
+    for (id, name) in [
+        (10, "Alpha_One"),
+        (11, "AlphaXOne"),
+        (12, "50% off"),
+        (13, "north pole"),
+    ] {
+        connection
+            .query("INSERT INTO tags (id, name) VALUES (?, ?)")
+            .bind(id)
+            .bind(name)
+            .insert()
+            .await
+            .expect("insert tag");
+    }
+
+    let labels = |response: &laravel::testing::TestResponse| -> Vec<String> {
+        response.json()["available"]
+            .as_array()
+            .expect("available")
+            .iter()
+            .map(|option| option["label"].as_str().expect("label").to_owned())
+            .collect()
+    };
+
+    // The term is case-folded against the column, as in Go: "NORTH" matches
+    // the stored "north pole".
+    let response = fixture.app.get("/admin/todos/1/tags?q=NORTH").await;
+    response.assert_ok();
+    assert_eq!(labels(&response), ["north pole"]);
+
+    // `_` in the term is literal, not the LIKE single-character wildcard:
+    // "Alpha_One" must not match "AlphaXOne".
+    let response = fixture.app.get("/admin/todos/1/tags?q=Alpha_One").await;
+    response.assert_ok();
+    assert_eq!(
+        labels(&response),
+        ["Alpha_One"],
+        "`_` must not match any character"
+    );
+
+    // `%` is literal too (URL-encoded as %25), not the LIKE wildcard.
+    let response = fixture.app.get("/admin/todos/1/tags?q=%25").await;
+    response.assert_ok();
+    assert_eq!(
+        labels(&response),
+        ["50% off"],
+        "`%` must not match anything"
+    );
+}
+
+#[tokio::test]
 async fn relation_attach_updates_pivot_and_detach_removes_it() {
     let fixture = fixture(&[
         "todos.manage",

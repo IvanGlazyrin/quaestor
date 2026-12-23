@@ -72,11 +72,12 @@
 //!
 //! Uploads go through the framework's file storage (`laravel::storage`):
 //! `POST /admin/upload` stores one multipart file on the configured disk (a
-//! client-submitted `disk` is ignored) and answers `{url, path, name, size,
-//! disk}`; the file is served back by `GET /_quaestor/uploads/{file}`, which
-//! enforces the same permission scope as the upload (configured
-//! `upload_permission`, else `?resource=` manage, else public) and forces
-//! active content types to download.
+//! client-submitted `disk` is ignored), enforces the `accept`/`maxSize` of the
+//! schema field named by `?resource=&field=` (`415`/`413`), and answers
+//! `{url, path, name, size, disk}`; the file is served back by
+//! `GET /_quaestor/uploads/{file}`, which enforces the same permission scope
+//! as the upload (configured `upload_permission`, else `?resource=` manage,
+//! else public) and forces active content types to download.
 //!
 //! # Configuration
 //!

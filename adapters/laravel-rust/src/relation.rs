@@ -23,7 +23,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use laravel::db::{Builder, Connection, Row, Selection, Value, Values, col};
+use laravel::db::{Builder, Connection, Driver, Expr, Row, Selection, Value, Values, col};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 
@@ -643,10 +643,16 @@ pub async fn available(
         .filter(col(format!("r.{key}")).is_not_in(attached))
         .select([col(format!("r.{key}")), col(format!("r.{label}"))]);
     if !context.search.is_empty() {
-        let pattern = format!("%{}%", context.search);
-        query = query.filter(
-            col(format!("r.{label}")).like(pattern.clone()) | col(format!("r.{key}")).like(pattern),
-        );
+        // Case-fold both sides like the Go adapter: the term is lowercased and
+        // the columns are wrapped in LOWER(CAST(...)) - SQLite's LOWER folds
+        // ASCII only, as LIKE does, so non-ASCII text stays case-sensitive
+        // there; MySQL and PostgreSQL fold per collation. `contains` escapes
+        // LIKE metacharacters, so `%`/`_` in the term are literal.
+        let term = context.search.to_lowercase();
+        let driver = connection.driver();
+        let label = search_expr(driver, &format!("r.{label}"));
+        let key = search_expr(driver, &format!("r.{key}"));
+        query = query.filter(label.contains(&term) | key.contains(&term));
     }
     query = query
         .order_by(col(format!("r.{label}")).asc())
@@ -676,6 +682,23 @@ fn display_value(value: &Json) -> String {
         Json::String(text) => text.clone(),
         Json::Null => String::new(),
         other => other.to_string(),
+    }
+}
+
+/// A column as text for a case-insensitive search: `LOWER(CAST(..))` around
+/// the quoted column, like the Go adapter's `LOWER(textCast(...))`.
+fn search_expr(driver: Driver, column: &str) -> Expr {
+    laravel::db::expr(laravel::db::raw!(laravel::db::AssertSqlSafe(
+        text_search_sql(driver, column)
+    )))
+}
+
+/// The SQL of [`search_expr`]: MySQL casts text to `CHAR`, the other drivers
+/// to `TEXT` (Go's `textCast`).
+fn text_search_sql(driver: Driver, column: &str) -> String {
+    match driver {
+        Driver::MySql | Driver::MariaDb => format!("LOWER(CAST({column} AS CHAR))"),
+        Driver::Postgres | Driver::Sqlite => format!("LOWER(CAST({column} AS TEXT))"),
     }
 }
 
@@ -1673,5 +1696,27 @@ relationManager:
             .await
             .unwrap();
         assert_eq!(attached, 0, "the earlier attach was rolled back");
+    }
+
+    #[test]
+    fn search_sql_folds_case_and_casts_per_driver() {
+        assert_eq!(
+            text_search_sql(Driver::Postgres, "r.name"),
+            "LOWER(CAST(r.name AS TEXT))"
+        );
+        assert_eq!(
+            text_search_sql(Driver::Sqlite, "r.id"),
+            "LOWER(CAST(r.id AS TEXT))",
+            "a numeric key is cast before LIKE"
+        );
+        assert_eq!(
+            text_search_sql(Driver::MySql, "r.name"),
+            "LOWER(CAST(r.name AS CHAR))",
+            "MySQL has no TEXT cast"
+        );
+        assert_eq!(
+            text_search_sql(Driver::MariaDb, "r.name"),
+            "LOWER(CAST(r.name AS CHAR))"
+        );
     }
 }
