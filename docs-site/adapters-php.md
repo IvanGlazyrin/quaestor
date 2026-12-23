@@ -17,7 +17,7 @@ implements the same `spec/inertia-contract.ts` as the Go adapter.
 | `SchemaLoader`            | load `admin/resources/*.yaml`, validate + normalize, build navigation   |
 | `AdminController`         | index / create / edit / store / update / destroy / bulk delete / upload |
 | `PermissionMiddleware`    | string-permission checks per action                                     |
-| `QueryBuilder`            | whitelisted, parameterized queries through Laravel's query builder     |
+| `QueryBuilder`            | whitelisted, parameterized queries through Laravel's query builder      |
 | `Validation`              | Laravel-style rules from YAML                                           |
 | `AdminInstallCommand`     | scaffold resources / publish UI + views                                 |
 | `QuaestorServiceProvider` | package registration (config + views + routes + publish tags + assets)  |
@@ -102,13 +102,16 @@ $q = QueryBuilder::parseListQuery($res, is_array($r->query()) ? $r->query() : []
 // identifiers (MySQL backticks, Postgres/SQLite double quotes), values are
 // bindings, and only schema columns are selected (never SELECT *).
 $built = QueryBuilder::select($res, $q);
-$records = $built['rows']->get();
+// Builder::get() returns a Collection, never an array: map() it (array_map()
+// would be a TypeError on a real Laravel app) and decode JSON columns.
+$records = $built['rows']->get()
+    ->map(fn ($x) => QueryBuilder::decodeRecord($res, (array) $x))->all();
 $total = (int) $built['count']->count();
 
 return Inertia::render('ResourceIndex', [
     'resource' => $res,
     'records' => [                       // paginator envelope
-        'data' => array_map(fn ($x) => (array) $x, $records),
+        'data' => $records,
         'total' => $total,
         'perPage' => $q['perPage'],
         'currentPage' => $q['page'],
@@ -126,11 +129,38 @@ return Inertia::render('ResourceIndex', [
 ```
 
 The selected columns are exactly the schema's: `id`, `list.columns` and form
-fields (dotted relation names, `section`/`partial` widgets and invalid
-identifiers are skipped). A table column the schema does not describe -
-`password`, `remember_token`, `api_token` - never reaches the Inertia props,
-which matters because Eloquent's `$hidden` does not apply to query-builder
-rows.
+fields. Entries that are not plain table columns are skipped:
+
+- dotted relation names and invalid identifiers;
+- non-data widgets: `section`, `partial`, `hint`, `html`, `markup`, `button`,
+  `attach`, `attachOne`, `attachMany`, `media`;
+- relation fields unless the field name is the FK column itself
+  (`project_id: { type: relation }`): a relation named after the relation
+  (`author`) or a multiple relation has no single column, and this adapter
+  loads no relations;
+- list columns of type `partial` (a template, not a column) and relation list
+  columns not named `<name>_id`; `html` and `custom` are render hints over a
+  value and stay columns, and `column: false` excludes an entry explicitly;
+- secrets: `password` inputs and `hidden` fields/inputs are never read back.
+
+A table column the schema does not describe - `password`, `remember_token`,
+`api_token` - never reaches the Inertia props either, which matters because
+Eloquent's `$hidden` does not apply to query-builder rows.
+
+Writes share that whitelist. Since the form UI defaults every field, an
+untouched never-read input (password, hidden token, relation) is submitted as
+`""`; an empty value of a field the form cannot read back is dropped rather
+than overwriting the stored value. Non-empty values are written, `null`
+clears a relation, and a readable column still accepts `""` as a real edit.
+
+::: warning Fields read by list conditions and avatar fallbacks
+The UI evaluates a column's October `conditions` against record fields, and an
+`avatar` column falls back to `record.name`, `record.title` or `record.label`.
+Such a field is only available when it is selected, so a condition on a
+non-selected field sees `undefined` (the cell may hide) and an avatar without
+a name shows `?`. Until the list engine requests referenced fields itself,
+declare them as (possibly `invisible: true`) `list.columns` or form fields.
+:::
 
 ## Root view and assets
 

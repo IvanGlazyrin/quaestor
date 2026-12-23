@@ -167,6 +167,20 @@ check($countQueries[0]['table'] === 'todos', 'the count query targets the resour
 $pageQueries = array_values(array_filter(\Illuminate\Support\Facades\DB::$tableQueries, fn ($query) => ($query['aggregate'] ?? null) === null));
 check(count($pageQueries) === 1, 'the page query must run exactly once, ran ' . count($pageQueries));
 check($pageQueries[0]['limit'] === 15 && $pageQueries[0]['offset'] === 0, 'the page query applies the default pagination');
+// get() returns a Collection in Laravel; the controller must map it to a
+// plain list of arrays, never hand the Collection to array_map().
+check(is_array($props['records']['data']) && array_is_list($props['records']['data']), 'records.data is a plain list of arrays');
+
+/* ---- index() on an empty table: total 0 and a sane paginator envelope ---- */
+
+\Illuminate\Support\Facades\DB::$tableQueries = [];
+\Illuminate\Support\Facades\DB::$selectRows = [];
+\Illuminate\Support\Facades\DB::$countResults = [0];
+$props = $withLoader->index($listRequest, 'todos');
+check($props['records']['total'] === 0, 'an empty table has total 0');
+check($props['records']['data'] === [], 'an empty table returns no rows');
+check($props['records']['from'] === 0 && $props['records']['to'] === 0, 'an empty page has from/to 0');
+check($props['records']['lastPage'] === 1, 'an empty table still has one page');
 
 /* ---- repeater columns: encoded on store/update, decoded on read ---- */
 
@@ -184,6 +198,13 @@ $pagesLoader = new class extends SchemaLoader {
             'form' => ['fields' => [
                 'title' => ['type' => 'text'],
                 'blocks' => ['type' => 'repeater'],
+                // The FK column of a relation: read (edit prefills it) but an
+                // empty widget value must not erase it.
+                'project_id' => ['type' => 'relation'],
+                // Described by the schema but never read back: a password
+                // input and a hidden token.
+                'password' => ['type' => 'password'],
+                'secret_token' => ['type' => 'hidden'],
             ]],
             'list' => ['columns' => [
                 ['name' => 'id'],
@@ -228,6 +249,35 @@ check(count(\Illuminate\Support\Facades\DB::$writes) === 1 && \Illuminate\Suppor
 $update = \Illuminate\Support\Facades\DB::$writes[0]['values'] ?? [];
 check(($update['blocks'] ?? null) === $blocksJson, 'update must JSON-encode the repeater, got ' . var_export($update['blocks'] ?? null, true));
 
+// The form UI defaults every field, so an untouched never-read input arrives
+// as "": update must not erase the stored FK, password or hidden token.
+$clobberRequest = new class extends \Illuminate\Http\Request {
+    public function all($keys = null)
+    {
+        return ['title' => 'A', 'project_id' => '', 'password' => '', 'secret_token' => ''];
+    }
+};
+\Illuminate\Support\Facades\DB::$writes = [];
+$pages->update($clobberRequest, 'pages', '3');
+check(count(\Illuminate\Support\Facades\DB::$writes) === 1, 'update runs one write for the edited title');
+$update = \Illuminate\Support\Facades\DB::$writes[0]['values'] ?? [];
+check(($update['title'] ?? null) === 'A', 'update keeps the edited value');
+check(! array_key_exists('project_id', $update), 'update must not erase the FK with an empty relation value');
+check(! array_key_exists('password', $update), 'update must not erase the password with an empty value');
+check(! array_key_exists('secret_token', $update), 'update must not erase the hidden token with an empty value');
+
+// store(): the same protection - an empty password is not inserted.
+$storeRequest = new class extends \Illuminate\Http\Request {
+    public function all($keys = null)
+    {
+        return ['title' => 'B', 'password' => ''];
+    }
+};
+\Illuminate\Support\Facades\DB::$writes = [];
+$pages->store($storeRequest, 'pages');
+$insert = \Illuminate\Support\Facades\DB::$writes[0]['values'] ?? [];
+check(! array_key_exists('password', $insert), 'store must not insert an empty never-read value');
+
 // edit(): the form record carries the decoded array, not the JSON text -
 // and only columns the schema describes: a table column outside the schema
 // (password, remember_token, ...) never reaches the Inertia props.
@@ -238,18 +288,21 @@ check(($update['blocks'] ?? null) === $blocksJson, 'update must JSON-encode the 
     'blocks' => $blocksJson,
     'notes' => '[]',
     'password' => 'secret-hash',
+    'secret_token' => 'hidden-token',
     'remember_token' => 'secret-token',
 ]];
 $props = $pages->edit($listRequest, 'pages', '3');
 check(is_array($props['record']['blocks'] ?? null), 'edit must decode the repeater record, got ' . get_debug_type($props['record']['blocks'] ?? null));
 check(($props['record']['blocks'][0]['type'] ?? null) === 'hero', 'edit keeps the row values');
 check(! array_key_exists('password', $props['record']), 'edit props must not carry an undescribed column');
+check(! array_key_exists('secret_token', $props['record']), 'edit props must not carry a hidden token field');
 check(! array_key_exists('remember_token', $props['record']), 'edit props must not carry a token column');
 $editQuery = \Illuminate\Support\Facades\DB::$tableQueries[0] ?? [];
 $schemaColumns = \Quaestor\LaravelPhp\QueryBuilder::selectColumns($pagesLoader->get('pages'));
 check($editQuery['table'] === 'pages', 'edit targets the resource table');
 check($editQuery['columns'] === $schemaColumns, 'edit selects exactly the schema columns');
-check(! in_array('password', $editQuery['columns'], true), 'the edit query never selects a secret column');
+check(! in_array('password', $editQuery['columns'], true), 'the edit query never selects a password field, even a described one');
+check(! in_array('secret_token', $editQuery['columns'], true), 'the edit query never selects a hidden field');
 check($editQuery['wheres'] === [['boolean' => 'and', 'column' => 'id', 'operator' => '=', 'value' => '3']], 'edit binds the id');
 check($editQuery['limit'] === 1, 'edit reads one row');
 

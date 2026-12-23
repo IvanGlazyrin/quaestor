@@ -17,6 +17,32 @@ class QueryBuilder
      */
     public const MAX_PAGE = 1_000_000;
 
+    /**
+     * Form widget types that render UI without a backing table column:
+     * layout (section/partial), static content (hint/html/markup), actions
+     * (button), file attachments (attach/attachOne/attachMany) and media.
+     * Selecting or writing them would put an unknown identifier into SQL.
+     * A relation is handled separately (fieldColumn): it is a column only
+     * when it names one.
+     */
+    private const NON_COLUMN_FORM_WIDGETS = [
+        'section', 'partial', 'hint', 'html', 'markup', 'button', 'attach', 'attachOne', 'attachMany', 'media',
+    ];
+
+    /**
+     * List column types that are not a plain table column by default: a
+     * partial renders a template and may have no backing column. html and
+     * custom are render hints over a value (docs-site/list.md "Column
+     * types"), so they stay columns; `column: false` excludes any entry.
+     */
+    private const NON_COLUMN_LIST_TYPES = ['partial'];
+
+    /**
+     * Widget types whose value is a secret or a transport token (password
+     * inputs, hidden inputs like CSRF/remember tokens): never read back.
+     */
+    private const NEVER_READ_WIDGETS = ['password', 'hidden'];
+
     public static function isValidIdentifier(string $s): bool
     {
         return (bool) preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $s);
@@ -101,14 +127,16 @@ class QueryBuilder
     }
 
     /**
-     * Columns a read may return: the identity column, everything the list
-     * renders and every top-level form field. A table column the schema does
-     * not describe (password, remember_token, api_token, ...) is never
-     * selected, so it cannot leak into the Inertia props - Eloquent's
-     * `$hidden` does not apply to query-builder rows.
+     * Columns a read may return: the identity column, the list columns that
+     * are real columns and every readable top-level form field. A table
+     * column the schema does not describe (password, remember_token,
+     * api_token, ...) is never selected, so it cannot leak into the Inertia
+     * props - Eloquent's `$hidden` does not apply to query-builder rows.
      *
-     * Dotted names (relations), layout widgets (section/partial) and invalid
-     * identifiers are not columns and are skipped.
+     * Dotted names (relations), non-data widgets (section/partial/hint/html/
+     * markup/button/attach/media), relation names, multiple relations,
+     * password and hidden fields, partial list columns, explicitly excluded
+     * columns (`column: false`) and invalid identifiers are skipped.
      *
      * @return list<string>
      */
@@ -117,17 +145,69 @@ class QueryBuilder
         $cols = ['id' => true];
         foreach ($res['list']['columns'] ?? [] as $column) {
             $name = is_array($column) ? ($column['name'] ?? null) : $column;
-            if (is_string($name) && self::isValidIdentifier($name)) {
-                $cols[$name] = true;
-            }
+            if (! is_string($name) || ! self::isValidIdentifier($name)) continue;
+            if (! self::isColumnListEntry($column)) continue;
+            $cols[$name] = true;
         }
         foreach (self::flattenFields($res['form'] ?? null) as $name => $field) {
             $name = (string) $name;
-            if (! self::isValidIdentifier($name)) continue;
-            if (is_array($field) && in_array($field['type'] ?? 'text', ['section', 'partial'], true)) continue;
+            if (! self::isReadableField($name, $field)) continue;
             $cols[$name] = true;
         }
         return array_keys($cols);
+    }
+
+    /**
+     * Is a list column entry backed by a plain table column? A partial renders
+     * a template, a relation entry is a column only when it names the FK
+     * column (`project_id`, not `project`), secrets are never read, and
+     * `column: false` excludes any entry.
+     */
+    public static function isColumnListEntry(mixed $column): bool
+    {
+        if (! is_array($column)) return true; // scalar shorthand: a name only
+        if (($column['column'] ?? null) === false) return false;
+        $type = (string) ($column['type'] ?? '');
+        if (in_array($type, self::NEVER_READ_WIDGETS, true)) return false;
+        if ($type === 'relation') {
+            $name = $column['name'] ?? null;
+            return is_string($name) && str_ends_with($name, '_id');
+        }
+        return ! in_array($type, self::NON_COLUMN_LIST_TYPES, true);
+    }
+
+    /**
+     * The table column a form field is stored in, or null when it has none.
+     *
+     * A relation field is the FK column only when its name is that column
+     * (`<name>_id`, as in `project_id: { type: relation }`); a field named
+     * after the relation (`author`) or a multiple relation has no single
+     * column and is neither read nor written by this adapter.
+     */
+    public static function fieldColumn(string $name, mixed $field): ?string
+    {
+        if (! self::isValidIdentifier($name)) return null; // dotted relation paths too
+        if (! is_array($field)) return $name; // scalar shorthand, e.g. `title: text`
+        $type = (string) ($field['type'] ?? 'text');
+        if (in_array($type, self::NON_COLUMN_FORM_WIDGETS, true)) return null;
+        if ($type === 'relation') {
+            $multiple = (bool) ($field['multiple'] ?? false);
+            return ! $multiple && str_ends_with($name, '_id') ? $name : null;
+        }
+        return $name;
+    }
+
+    /**
+     * Can a form field's value be read back into the form? It needs a column
+     * (fieldColumn), and password inputs and hidden fields/inputs are never
+     * prefilled.
+     */
+    public static function isReadableField(string $name, mixed $field): bool
+    {
+        if (self::fieldColumn($name, $field) === null) return false;
+        if (! is_array($field)) return true;
+        if (in_array((string) ($field['type'] ?? 'text'), self::NEVER_READ_WIDGETS, true)) return false;
+        return ($field['hidden'] ?? false) !== true;
     }
 
     /**
@@ -153,11 +233,13 @@ class QueryBuilder
 
         // Searchable columns: the declared list plus list columns marked
         // searchable. Dotted names are relations, not columns, and every name
-        // must be a plain identifier.
+        // must be a plain identifier backed by a real column (a searchable
+        // partial/relation entry would be the same "Unknown column" error as
+        // selecting it).
         $columnSearchable = [];
         foreach ($res['list']['columns'] ?? [] as $c) {
             $name = is_array($c) ? ($c['name'] ?? null) : $c;
-            if (is_string($name) && ! str_contains($name, '.') && ($c['searchable'] ?? false)) {
+            if (is_string($name) && ! str_contains($name, '.') && ($c['searchable'] ?? false) && self::isColumnListEntry($c)) {
                 $columnSearchable[] = $name;
             }
         }
@@ -234,15 +316,65 @@ class QueryBuilder
         return false;
     }
 
-    /** whitelisted insert/update columns from schema form fields */
+    /**
+     * Whitelisted insert/update keys from schema form fields: the column of
+     * every data field (readable or not). Whether a value is actually written
+     * is decided by writeValues()/isWritableValue(): a never-read field only
+     * accepts a deliberate non-empty value.
+     *
+     * @return array<string,true>
+     */
     public static function safeColumns(array $res): array
     {
         $cols = [];
         foreach (self::flattenFields($res['form'] ?? null) as $name => $field) {
-            if (!self::isDataField($field) || !self::isValidIdentifier($name) || str_contains($name, '.')) continue;
+            $name = (string) $name;
+            if (self::fieldColumn($name, $field) === null || ! self::isDataField($field)) continue;
             $cols[$name] = true;
         }
         return $cols;
+    }
+
+    /**
+     * Values from the request that may be persisted: keys whitelisted by
+     * safeColumns(), empty widget defaults of never-read fields dropped, and
+     * arrays JSON-encoded.
+     *
+     * The form UI builds a default for every field ("" for text-like widgets,
+     * [] for repeaters), so an untouched password / hidden / relation input is
+     * submitted empty. Writing it would erase the stored secret or FK that
+     * edit() deliberately never sends into the form.
+     *
+     * @param array<string,mixed> $data
+     * @return array<string,mixed>
+     */
+    public static function writeValues(array $res, array $data): array
+    {
+        $fields = self::flattenFields($res['form'] ?? null);
+        $cols = self::safeColumns($res);
+        $out = [];
+        foreach ($data as $name => $value) {
+            if (! is_string($name) || ! isset($cols[$name])) continue;
+            if (! self::isWritableValue($name, $fields[$name] ?? null, $value)) continue;
+            $out[$name] = $value;
+        }
+        return self::encodeValues($out);
+    }
+
+    /**
+     * Is a submitted value a deliberate write? A non-empty value always is.
+     * An empty one ("", null) of a field the form cannot read back is the
+     * untouched widget default, not an edit - the stored value was never
+     * shown, so it cannot be replaced. A relation submits "" when nothing is
+     * selected; null explicitly clears the FK. A readable column keeps ""
+     * (clearing a text column is a real edit).
+     */
+    public static function isWritableValue(string $name, mixed $field, mixed $value): bool
+    {
+        if ($value !== '' && $value !== null) return true;
+        if (! self::isReadableField($name, $field)) return false;
+        if (is_array($field) && ($field['type'] ?? 'text') === 'relation') return $value === null;
+        return true;
     }
 
     /**
@@ -262,9 +394,9 @@ class QueryBuilder
      * Columns the UI renders as structured widgets: their DB value is JSON
      * text, so writes must encode and reads decode it. Besides repeater and
      * nested form this covers array-valued widgets (taglist, checkboxlist /
-     * balloon-selector, multiple fileupload, multiple relation): the UI hands
-     * them string[] and encodeValues() JSON-encodes any array. A single
-     * relation is a scalar id and stays out.
+     * balloon-selector, multiple fileupload): the UI hands them string[] and
+     * encodeValues() JSON-encodes any array. A relation stays out: a single
+     * one is a scalar id and a multiple one has no single column.
      *
      * @return array<string,true>
      */
@@ -277,8 +409,6 @@ class QueryBuilder
             if (in_array($type, ['repeater', 'nestedform', 'taglist', 'checkboxlist', 'balloon-selector'], true)) {
                 $cols[$name] = true;
             } elseif ($type === 'fileupload' && strtolower((string) ($field['mode'] ?? '')) === 'multiple') {
-                $cols[$name] = true;
-            } elseif ($type === 'relation' && (bool) ($field['multiple'] ?? false)) {
                 $cols[$name] = true;
             }
         }

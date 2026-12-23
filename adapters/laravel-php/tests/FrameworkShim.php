@@ -193,10 +193,15 @@ namespace Illuminate\Support\Facades {
                 return $this;
             }
 
-            public function get(): array
+            public function get(): \Illuminate\Support\Collection
             {
                 $this->record();
-                return array_map(fn ($row) => $this->project($row), array_shift(DB::$selectRows) ?? []);
+                // Laravel's Builder::get() returns a Collection, never an
+                // array; the shim must do the same or array_map() looks fine
+                // here and fails on a real app.
+                return new \Illuminate\Support\Collection(
+                    array_map(fn ($row) => $this->project($row), array_shift(DB::$selectRows) ?? [])
+                );
             }
 
             public function first()
@@ -432,6 +437,101 @@ namespace Illuminate\Support\Facades {
 }
 
 namespace Illuminate\Support {
+    if (! class_exists(Collection::class)) {
+        /**
+         * Minimal stand-in for Illuminate\Support\Collection - the type the
+         * real query builder's get() returns. Only the surface the adapter
+         * and tests use is implemented; map()/all()/iteration must behave
+         * like the real thing, so array-only code fails here as it would in
+         * Laravel.
+         *
+         * @implements \ArrayAccess<int|string,mixed>
+         * @implements \IteratorAggregate<int|string,mixed>
+         */
+        class Collection implements \ArrayAccess, \IteratorAggregate, \Countable
+        {
+            /** @param array<int|string,mixed> $items */
+            public function __construct(private array $items = [])
+            {
+            }
+
+            /** @return array<int|string,mixed> */
+            public function all(): array
+            {
+                return $this->items;
+            }
+
+            /** @return array<int|string,mixed> */
+            public function toArray(): array
+            {
+                return $this->items;
+            }
+
+            public function map(callable $callback): self
+            {
+                $out = [];
+                foreach ($this->items as $key => $item) {
+                    $out[$key] = $callback($item, $key);
+                }
+                return new self($out);
+            }
+
+            public function each(callable $callback): self
+            {
+                foreach ($this->items as $key => $item) {
+                    if ($callback($item, $key) === false) {
+                        break;
+                    }
+                }
+                return $this;
+            }
+
+            public function first(): mixed
+            {
+                return $this->items[array_key_first($this->items)] ?? null;
+            }
+
+            public function count(): int
+            {
+                return count($this->items);
+            }
+
+            public function isEmpty(): bool
+            {
+                return $this->items === [];
+            }
+
+            public function getIterator(): \Traversable
+            {
+                return new \ArrayIterator($this->items);
+            }
+
+            public function offsetExists(mixed $offset): bool
+            {
+                return isset($this->items[$offset]);
+            }
+
+            public function offsetGet(mixed $offset): mixed
+            {
+                return $this->items[$offset] ?? null;
+            }
+
+            public function offsetSet(mixed $offset, mixed $value): void
+            {
+                if ($offset === null) {
+                    $this->items[] = $value;
+                } else {
+                    $this->items[$offset] = $value;
+                }
+            }
+
+            public function offsetUnset(mixed $offset): void
+            {
+                unset($this->items[$offset]);
+            }
+        }
+    }
+
     if (! class_exists(ServiceProvider::class)) {
         class ServiceProvider
         {

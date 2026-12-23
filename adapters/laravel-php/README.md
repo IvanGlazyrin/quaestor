@@ -7,15 +7,15 @@ implementation; this adapter covers a subset of it.
 
 ## What exists
 
-| Component                 | Responsibility                                                                                                                             |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `SchemaLoader`            | Load `admin/resources/*.yaml`, normalize October aliases, cache (dev mode re-scans), build navigation                                      |
-| `AdminController`         | `index` / `create` / `edit` / `store` / `update` / `destroy` / `bulkDelete` / `upload`, rendering Inertia `ResourceIndex` / `ResourceForm` |
-| `PermissionMiddleware`    | Per-action string permission keys checked through Laravel's `Gate`                                                                         |
-| `QueryBuilder`            | Whitelisted list reads through Laravel's query builder (driver-quoted identifiers, schema columns only, no `SELECT *`), parameterized filters/sorts; write columns from form fields minus read-only/disabled ones |
-| `Validation`              | Server-side subset of Laravel-style `rules` (`required`, `max`, `min`, `numeric`, `integer`, `boolean`, `email`, `in`, `not_in`)           |
-| `AdminInstallCommand`     | `admin:install`: publish the UI tag and root view, scaffold `admin/resources/todos.yaml`                                                   |
-| `QuaestorServiceProvider` | Package registration (config, views, routes, publish tags, asset route, Inertia root view/share)                                           |
+| Component                 | Responsibility                                                                                                                                                                                                                          |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SchemaLoader`            | Load `admin/resources/*.yaml`, normalize October aliases, cache (dev mode re-scans), build navigation                                                                                                                                   |
+| `AdminController`         | `index` / `create` / `edit` / `store` / `update` / `destroy` / `bulkDelete` / `upload`, rendering Inertia `ResourceIndex` / `ResourceForm`                                                                                              |
+| `PermissionMiddleware`    | Per-action string permission keys checked through Laravel's `Gate`                                                                                                                                                                      |
+| `QueryBuilder`            | Whitelisted list reads through Laravel's query builder (driver-quoted identifiers, schema columns only, no `SELECT *`), parameterized filters/sorts; the same field whitelist for writes, with empty never-read widget defaults dropped |
+| `Validation`              | Server-side subset of Laravel-style `rules` (`required`, `max`, `min`, `numeric`, `integer`, `boolean`, `email`, `in`, `not_in`)                                                                                                        |
+| `AdminInstallCommand`     | `admin:install`: publish the UI tag and root view, scaffold `admin/resources/todos.yaml`                                                                                                                                                |
+| `QuaestorServiceProvider` | Package registration (config, views, routes, publish tags, asset route, Inertia root view/share)                                                                                                                                        |
 
 Configuration lives in `config/quaestor.php` and is publishable with
 `vendor:publish --tag=quaestor-config`: `resources_path`, `base_url` (default
@@ -168,7 +168,31 @@ List and edit reads select only the columns the schema describes - `id`,
 Eloquent-style `$hidden` does not apply to the query builder, so the column
 whitelist is the protection. Reads go through `DB::table()`, so the database
 driver's grammar quotes identifiers (MySQL backticks, Postgres/SQLite double
-quotes) and filter/search values stay bindings.
+quotes) and filter/search values stay bindings. The query builder's `get()`
+returns a `Collection`; the controller maps it before building the props.
+
+A schema entry is only read when it names a real column and the form can show
+the value:
+
+- layout and static widgets (`section`, `partial`, `hint`, `html`, `markup`,
+  `button`), attachments (`attach`, `attachOne`, `attachMany`) and `media`
+  have no column of their own;
+- a relation field is read only when its name is the FK column
+  (`project_id: { type: relation }`); a relation named after the relation
+  (`author`) and a multiple relation have no single column - this adapter
+  loads no relations;
+- `password` inputs and `hidden` fields/inputs are secrets and are never
+  prefilled (a non-empty value is still written);
+- list entries of type `partial` render a template; `html` and `custom` are
+  render hints over a value and stay columns; `column: false` excludes an
+  entry explicitly.
+
+Writes use the same field whitelist (`QueryBuilder::writeValues`). The form UI
+builds a default for every field (`""` for text-like widgets), so an untouched
+never-read input is submitted empty. An empty value of a field the form cannot
+read back is dropped instead of overwriting the stored FK, password or token;
+non-empty values are written, `null` clears a relation, and a readable column
+still accepts `""` (clearing a text value is a real edit).
 
 ## Tests
 

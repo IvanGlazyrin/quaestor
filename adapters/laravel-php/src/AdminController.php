@@ -63,8 +63,9 @@ class AdminController
 
         $perPage = $q['perPage'];
         // Repeater/nested-form columns come back as JSON text; decode them so
-        // the widgets receive arrays again.
-        $recordsArr = array_map(fn ($x) => QueryBuilder::decodeRecord($res, (array) $x), $records);
+        // the widgets receive arrays again. get() returns a Collection in
+        // Laravel, so map it - array_map() would be a TypeError on a real app.
+        $recordsArr = $records->map(fn ($x) => QueryBuilder::decodeRecord($res, (array) $x))->all();
 
         return Inertia::render('ResourceIndex', $this->shared([
             'resource' => $res,
@@ -116,8 +117,9 @@ class AdminController
         if ($errors = Validation::validate($res['form'] ?? null, $data, 'create')) {
             return back()->withErrors($errors)->withInput();
         }
-        $cols = QueryBuilder::safeColumns($res);
-        $insert = QueryBuilder::encodeValues(array_intersect_key($data, $cols));
+        // Whitelisted columns only, and never an empty default of a field
+        // the form cannot read back (password, hidden token, relation).
+        $insert = QueryBuilder::writeValues($res, $data);
         unset($insert['id']);
         $table = $res['table'];
         DB::table($table)->insert($insert);
@@ -131,11 +133,15 @@ class AdminController
         if ($errors = Validation::validate($res['form'] ?? null, $data, 'update', $id)) {
             return back()->withErrors($errors)->withInput();
         }
-        $cols = QueryBuilder::safeColumns($res);
-        $update = QueryBuilder::encodeValues(array_intersect_key($data, $cols));
+        // Whitelisted columns only, and never an empty default of a field
+        // the form cannot read back: the untouched widget would erase the
+        // stored secret or FK that edit() deliberately does not send.
+        $update = QueryBuilder::writeValues($res, $data);
         unset($update['id']);
         $table = $res['table'];
-        DB::table($table)->where('id', $id)->update($update);
+        if ($update !== []) {
+            DB::table($table)->where('id', $id)->update($update);
+        }
         return redirect($this->baseUrl() . '/' . $res['resource'])->with('success', $res['label'] . ': сохранено.');
     }
 

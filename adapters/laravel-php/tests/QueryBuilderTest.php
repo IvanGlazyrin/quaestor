@@ -195,6 +195,198 @@ $state = $built['rows']->state();
 assert($state['columns'] === $columns, 'the list query selects exactly the schema columns');
 assert(! in_array('*', $state['columns'], true), 'reads never select *');
 
+/* ---- non-data widgets, relation names and secrets are never selected ---- */
+
+// Every entry here is a form/column entry that has no plain backing column
+// (or must never be read back): selecting it would be an "Unknown column"
+// SQL error or a leaked secret.
+$widgets = [
+    'table' => 'posts',
+    'form' => [
+        'fields' => [
+            'title' => ['type' => 'text'],
+            'slug' => ['type' => 'text'],
+            // Layout / static content / action widgets.
+            'intro' => ['type' => 'section'],
+            'footer' => ['type' => 'partial'],
+            'tip' => ['type' => 'hint'],
+            'banner' => ['type' => 'html'],
+            'note' => ['type' => 'markup'],
+            'go' => ['type' => 'button'],
+            // Attachments and media live in their own tables, not a column.
+            'files' => ['type' => 'attach'],
+            'cover' => ['type' => 'attachOne'],
+            'gallery' => ['type' => 'attachMany'],
+            'media' => ['type' => 'media'],
+            // A relation field is named after the relation, not the
+            // <name>_id column, and this adapter does not load relations.
+            'author' => ['type' => 'relation'],
+            // Secrets are never read back into the form.
+            'password' => ['type' => 'password'],
+            'token' => ['type' => 'hidden'],
+            'csrf' => ['type' => 'text', 'hidden' => true],
+            // A plain column with a secret-looking name is still a column:
+            // the rule is the widget type, not the name.
+            'legacy_secret' => ['type' => 'text'],
+        ],
+        // Fields that exist only inside tabs are flattened like the rest.
+        'tabs' => ['main' => ['tab_only' => ['type' => 'text']]],
+        'secondaryTabs' => ['side' => ['side_only' => ['type' => 'text']]],
+    ],
+    'list' => ['columns' => [
+        ['name' => 'title'],
+        ['name' => 'created_at', 'type' => 'datetime'],
+        // A partial renders a template and a relation column named after
+        // the relation is loaded through it - neither is a plain column.
+        // html/custom only change rendering, so they stay columns.
+        ['name' => 'status', 'type' => 'partial'],
+        ['name' => 'summary', 'type' => 'custom'],
+        ['name' => 'author', 'type' => 'relation'],
+        ['name' => 'bio', 'type' => 'html'],
+    ]],
+];
+
+$columns = QueryBuilder::selectColumns($widgets);
+// html/custom list entries are render hints over a value, so they are columns.
+foreach (['title', 'slug', 'legacy_secret', 'created_at', 'tab_only', 'side_only', 'summary', 'bio'] as $expected) {
+    check(in_array($expected, $columns, true), "$expected is a real column and must be selected");
+}
+foreach ([
+    'intro', 'footer', 'tip', 'banner', 'note', 'go', 'files', 'cover', 'gallery', 'media',
+    'author', 'password', 'token', 'csrf', 'status',
+] as $excluded) {
+    check(! in_array($excluded, $columns, true), "$excluded must not be selected");
+}
+
+$built = QueryBuilder::select($widgets, []);
+check($built['rows']->state()['columns'] === $columns, 'select() uses the same column whitelist');
+
+/* ---- N2: a relation field named like its FK column is a real column ---- */
+
+// `project_id: { type: relation }` is the foreign key column itself, not a
+// relation name: edit must prefill it and the list cell must render it. A
+// relation named after the relation (`author`) has no column in this adapter
+// (it loads no relations), and neither does a multiple relation.
+$fk = [
+    'table' => 'todos',
+    'form' => ['fields' => [
+        'project_id' => ['type' => 'relation', 'relation' => 'project'],
+        'author' => ['type' => 'relation'],
+        'tags' => ['type' => 'relation', 'multiple' => true],
+    ]],
+    'list' => ['columns' => [
+        ['name' => 'project_id', 'type' => 'relation'],
+        ['name' => 'project', 'type' => 'relation'],
+    ]],
+];
+$columns = QueryBuilder::selectColumns($fk);
+check(in_array('project_id', $columns, true), 'a relation field named <name>_id is its FK column and must be selected');
+check(! in_array('author', $columns, true), 'a relation named after the relation is not a column');
+check(! in_array('tags', $columns, true), 'a multiple relation has no single column');
+check(! in_array('project', $columns, true), 'a relation list column named after the relation is not a column');
+check(QueryBuilder::isReadableField('project_id', ['type' => 'relation']) === true, 'the FK relation is readable');
+check(QueryBuilder::isReadableField('author', ['type' => 'relation']) === false, 'the relation name is not readable');
+check(in_array('project_id', QueryBuilder::select($fk, [])['rows']->state()['columns'], true), 'select() reads the FK column');
+
+/* ---- N3: html/custom are render hints over a value, not non-columns ---- */
+
+// partial renders a template and may have no backing column; html/custom only
+// change how a value is displayed (docs-site/list.md "Column types"), so they
+// are columns unless the schema says otherwise (column: false).
+$hints = ['table' => 'posts', 'list' => ['columns' => [
+    ['name' => 'body', 'type' => 'html'],
+    ['name' => 'computed', 'type' => 'custom'],
+    ['name' => 'preview', 'type' => 'partial'],
+    ['name' => 'virtual', 'type' => 'html', 'column' => false],
+]]];
+$columns = QueryBuilder::selectColumns($hints);
+check(in_array('body', $columns, true), 'an html list column is backed by a column');
+check(in_array('computed', $columns, true), 'a custom list column is backed by a column');
+check(! in_array('preview', $columns, true), 'a partial list column renders a template, not a column');
+check(! in_array('virtual', $columns, true), 'column: false explicitly excludes a list column');
+
+/* ---- N1: an empty submit of a never-read field must not clobber it ---- */
+
+// The form UI builds a default for every field ("" for text-like widgets), so
+// an untouched password/hidden/relation input is submitted empty. Writing it
+// would erase the stored secret or FK that edit() deliberately never sends.
+$secretRes = ['table' => 'users', 'form' => ['fields' => [
+    'title' => ['type' => 'text'],
+    'project_id' => ['type' => 'relation'],
+    'author' => ['type' => 'relation'],
+    'password' => ['type' => 'password'],
+    'secret_token' => ['type' => 'hidden'],
+    'bio' => ['type' => 'textarea'],
+]]];
+
+$hasWriteValues = method_exists(QueryBuilder::class, 'writeValues');
+check($hasWriteValues, 'QueryBuilder::writeValues() exists - writes share the read whitelist');
+if (! $hasWriteValues) {
+    fwrite(STDERR, "RED: QueryBuilder::writeValues() is missing - empty never-read values reach UPDATE\n");
+} else {
+    $written = QueryBuilder::writeValues($secretRes, [
+        'title' => 'A', 'project_id' => '', 'password' => '', 'secret_token' => '',
+    ]);
+    check($written === ['title' => 'A'], 'empty never-read values are not written, got ' . var_export($written, true));
+
+    $written = QueryBuilder::writeValues($secretRes, ['password' => 'new-hash', 'project_id' => '5']);
+    check(($written['password'] ?? null) === 'new-hash', 'a typed password is a deliberate write');
+    check(($written['project_id'] ?? null) === '5', 'a picked relation id is a deliberate write');
+
+    $written = QueryBuilder::writeValues($secretRes, ['project_id' => null]);
+    check(array_key_exists('project_id', $written) && $written['project_id'] === null, 'null explicitly clears a relation');
+
+    $written = QueryBuilder::writeValues($secretRes, ['author' => '7']);
+    check(! array_key_exists('author', $written), 'a relation named after the relation is never written');
+
+    $written = QueryBuilder::writeValues($secretRes, ['bio' => '']);
+    check(array_key_exists('bio', $written) && $written['bio'] === '', 'a readable text column can be cleared');
+
+    // The invariant: every writable field is either readable or protected
+    // from its empty widget default.
+    $fields = QueryBuilder::flattenFields($secretRes['form']);
+    $readable = QueryBuilder::selectColumns($secretRes);
+    foreach (array_keys(QueryBuilder::safeColumns($secretRes)) as $name) {
+        check(
+            in_array($name, $readable, true) || ! QueryBuilder::isWritableValue($name, $fields[$name] ?? null, ''),
+            "$name is writable but never read: an empty submit must not write it"
+        );
+    }
+}
+
+// Executing the read projects the fixture row onto the selected columns:
+// real values survive, a secret column outside the schema does not.
+\Illuminate\Support\Facades\DB::$selectRows = [[(object) [
+    'id' => 7,
+    'title' => 'First',
+    'slug' => 'first',
+    'tab_only' => 'tab',
+    'password' => 'secret-hash',
+]]];
+$rows = QueryBuilder::select($widgets, [])['rows']->get();
+check($rows instanceof \Illuminate\Support\Collection, 'the query builder get() returns a Collection, like Laravel');
+check($rows->count() === 1, 'the fixture row is returned');
+$row = (array) $rows->first();
+check(($row['id'] ?? null) === 7 && ($row['title'] ?? null) === 'First', 'selected columns keep their real values');
+check(($row['tab_only'] ?? null) === 'tab', 'a tab-only field value is read');
+check(! array_key_exists('password', $row), 'a non-selected table column is projected away');
+check(is_array($rows->map(fn ($x) => (array) $x)->all()), 'a Collection maps to a plain array');
+
+/* ---- a resource without a list section still reads id + form fields ---- */
+
+$noList = ['table' => 'tags', 'form' => ['fields' => ['name' => ['type' => 'text']]]];
+check(QueryBuilder::selectColumns($noList) === ['id', 'name'], 'a resource without list selects id + form fields');
+$built = QueryBuilder::select($noList, []);
+$state = $built['rows']->state();
+check($state['columns'] === ['id', 'name'], 'select() works without a list section');
+check($state['limit'] === 15 && $state['offset'] === 0, 'a missing list section keeps the default pagination');
+
+/* ---- count on an empty table is 0, not an error ---- */
+
+\Illuminate\Support\Facades\DB::$countResults = [];
+$built = QueryBuilder::select($noList, []);
+check($built['count']->count() === 0, 'count on an empty table is 0');
+
 /* ---- search, filters, sort and pagination survive on the query builder ---- */
 
 $queryRes = [
@@ -265,7 +457,12 @@ try {
 }
 assert($threw, 'an invalid table identifier is rejected');
 
-/* ---- driver grammar owns identifier quoting (MySQL backticks, Postgres quotes) ---- */
+/*
+ * ---- identifier quoting: this asserts the shim's pseudo-SQL grammar ----
+ * The adapter hands identifiers to Laravel's query builder, whose driver
+ * grammar does the quoting. Without a live driver the test can only check the
+ * shim's emulation (DB::$grammar + DBTable::toSql), not real MySQL/Postgres.
+ */
 
 $grammarRes = ['table' => 'todos', 'list' => ['columns' => [['name' => 'title', 'sortable' => true]]]];
 $built = QueryBuilder::select($grammarRes, ['sort' => 'title', 'dir' => 'desc']);
@@ -325,10 +522,16 @@ assert($decoded['tags'] === ['a', 'b'], 'taglist arrays are decoded');
 assert($decoded['roles'] === ['admin'], 'checkboxlist arrays are decoded');
 assert($decoded['files'] === ['/x.pdf', '/y.pdf'], 'multiple fileupload arrays are decoded');
 assert($decoded['one'] === '"/z.pdf"', 'a single fileupload stays a scalar');
-assert($decoded['related'] === ['1', '2'], 'a multiple relation array is decoded');
+// A relation is not a JSON column: a single one is a scalar id, a multiple one
+// has no single column (it is neither read nor written).
+assert($decoded['related'] === '["1","2"]', 'a multiple relation is not decoded as a JSON column');
 assert($decoded['single'] === '1', 'a single relation id stays a scalar');
-$roundTrip = QueryBuilder::decodeRecord($res, QueryBuilder::encodeValues(['related' => ['1', '2']]));
-assert($roundTrip['related'] === ['1', '2'], 'a multiple relation round-trips through encode/decode');
+$roundTrip = QueryBuilder::decodeRecord($res, QueryBuilder::encodeValues(['tags' => ['a', 'b']]));
+assert($roundTrip['tags'] === ['a', 'b'], 'a taglist round-trips through encode/decode');
 assert(QueryBuilder::decodeRecord($res, ['meta' => '{broken'])['meta'] === '{broken', 'invalid JSON stays as stored');
+
+// check() collects failures instead of stopping; without this call they were
+// silently swallowed and the test printed OK anyway.
+checkSummary();
 
 echo "OK\n";
