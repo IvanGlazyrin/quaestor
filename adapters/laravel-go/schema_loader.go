@@ -203,7 +203,31 @@ func (l *SchemaLoader) Navigation(baseURL string, can func(permission string) bo
 		}
 		groups[group] = append(groups[group], item)
 	}
-	sort.Strings(order)
+	// Groups inherit the smallest explicit item order (navigation.order), so a
+	// resource can place its whole group; unordered groups stay alphabetical.
+	groupOrder := make(map[string]int, len(groups))
+	for g, items := range groups {
+		best := 0
+		for _, item := range items {
+			if item.Order > 0 && (best == 0 || item.Order < best) {
+				best = item.Order
+			}
+		}
+		groupOrder[g] = best
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		oi, oj := groupOrder[order[i]], groupOrder[order[j]]
+		if oi != oj {
+			if oi == 0 {
+				return false
+			}
+			if oj == 0 {
+				return true
+			}
+			return oi < oj
+		}
+		return order[i] < order[j]
+	})
 	out := make([]NavigationGroup, 0, len(order))
 	for _, g := range order {
 		items := filterNavigationItems(groups[g], can)
@@ -215,7 +239,7 @@ func (l *SchemaLoader) Navigation(baseURL string, can func(permission string) bo
 		if label == "" {
 			label = "Основное"
 		}
-		out = append(out, NavigationGroup{Label: label, Items: items})
+		out = append(out, NavigationGroup{Label: label, Items: items, Order: groupOrder[g]})
 	}
 	return out
 }

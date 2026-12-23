@@ -107,6 +107,38 @@ func TestSchemaLoaderAcceptsEmptyFilterGroup(t *testing.T) {
 	}
 }
 
+func TestSchemaLoaderNavigationGroupOrder(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Group order comes from the smallest navigation.order in the group, not
+	// from the alphabetical group label.
+	write("alpha.yaml", "resource: alpha\ntable: alpha\nlabel: Alpha\nnavigation: { group: Zeta, order: 1 }\n")
+	write("zeta.yaml", "resource: zeta\ntable: zeta\nlabel: Zeta\nnavigation: { group: Alpha, order: 2 }\n")
+	write("plain.yaml", "resource: plain\ntable: plain\nlabel: Plain\n")
+	l := NewSchemaLoader(dir, false)
+	if err := l.Load(); err != nil {
+		t.Fatal(err)
+	}
+	var labels []string
+	for _, g := range l.Navigation("/admin", nil) {
+		labels = append(labels, g.Label)
+	}
+	want := []string{"Zeta", "Alpha", "Основное"}
+	if len(labels) != len(want) {
+		t.Fatalf("groups = %v, want %v", labels, want)
+	}
+	for i := range want {
+		if labels[i] != want[i] {
+			t.Fatalf("groups = %v, want %v", labels, want)
+		}
+	}
+}
+
 func TestSchemaLoaderNavigation(t *testing.T) {
 	dir := writeTemp(t, "todos.yaml", todosYAML)
 	l := NewSchemaLoader(dir, false)
