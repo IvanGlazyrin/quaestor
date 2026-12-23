@@ -59,7 +59,8 @@ Keep `AssetURL` and `UploadURL` outside `BaseURL` (the defaults do). Moving
 them under `/admin` makes their `ServeMux` subtree overlap
 `/admin/{resource}/{action}` patterns and registration panics with a pattern
 conflict (pinned by `TestAssetURLUnderBaseURLConflicts`). An absolute
-`UploadURL` (CDN) is not registered locally at all.
+`UploadURL` or `AssetURL` (CDN) is not registered locally at all: the adapter
+only mounts local paths and keeps using the absolute URL in its pages.
 
 | Method       | Path                                            |
 | ------------ | ----------------------------------------------- |
@@ -166,6 +167,12 @@ CSRF, authentication and flash are the application's own), serves the embedded
 UI through `app.Assets("quaestor", fs)` at `/vendor/quaestor/`, and mounts the
 upload tree at `/_quaestor/uploads/{file}`.
 
+Both trees share the web group's middleware: the upload tree inherits whatever
+authentication the application appends there, and serving an upload also needs
+a database connection, because the mounted handler is built per database pool.
+If uploads must be public or work without a database, serve `UploadDir` with a
+separate static handler instead of the admin handler.
+
 ### Options
 
 | Option                | Default                 | Purpose                                                                                                                                                                                               |
@@ -177,10 +184,10 @@ upload tree at `/_quaestor/uploads/{file}`.
 | `InertiaVersion`      | adapter's (`"1"`)       | Asset version in Quaestor pages. Bump it when the embedded UI changes. It is not meant to match Laravel's Inertia version: a mismatch makes cross-stack Inertia visits fall back to a full page load. |
 | `AssetNamespace`      | `quaestor`              | `app.Assets` namespace, so the UI lives at `/vendor/quaestor/`.                                                                                                                                       |
 | `AssetURL`            | `/vendor/<namespace>`   | Public asset base; a custom local path is mounted through the adapter, an absolute URL is not mounted.                                                                                                |
-| `Dialect`             | from the connection     | SQL dialect for the built adapter (PostgreSQL, MySQL/MariaDB; SQLite uses the adapter's MySQL-compatible path).                                                                                       |
+| `Dialect`             | from the connection     | SQL dialect for the built adapter and its Builder (PostgreSQL, MySQL/MariaDB; SQLite uses the adapter's MySQL-compatible path).                                                                       |
 | `Perms` / `Authorize` | see below               | Permission bridges.                                                                                                                                                                                   |
 | `Permissions`         | -                       | Granted permission keys exposed to the UI.                                                                                                                                                            |
-| `FlashKeys`           | `["status"]`            | Session keys shown as Quaestor flash data; `[]string{}` disables the bridge.                                                                                                                          |
+| `FlashKeys`           | `["status"]`            | Session keys shown as Quaestor flash data (`status` becomes `success`); `[]string{}` disables the bridge.                                                                                             |
 
 Everything else (`Hooks`, uploads, `Navigation`, `Branding`, `Locale`, ...)
 belongs to the adapter: pass it through `Adapter` when you need those fields.
@@ -233,10 +240,22 @@ o.Authorize = func(ctx context.Context, key string) error {
   `quaestor_flash` cookie, not Laravel's Inertia flash (`inertia.Flash` writes
   session data that only `inertia.Middleware` renders). The package bridges
   the session's `status` key (configurable with `FlashKeys`) into Quaestor
-  flash, so `web.Redirect(...)` after flashing `status` works as usual. For
-  other keys, add them to `FlashKeys`; the adapter's `SetFlash` helper takes an
+  flash as `success` - the key the UI layout shows - so `web.Redirect(...)`
+  after flashing `status` works as usual. Other keys keep their name (`error`,
+  `warning` and `info` are shown too): add them to `FlashKeys`. A bridged
+  message survives redirects, JSON mutations and Inertia `409`s, and it is
+  bound to the session that produced it, so a new session in the same browser
+  does not inherit it. The adapter's `SetFlash` helper takes an
   `http.ResponseWriter`, so it fits standard middleware rather than Laravel
   handlers.
+
+`Without` applies to middleware attached to the router, route or a middleware
+group - not to the application's **global** stack, which runs before routing.
+If the host registers `inertia.Middleware` globally, `Without` cannot remove it
+for `/admin`: move it into the web group instead. For the same reason, the
+host's shared props, SSR renderer and error page are deliberately not applied
+to Quaestor pages: the adapter renders its own Inertia pages, root view and
+error responses.
 
 ## Diagnostics
 

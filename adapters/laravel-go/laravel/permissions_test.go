@@ -72,9 +72,20 @@ func TestPermsSeesTheAuthenticatedUser(t *testing.T) {
 	client.ActingAs(&testUser{ID: 7}).Get("/admin/posts").AssertForbidden()
 }
 
-func TestDevEnvironmentAllowsEverything(t *testing.T) {
-	client := newApp(t, func(o *quaestor.Options) { o.Env = "local" })
-	seedPosts(t, client)
+// The dev default allows guests too; outside dev the same guest is denied.
+// Perms is cleared so this exercises the package's own fallback, not allowAll.
+func TestDevEnvironmentAllowsGuestsAndProductionDeniesThem(t *testing.T) {
+	local := newApp(t, func(o *quaestor.Options) {
+		o.Env = "local"
+		o.Perms = nil
+	})
+	seedPosts(t, local)
+	local.Get("/admin/posts").AssertOK()
 
-	client.Get("/admin/posts").AssertOK()
+	production := newApp(t, func(o *quaestor.Options) {
+		o.Env = "production"
+		o.Perms = nil
+	})
+	seedPosts(t, production)
+	production.Get("/admin/posts").AssertForbidden()
 }

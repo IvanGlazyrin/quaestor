@@ -1,6 +1,8 @@
 package quaestor_test
 
 import (
+	"encoding/json"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -13,6 +15,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
+	"go.laravel.com/webtest"
 
 	quaestor "github.com/IvanGlazyrin/quaestor/adapters/laravel-go/laravel"
 )
@@ -48,8 +51,21 @@ func newApp(t *testing.T, configure ...func(*quaestor.Options)) *laraveltest.Cli
 	return newAppWith(t, laravel.Options{}, configure...)
 }
 
+// newAppEnv is newApp with extra environment variables, merged over the test
+// defaults (APP_BASE_PATH, DATABASE_URL): keys in env win.
+func newAppEnv(t *testing.T, env map[string]string, configure ...func(*quaestor.Options)) *laraveltest.Client {
+	t.Helper()
+	return newAppWithEnv(t, laravel.Options{}, env, configure...)
+}
+
 // newAppWith is newApp with extra Laravel options, such as app middleware.
 func newAppWith(t *testing.T, options laravel.Options, configure ...func(*quaestor.Options)) *laraveltest.Client {
+	t.Helper()
+	return newAppWithEnv(t, options, nil, configure...)
+}
+
+// newAppWithEnv is newAppWith with extra environment variables.
+func newAppWithEnv(t *testing.T, options laravel.Options, env map[string]string, configure ...func(*quaestor.Options)) *laraveltest.Client {
 	t.Helper()
 	configure = append([]func(*quaestor.Options){
 		func(o *quaestor.Options) {
@@ -69,12 +85,32 @@ func newAppWith(t *testing.T, options laravel.Options, configure ...func(*quaest
 			webRoutes(route, cfg)
 		}
 	}
-	return laraveltest.New(t, options,
-		laraveltest.Env(map[string]string{
-			"APP_BASE_PATH": t.TempDir(),
-			"DATABASE_URL":  "sqlite:database.sqlite",
-		}),
-	)
+	vars := map[string]string{
+		"APP_BASE_PATH": t.TempDir(),
+		"DATABASE_URL":  "sqlite:database.sqlite",
+	}
+	maps.Copy(vars, env)
+	return laraveltest.New(t, options, laraveltest.Env(vars))
+}
+
+// pageProps decodes the props of an Inertia JSON page response.
+func pageProps(t *testing.T, res *webtest.Response) map[string]any {
+	t.Helper()
+	var page struct {
+		Props map[string]any `json:"props"`
+	}
+	if err := json.Unmarshal([]byte(res.Body), &page); err != nil {
+		t.Fatalf("the response is not an Inertia JSON page: %v\n%s", err, res.Body)
+	}
+	return page.Props
+}
+
+// flashProps returns the page's flash prop as a map, or nil when the page has
+// none.
+func flashProps(t *testing.T, res *webtest.Response) map[string]any {
+	t.Helper()
+	flash, _ := pageProps(t, res)["flash"].(map[string]any)
+	return flash
 }
 
 // seedPosts creates the table the posts resource manages and one row.

@@ -23,7 +23,7 @@ type Options struct {
 	// A provided adapter keeps its own Loader, Repo, Hooks, upload settings
 	// and so on; the package only fills fields that are empty (BaseURL,
 	// AssetURL, Env, Perms, Permissions, InertiaVersion, Dialect,
-	// ResourceDir, Logger).
+	// ResourceDir).
 	Adapter *laravelgo.Adapter
 
 	// BaseURL is the route prefix of the admin panel. QUAESTOR_BASE_URL sets
@@ -58,9 +58,10 @@ type Options struct {
 	AssetURL string
 
 	// Dialect overrides the SQL dialect used when the package builds the
-	// adapter from the application's database. By default it follows the
-	// application's connection (PostgreSQL, MySQL, MariaDB; SQLite uses the
-	// adapter's MySQL-compatible path).
+	// adapter from the application's database: the repository and the
+	// Builder both use it. By default it follows the application's
+	// connection (PostgreSQL, MySQL, MariaDB; SQLite uses the adapter's
+	// MySQL-compatible path).
 	Dialect laravelgo.Dialect
 
 	// Perms checks one Quaestor permission key for a request. It has the
@@ -94,8 +95,11 @@ type Options struct {
 
 	// FlashKeys are session keys carried into Quaestor pages as flash data
 	// (the UI's toast/banner). The default is ["status"], the key Laravel
-	// shares after a redirect; flash data set with laravelgo.SetFlash on the
-	// adapter itself works without this bridge. Pass an empty, non-nil slice
-	// to disable it.
+	// shares after a redirect; "status" reaches the UI as "success", while
+	// other keys keep their name (the layout shows success, error, warning
+	// and info). A message survives redirects and non-page answers (JSON
+	// mutations, Inertia 409s) and is bound to the session that produced it.
+	// Flash data set with laravelgo.SetFlash on the adapter itself works
+	// without this bridge. Pass an empty, non-nil slice to disable it.
 	FlashKeys []string
 }

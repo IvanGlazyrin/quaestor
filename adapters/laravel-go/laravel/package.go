@@ -112,17 +112,23 @@ func (p *Package) Register(app *laravel.Registrar) error {
 	app.Assets(namespace, ui)
 
 	build := func(pool *sql.DB, dialect laravelgo.Dialect) *laravelgo.Adapter {
+		// Options.Dialect overrides what the connection reports; the
+		// repository and the Builder must agree on one dialect.
+		effective := dialect
+		if opts.Dialect != "" {
+			effective = opts.Dialect
+		}
 		var a laravelgo.Adapter
 		if opts.Adapter != nil {
 			a = *opts.Adapter
 		} else {
 			a = laravelgo.Adapter{
 				Loader: loader,
-				Repo:   laravelgo.NewSQLRepository(pool, dialect),
+				Repo:   laravelgo.NewSQLRepository(pool, effective),
 				Env:    envName,
 			}
 			if dev {
-				a.Introspector = laravelgo.NewSQLIntrospector(pool, dialect)
+				a.Introspector = laravelgo.NewSQLIntrospector(pool, effective)
 			}
 		}
 		if a.Loader == nil {
@@ -139,7 +145,7 @@ func (p *Package) Register(app *laravel.Registrar) error {
 			a.InertiaVersion = opts.InertiaVersion
 		}
 		if a.Dialect == "" {
-			a.Dialect = opts.Dialect
+			a.Dialect = effective
 		}
 		if a.Perms == nil {
 			a.Perms = permissionChecker(opts, dev)

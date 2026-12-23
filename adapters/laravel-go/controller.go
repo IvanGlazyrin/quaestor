@@ -184,9 +184,12 @@ func (a *Adapter) RegisterRoutes(mux *http.ServeMux) {
 		page("GET "+up+"/{file}", http.HandlerFunc(a.ServeUpload))
 	}
 
-	// static embedded UI assets
-	assetBase := a.assetURL()
-	page("GET "+assetBase+"/", http.StripPrefix(assetBase+"/", UIAssetsHandler()))
+	// Static embedded UI assets. Only a local path is served here: an
+	// absolute AssetURL (CDN) is served elsewhere, and a ServeMux pattern
+	// built from it panics with an unclean path.
+	if assetBase := a.assetURL(); strings.HasPrefix(assetBase, "/") {
+		page("GET "+assetBase+"/", http.StripPrefix(assetBase+"/", UIAssetsHandler()))
+	}
 
 	// Builder: only in local/development. Guardrail.
 	if a.devMode() {

@@ -2,8 +2,11 @@ package quaestor_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
@@ -33,6 +36,125 @@ func TestEmbeddedUIAssetsAreServedByTheApplication(t *testing.T) {
 
 	client.Get("/vendor/quaestor/style.css").AssertOK()
 	client.Get("/vendor/quaestor/quaestor-ui.js").AssertOK()
+}
+
+func TestAssetNamespaceServesTheUIFromItsVendorPath(t *testing.T) {
+	client := newApp(t, func(o *quaestor.Options) { o.AssetNamespace = "custom" })
+
+	client.Get("/vendor/custom/style.css").AssertOK()
+}
+
+func TestCustomAssetURLIsMountedThroughTheAdapter(t *testing.T) {
+	client := newApp(t, func(o *quaestor.Options) { o.AssetURL = "/static/quaestor" })
+
+	client.Get("/static/quaestor/style.css").AssertOK()
+}
+
+// An absolute AssetURL (a CDN) is a documented configuration: the adapter must
+// not register it as a local ServeMux pattern (registration panics on an
+// unclean path) and must not leave its handler mutex locked when it does.
+func TestAbsoluteAssetURLIsNotMountedLocally(t *testing.T) {
+	client := newApp(t, func(o *quaestor.Options) {
+		o.AssetURL = "https://cdn.example.com/assets"
+	})
+	seedPosts(t, client)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				t.Errorf("the request panicked: %v", recovered)
+			}
+		}()
+		client.Get("/admin/posts").AssertOK().
+			AssertSee("https://cdn.example.com/assets/quaestor-ui.js")
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request hung: a bad asset pattern left the handler mutex locked")
+	}
+}
+
+func TestBaseURLFromTheEnvironment(t *testing.T) {
+	client := newAppEnv(t, map[string]string{
+		"QUAESTOR_BASE_URL":     "/panel",
+		"QUAESTOR_RESOURCE_DIR": resourceDir(t),
+	})
+	seedPosts(t, client)
+
+	client.Get("/panel/posts").AssertOK()
+	client.Get("/admin/posts").AssertNotFound()
+}
+
+func TestBaseURLWithoutALeadingSlashIsNormalized(t *testing.T) {
+	client := newApp(t, func(o *quaestor.Options) { o.BaseURL = "panel" })
+	seedPosts(t, client)
+
+	client.Get("/panel/posts").AssertOK()
+}
+
+func TestResourceDirFromTheEnvironment(t *testing.T) {
+	client := newAppEnv(t, map[string]string{"QUAESTOR_RESOURCE_DIR": resourceDir(t)})
+	seedPosts(t, client)
+
+	client.Get("/admin/posts").AssertOK().AssertSee("Hello from Quaestor")
+}
+
+// A relative ResourceDir is resolved against the application's base path, not
+// the process working directory.
+func TestRelativeResourceDirResolvesAgainstTheAppBasePath(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "admin", "resources")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	source, err := os.ReadFile(filepath.Join(resourceDir(t), "posts.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "posts.yaml"), source, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	client := newAppEnv(t, map[string]string{"APP_BASE_PATH": base}, func(o *quaestor.Options) {
+		o.ResourceDir = "admin/resources"
+	})
+	seedPosts(t, client)
+
+	client.Get("/admin/posts").AssertOK().AssertSee("Hello from Quaestor")
+}
+
+// The Builder generates SQL for the connection's dialect, not the Postgres
+// fallback: SQLite runs on the adapter's MySQL-compatible path.
+func TestBuilderUsesTheConnectionDialect(t *testing.T) {
+	body := map[string]any{
+		"changes": []any{map[string]any{
+			"type": "add_column", "table": "posts",
+			"column": map[string]any{"name": "title", "type": "text"},
+		}},
+	}
+	migrationSQL := func(client *laraveltest.Client) string {
+		res := client.WithHeader("Origin", "http://example.com").
+			PostJSON("/admin/builder/migration", body).AssertOK()
+		sql, _ := res.JSON[map[string]any]()["sql"].(string)
+		return sql
+	}
+
+	fromConnection := newApp(t, func(o *quaestor.Options) { o.Env = "local" })
+	if sql := migrationSQL(fromConnection); !strings.Contains(sql, "`posts`") {
+		t.Fatalf("the Builder ignored the connection dialect: %q", sql)
+	}
+
+	overridden := newApp(t, func(o *quaestor.Options) {
+		o.Env = "local"
+		o.Dialect = laravelgo.DialectPostgres
+	})
+	if sql := migrationSQL(overridden); !strings.Contains(sql, `"posts"`) {
+		t.Fatalf("Options.Dialect did not reach the Builder: %q", sql)
+	}
 }
 
 func TestInertiaJSONCarriesTheAdapterVersion(t *testing.T) {

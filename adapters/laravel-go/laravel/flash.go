@@ -2,6 +2,8 @@ package quaestor
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -10,12 +12,15 @@ import (
 	"go.laravel.com/web"
 )
 
-// flashCookie is the one-time cookie the Quaestor adapter reads to fill the
-// page's flash prop. The adapter keeps it unexported in its own module; the
-// name and value format (URL-escaped JSON object of string values) are pinned
-// by TestSessionStatusReachesThePageAsFlash, which fails if either side
-// changes.
-const flashCookie = "quaestor_flash"
+// Flash cookies. The adapter reads quaestor_flash (its own module keeps the
+// name unexported; the value format is URL-escaped JSON of string values).
+// flashOwnerCookie is the bridge's own: it binds a carried flash to the
+// session that produced it, because the adapter cannot tell whose cookie it
+// reads.
+const (
+	flashCookie      = "quaestor_flash"
+	flashOwnerCookie = "quaestor_flash_owner"
+)
 
 // flashBridge carries Laravel session flash data into Quaestor pages. The
 // adapter renders its own Inertia pages, so Laravel's Inertia flash (which
@@ -26,11 +31,17 @@ type flashBridge struct {
 	keys []string
 }
 
-// flashCarry is the flash cookie value to put on a response that does not
-// render the page (a redirect or an Inertia version conflict), so the message
-// survives to the page that does.
+// flashCarry is what a response must do with the one-time flash cookie:
+//
+//   - value: re-set it (with owner) when the response does not render the
+//     page (a redirect, a JSON answer, an Inertia version conflict), so the
+//     message survives to the page that does;
+//   - drop: the cookie belongs to another session: expire it instead of
+//     showing it.
 type flashCarry struct {
 	value string
+	owner string
+	drop  bool
 }
 
 type flashCarryKey struct{}
@@ -42,13 +53,21 @@ func (m flashBridge) Handle(r *web.Request, next web.Next) *web.Response {
 		return next(r)
 	}
 
+	// A flash carried from another session is neither shown nor kept: the
+	// adapter would read any quaestor_flash cookie, so strip it from this
+	// request and expire it on the response.
+	if foreignFlash(r) {
+		req := withFlashCookie(r.Request, "")
+		return next(r.WithHTTP(withFlashCarry(req, &flashCarry{drop: true})))
+	}
+
 	values := map[string]string{}
 	for _, key := range m.keys {
 		value, ok := r.Session().Value[string](key)
 		if !ok || value == "" {
 			continue
 		}
-		values[key] = value
+		values[flashPropKey(key)] = value
 		r.Session().Forget(key)
 	}
 	if len(values) == 0 {
@@ -65,11 +84,46 @@ func (m flashBridge) Handle(r *web.Request, next web.Next) *web.Response {
 
 	encoded, _ := json.Marshal(values)
 	value := url.QueryEscape(string(encoded))
-	carry := &flashCarry{value: value}
+	carry := &flashCarry{value: value, owner: flashOwner(r.Session().ID())}
 	req := withFlashCookie(r.Request, value)
-	req = req.WithContext(context.WithValue(req.Context(), flashCarryKey{}, carry))
 
-	return next(r.WithHTTP(req))
+	return next(r.WithHTTP(withFlashCarry(req, carry)))
+}
+
+// foreignFlash reports whether the request's carried flash cookie belongs to
+// another session. A flash without an owner cookie was set by the adapter
+// itself (SetFlash on a mutation) and is not judged here.
+func foreignFlash(r *web.Request) bool {
+	cookie, err := r.Request.Cookie(flashCookie)
+	if err != nil || cookie.Value == "" {
+		return false
+	}
+	owner, err := r.Request.Cookie(flashOwnerCookie)
+	if err != nil || owner.Value == "" {
+		return false
+	}
+	return owner.Value != flashOwner(r.Session().ID())
+}
+
+// flashOwner is the opaque token of the session that owns a carried flash.
+// Hashing keeps the session ID itself out of another cookie.
+func flashOwner(sessionID string) string {
+	sum := sha256.Sum256([]byte(sessionID))
+	return hex.EncodeToString(sum[:16])
+}
+
+// flashPropKey maps a Laravel session key to the flash key the UI reads:
+// Laravel shares "status" after a redirect, while the UI's layout shows
+// success/error/info/warning.
+func flashPropKey(key string) string {
+	if key == "status" {
+		return "success"
+	}
+	return key
+}
+
+func withFlashCarry(req *http.Request, carry *flashCarry) *http.Request {
+	return req.WithContext(context.WithValue(req.Context(), flashCarryKey{}, carry))
 }
 
 // flashStatus wraps the mounted handler to see the status it writes. A
@@ -85,8 +139,8 @@ func flashStatus(next http.Handler) http.Handler {
 	})
 }
 
-// statusWriter records the status written by the mounted handler and carries
-// a pending flash cookie onto responses that do not render the page.
+// statusWriter settles the pending flash cookie when the mounted handler
+// writes its response.
 type statusWriter struct {
 	http.ResponseWriter
 	request *http.Request
@@ -98,16 +152,21 @@ func (w *statusWriter) WriteHeader(status int) {
 		return
 	}
 	w.status = status
-	carry, _ := w.request.Context().Value(flashCarryKey{}).(*flashCarry)
-	if carry != nil && carry.value != "" && (status >= 300 && status < 400 || status == http.StatusConflict) {
-		http.SetCookie(w.ResponseWriter, &http.Cookie{
-			Name:     flashCookie,
-			Value:    carry.value,
-			Path:     "/",
-			HttpOnly: true,
-			Secure:   isSecure(w.request),
-			SameSite: http.SameSiteLaxMode,
-		})
+	if carry, _ := w.request.Context().Value(flashCarryKey{}).(*flashCarry); carry != nil {
+		switch {
+		case carry.drop:
+			expireCookie(w.ResponseWriter, w.request, flashCookie)
+			expireCookie(w.ResponseWriter, w.request, flashOwnerCookie)
+		case carry.value != "" && flashConsumed(w.ResponseWriter):
+			// The page rendered and read the flash: nothing to carry, and
+			// the owner token has done its job.
+			expireCookie(w.ResponseWriter, w.request, flashOwnerCookie)
+		case carry.value != "":
+			setCookie(w.ResponseWriter, w.request, flashCookie, carry.value)
+			if carry.owner != "" {
+				setCookie(w.ResponseWriter, w.request, flashOwnerCookie, carry.owner)
+			}
+		}
 	}
 	w.ResponseWriter.WriteHeader(status)
 }
@@ -121,6 +180,32 @@ func (w *statusWriter) Write(body []byte) (int, error) {
 
 // Unwrap lets http.ResponseController reach the underlying writer.
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// flashConsumed reports whether the adapter already read the flash cookie:
+// its takeFlash clears it with an expiring Set-Cookie (Max-Age < 0).
+func flashConsumed(w http.ResponseWriter) bool {
+	for _, line := range w.Header().Values("Set-Cookie") {
+		cookie, err := http.ParseSetCookie(line)
+		if err == nil && cookie.Name == flashCookie && cookie.MaxAge < 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func setCookie(w http.ResponseWriter, r *http.Request, name, value string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: name, Value: value, Path: "/", HttpOnly: true,
+		Secure: isSecure(r), SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func expireCookie(w http.ResponseWriter, r *http.Request, name string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: name, Value: "", Path: "/", MaxAge: -1, HttpOnly: true,
+		Secure: isSecure(r), SameSite: http.SameSiteLaxMode,
+	})
+}
 
 // isSecure reports whether the request reached the application over HTTPS,
 // directly or through a TLS-terminating proxy.
@@ -147,7 +232,7 @@ func flashFromRequest(r *http.Request) map[string]string {
 
 // withFlashCookie returns a copy of r carrying value as its flash cookie,
 // replacing any flash cookie it already had (http.Request has no way to remove
-// one cookie, so the Cookie header is rebuilt).
+// one cookie, so the Cookie header is rebuilt). An empty value removes it.
 func withFlashCookie(r *http.Request, value string) *http.Request {
 	clone := r.Clone(r.Context())
 	clone.Header = r.Header.Clone()
@@ -165,7 +250,9 @@ func withFlashCookie(r *http.Request, value string) *http.Request {
 	if len(kept) > 0 {
 		clone.Header.Set("Cookie", strings.Join(kept, "; "))
 	}
-	clone.AddCookie(&http.Cookie{Name: flashCookie, Value: value})
+	if value != "" {
+		clone.AddCookie(&http.Cookie{Name: flashCookie, Value: value})
+	}
 	return clone
 }
 

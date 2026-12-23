@@ -27,15 +27,22 @@ func (h *dbHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.mu.Lock()
-	inner := h.byPool[pool]
-	if inner == nil {
-		inner = h.build(pool, dialect)
-		h.byPool[pool] = inner
-	}
-	h.mu.Unlock()
+	h.handler(pool, dialect).ServeHTTP(w, r)
+}
 
-	inner.ServeHTTP(w, r)
+// handler returns the mounted handler for pool, building it once. The lock is
+// released even when build panics (a bad route table, say): otherwise the
+// panic would leave the mutex held and every later request would hang.
+func (h *dbHandler) handler(pool *sql.DB, dialect laravelgo.Dialect) http.Handler {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if inner := h.byPool[pool]; inner != nil {
+		return inner
+	}
+	inner := h.build(pool, dialect)
+	h.byPool[pool] = inner
+	return inner
 }
 
 // requestDatabase returns the application's connection pool for r and the
@@ -58,7 +65,7 @@ func requestDatabase(r *http.Request) (pool *sql.DB, dialect laravelgo.Dialect, 
 	}
 	dialect, ok := adapterDialect(conn.Dialect())
 	if !ok {
-		return nil, "", fmt.Errorf("the database dialect %s has no Quaestor adapter: set Options.Dialect", conn.Dialect())
+		return nil, "", fmt.Errorf("the database dialect %s has no Quaestor adapter: use PostgreSQL, MySQL, MariaDB or SQLite", conn.Dialect())
 	}
 	return pool, dialect, nil
 }

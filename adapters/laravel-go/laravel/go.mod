@@ -3,7 +3,7 @@ module github.com/IvanGlazyrin/quaestor/adapters/laravel-go/laravel
 go 1.27
 
 require (
-	github.com/IvanGlazyrin/quaestor/adapters/laravel-go v0.0.0
+	github.com/IvanGlazyrin/quaestor/adapters/laravel-go v0.1.0
 	go.laravel.com v0.4.0
 )
 
