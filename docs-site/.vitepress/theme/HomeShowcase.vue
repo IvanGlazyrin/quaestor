@@ -46,6 +46,10 @@ const rows = [
           <span class="qs-btn">Create</span>
         </div>
         <div class="qs-search" aria-hidden="true">Search…</div>
+        <div class="qs-filters" aria-hidden="true">
+          <span class="qs-chip">Done: off <span class="qs-chip-x">×</span></span>
+          <span class="qs-chip qs-chip-add">+ Filter</span>
+        </div>
         <p class="qs-sr-only">Mock preview of the Todos admin: a table with ID, title and done columns.</p>
         <table aria-hidden="true">
           <thead>
@@ -63,6 +67,13 @@ const rows = [
             </tr>
           </tbody>
         </table>
+        <div class="qs-table-footer" aria-hidden="true">
+          <span>3 rows · 1-3 of 3</span>
+          <span class="qs-pager">
+            <span class="qs-pager-btn">‹</span>
+            <span class="qs-pager-btn">›</span>
+          </span>
+        </div>
       </div>
     </div>
   </section>
@@ -112,7 +123,7 @@ const rows = [
   gap: 1rem;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 960px) {
   .qs-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -215,6 +226,50 @@ const rows = [
   margin: 0 0.9rem;
   border-collapse: collapse;
   font-size: 0.83rem;
+}
+
+.qs-filters {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0 0.9rem 0.6rem;
+}
+
+.qs-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 1px solid var(--vp-c-border);
+  border-radius: 999px;
+  padding: 0.1rem 0.55rem;
+  font-size: 0.75rem;
+  color: var(--vp-c-text-2);
+  background: var(--vp-c-bg);
+}
+
+.qs-chip-add {
+  border-style: dashed;
+  color: var(--vp-c-text-3);
+}
+
+.qs-table-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0.5rem 0.9rem 0.2rem;
+  font-size: 0.75rem;
+  color: var(--vp-c-text-3);
+}
+
+.qs-pager {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.qs-pager-btn {
+  border: 1px solid var(--vp-c-border);
+  border-radius: 6px;
+  padding: 0 0.35rem;
+  line-height: 1.4;
 }
 
 /* Reset the global .vp-doc table styles: this is a mock UI, not prose. */

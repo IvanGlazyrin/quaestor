@@ -46,17 +46,12 @@ features:
 ## What is Quaestor?
 
 Quaestor is a universal admin panel and YAML CRUD generator built around
-declarative resource schemas. A backend adapter reads
+declarative resource schemas: a backend adapter reads
 `admin/resources/*.yaml`, validates it against `spec/resource.schema.json`,
 generates whitelisted SQL and renders the same React UI through Inertia props -
-the frontend stays completely language-agnostic.
-
-- **Spec** (`spec/`) - the shared TypeScript contract and JSON Schema.
-- **UI core** (`packages/ui/`, `@quaestor/ui`) - React + shadcn/ui + Inertia,
-  importable as a library entry inside the workspace (the package is private,
-  not published) and embeddable as a static bundle for backends.
-- **Adapters** (`adapters/`) - Laravel Go (reference), Laravel PHP (partial)
-  and Laravel Rust (coming soon) implementations of the same contract.
+so the frontend stays completely language-agnostic. See
+[Getting started](/getting-started) for the architecture (spec, UI core,
+adapters).
 
 Ready to build your first admin? Start with [Getting started](/getting-started),
 then dive into the [Widgets](/widgets) reference.

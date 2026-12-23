@@ -302,7 +302,7 @@ const stable = [
   }
 }
 
-@media (max-width: 860px) {
+@media (max-width: 960px) {
   .qs-flow-grid {
     grid-template-columns: minmax(0, 1fr);
   }
