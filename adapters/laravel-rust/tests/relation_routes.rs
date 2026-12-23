@@ -80,6 +80,9 @@ list:
   columns:
     - { name: id }
     - { name: name }
+form:
+  fields:
+    name: { label: Name, type: text }
 "#;
 
 const POSTS_YAML: &str = r#"
@@ -503,7 +506,13 @@ async fn relation_has_one_and_belongs_to_read_and_write_the_owner_link() {
             "SELECT COUNT(*) FROM todos WHERE id = 1 AND owner_id IS NULL"
         )
         .await,
-        Some(1)
+        Some(1),
+        "the owner link is cleared"
+    );
+    assert_eq!(
+        scalar(&fixture, "SELECT COUNT(*) FROM owners WHERE id = 2").await,
+        Some(0),
+        "deleting a belongsTo related record also removes the row (Go semantics)"
     );
 }
 
@@ -591,7 +600,7 @@ async fn relation_morph_kinds_scope_by_type() {
 }
 
 #[tokio::test]
-async fn relation_writes_respect_manager_flags_and_reject_unsupported_payloads() {
+async fn relation_writes_respect_manager_flags() {
     let fixture = fixture(&[
         "todos.manage",
         "todos.create",
@@ -599,30 +608,6 @@ async fn relation_writes_respect_manager_flags_and_reject_unsupported_payloads()
         "todos.delete",
     ])
     .await;
-
-    // A `data` payload (create/update related) is not supported: it is
-    // rejected before the attach runs.
-    fixture
-        .app
-        .post("/admin/todos/1/tags")
-        .json(serde_json::json!({ "attach": ["2"], "data": { "name": "x" } }))
-        .await
-        .assert_status(400);
-    assert_eq!(
-        scalar(
-            &fixture,
-            "SELECT COUNT(*) FROM todo_tag WHERE todo_id = 1 AND tag_id = 2"
-        )
-        .await,
-        Some(0),
-        "the rejected request attached nothing"
-    );
-    fixture
-        .app
-        .put("/admin/todos/1/tags/1")
-        .json(serde_json::json!({ "data": { "name": "x" } }))
-        .await
-        .assert_status(400);
 
     // allowCreate: false refuses the create payload with 403 (as in Go)...
     fixture
@@ -647,4 +632,349 @@ async fn relation_writes_respect_manager_flags_and_reject_unsupported_payloads()
         Some(1),
         "the refused detach kept the pivot row"
     );
+}
+
+#[tokio::test]
+async fn form_store_syncs_pivot_children_and_owner_link() {
+    let fixture = fixture(&["todos.manage", "todos.create"]).await;
+    fixture
+        .app
+        .post("/admin/todos")
+        .json(serde_json::json!({
+            "title": "fresh",
+            "tags": [{ "id": "1", "amount": 9 }, "2"],
+            "owner": "2",
+            "profile": { "bio": "fresh bio" },
+        }))
+        .await
+        .assert_status(303);
+
+    let id = scalar(&fixture, "SELECT MAX(id) FROM todos")
+        .await
+        .expect("the new todo id");
+    assert_eq!(
+        scalar(
+            &fixture,
+            &format!("SELECT COUNT(*) FROM todo_tag WHERE todo_id = {id}")
+        )
+        .await,
+        Some(2),
+        "both pivot rows are attached"
+    );
+    assert_eq!(
+        scalar(
+            &fixture,
+            &format!("SELECT amount FROM todo_tag WHERE todo_id = {id} AND tag_id = 1")
+        )
+        .await,
+        Some(9),
+        "the pivot payload is stored"
+    );
+    assert_eq!(
+        scalar(
+            &fixture,
+            &format!("SELECT owner_id FROM todos WHERE id = {id}")
+        )
+        .await,
+        Some(2),
+        "belongsTo points the owner FK at the chosen id"
+    );
+    assert_eq!(
+        scalar(
+            &fixture,
+            &format!("SELECT COUNT(*) FROM profiles WHERE todo_id = {id} AND bio = 'fresh bio'")
+        )
+        .await,
+        Some(1),
+        "hasOne creates the child bound to the owner"
+    );
+}
+
+#[tokio::test]
+async fn form_update_syncs_pivot_children_and_owner_link() {
+    let fixture = fixture(&["todos.manage", "todos.update"]).await;
+    fixture
+        .app
+        .put("/admin/todos/1")
+        .json(serde_json::json!({
+            "title": "alpha-2",
+            "tags": ["3"],
+            "owner": "2",
+            "profile": { "id": "1", "bio": "renamed" },
+        }))
+        .await
+        .assert_status(303);
+
+    assert_eq!(
+        scalar(
+            &fixture,
+            "SELECT COUNT(*) FROM todo_tag WHERE todo_id = 1 AND tag_id = 1"
+        )
+        .await,
+        Some(0),
+        "a pivot row missing from the payload is detached"
+    );
+    assert_eq!(
+        scalar(
+            &fixture,
+            "SELECT COUNT(*) FROM todo_tag WHERE todo_id = 1 AND tag_id = 3"
+        )
+        .await,
+        Some(1),
+        "a new pivot row is attached"
+    );
+    assert_eq!(
+        scalar(&fixture, "SELECT owner_id FROM todos WHERE id = 1").await,
+        Some(2)
+    );
+    assert_eq!(
+        scalar(
+            &fixture,
+            "SELECT COUNT(*) FROM profiles WHERE id = 1 AND bio = 'renamed'"
+        )
+        .await,
+        Some(1),
+        "an existing hasOne child is updated"
+    );
+}
+
+#[tokio::test]
+async fn form_store_rolls_back_when_relation_sync_fails() {
+    let fixture = fixture(&["todos.manage", "todos.create"]).await;
+    fixture
+        .app
+        .post("/admin/todos")
+        .json(serde_json::json!({
+            "title": "rollback",
+            // Profile 999 does not belong to the new owner: the hasOne
+            // update is refused and the parent insert must roll back with it.
+            "profile": { "id": "999", "bio": "ghost" },
+        }))
+        .await
+        .assert_status(400);
+    assert_eq!(
+        scalar(
+            &fixture,
+            "SELECT COUNT(*) FROM todos WHERE title = 'rollback'"
+        )
+        .await,
+        Some(0),
+        "the parent insert was rolled back"
+    );
+}
+
+#[tokio::test]
+async fn relation_store_creates_related_records() {
+    let todos = fixture(&["todos.manage", "todos.create"]).await;
+    todos
+        .app
+        .post("/admin/todos/1/tags")
+        .json(serde_json::json!({ "data": { "name": "West" } }))
+        .await
+        .assert_ok();
+    let tag = scalar(&todos, "SELECT id FROM tags WHERE name = 'West'")
+        .await
+        .expect("the created tag");
+    assert_eq!(
+        scalar(
+            &todos,
+            &format!("SELECT COUNT(*) FROM todo_tag WHERE todo_id = 1 AND tag_id = {tag}")
+        )
+        .await,
+        Some(1),
+        "the created row is attached"
+    );
+
+    // morphMany: the child is created with the owner's FK and morph type,
+    // never the submitted ones.
+    let posts = fixture(&[]).await;
+    posts
+        .app
+        .post("/admin/posts/1/comments")
+        .json(serde_json::json!({
+            "data": { "body": "fresh comment", "commentable_id": 999, "commentable_type": "evil" },
+        }))
+        .await
+        .assert_ok();
+    assert_eq!(
+        scalar(
+            &posts,
+            "SELECT COUNT(*) FROM comments WHERE body = 'fresh comment' AND commentable_id = 1 AND commentable_type = 'App\\Post'"
+        )
+        .await,
+        Some(1)
+    );
+
+    // hasOne is singular: a second child is refused, a fresh owner gets one.
+    todos
+        .app
+        .post("/admin/todos/1/profile")
+        .json(serde_json::json!({ "data": { "bio": "second" } }))
+        .await
+        .assert_status(400);
+    todos
+        .app
+        .post("/admin/todos/2/profile")
+        .json(serde_json::json!({ "data": { "bio": "fresh" } }))
+        .await
+        .assert_ok();
+    assert_eq!(
+        scalar(
+            &todos,
+            "SELECT COUNT(*) FROM profiles WHERE todo_id = 2 AND bio = 'fresh'"
+        )
+        .await,
+        Some(1)
+    );
+
+    // morphTo cannot create: its target type is the owner's existing pair.
+    let comments = fixture(&[]).await;
+    comments
+        .app
+        .post("/admin/comments/1/subject")
+        .json(serde_json::json!({ "data": { "title": "x" } }))
+        .await
+        .assert_status(400);
+}
+
+#[tokio::test]
+async fn relation_put_updates_the_related_record_and_the_pivot() {
+    let fixture = fixture(&["todos.manage", "todos.update"]).await;
+    fixture
+        .app
+        .put("/admin/todos/1/tags/1")
+        .json(serde_json::json!({
+            "pivot": { "amount": 11 },
+            "data": { "name": "North renamed" },
+        }))
+        .await
+        .assert_ok();
+
+    let row = db_row(
+        &fixture,
+        "SELECT t.name, p.amount FROM tags t JOIN todo_tag p ON p.tag_id = t.id WHERE t.id = 1 AND p.todo_id = 1",
+    )
+    .await;
+    assert_eq!(
+        row.try_get::<Option<String>>("name").unwrap().as_deref(),
+        Some("North renamed")
+    );
+    assert_eq!(row.try_get::<Option<i64>>("amount").unwrap(), Some(11));
+}
+
+#[tokio::test]
+async fn relation_delete_removes_owned_children_and_only_detaches_pivots() {
+    let fixture = fixture(&["todos.manage", "todos.delete"]).await;
+
+    // hasOne child: the related row itself is deleted.
+    fixture
+        .app
+        .delete("/admin/todos/1/profile/1")
+        .await
+        .assert_ok();
+    assert_eq!(
+        scalar(&fixture, "SELECT COUNT(*) FROM profiles WHERE id = 1").await,
+        Some(0)
+    );
+
+    // Pivot: the pivot row goes, the related row stays.
+    fixture
+        .app
+        .delete("/admin/todos/1/tags/1")
+        .await
+        .assert_ok();
+    assert_eq!(
+        scalar(
+            &fixture,
+            "SELECT COUNT(*) FROM todo_tag WHERE todo_id = 1 AND tag_id = 1"
+        )
+        .await,
+        Some(0)
+    );
+    assert_eq!(
+        scalar(&fixture, "SELECT COUNT(*) FROM tags WHERE id = 1").await,
+        Some(1)
+    );
+}
+
+#[tokio::test]
+async fn relation_data_writes_refuse_foreign_rows() {
+    let fixture = fixture(&["todos.manage", "todos.update", "todos.delete"]).await;
+
+    // Profile 1 belongs to todo 1, not todo 2.
+    fixture
+        .app
+        .put("/admin/todos/2/profile/1")
+        .json(serde_json::json!({ "data": { "bio": "stolen" } }))
+        .await
+        .assert_status(400);
+    fixture
+        .app
+        .delete("/admin/todos/2/profile/1")
+        .header("X-Inertia", "true")
+        .await
+        .assert_status(400);
+    assert_eq!(
+        db_row(&fixture, "SELECT bio FROM profiles WHERE id = 1")
+            .await
+            .try_get::<Option<String>>("bio")
+            .unwrap()
+            .as_deref(),
+        Some("existing"),
+        "a foreign child is untouched"
+    );
+
+    // The owner's own child is updatable through the manager.
+    fixture
+        .app
+        .put("/admin/todos/1/profile/1")
+        .json(serde_json::json!({ "data": { "bio": "own" } }))
+        .await
+        .assert_ok();
+    assert_eq!(
+        db_row(&fixture, "SELECT bio FROM profiles WHERE id = 1")
+            .await
+            .try_get::<Option<String>>("bio")
+            .unwrap()
+            .as_deref(),
+        Some("own")
+    );
+}
+
+#[tokio::test]
+async fn relation_data_writes_enforce_model_permissions() {
+    let no_create = fixture(&["todos.manage"]).await;
+    no_create
+        .app
+        .post("/admin/todos/1/tags")
+        .header("X-Inertia", "true")
+        .json(serde_json::json!({ "data": { "name": "denied" } }))
+        .await
+        .assert_forbidden();
+    assert_eq!(
+        scalar(
+            &no_create,
+            "SELECT COUNT(*) FROM tags WHERE name = 'denied'"
+        )
+        .await,
+        Some(0),
+        "the refused create wrote nothing"
+    );
+
+    let no_update = fixture(&["todos.manage", "todos.create"]).await;
+    no_update
+        .app
+        .put("/admin/todos/1/tags/1")
+        .header("X-Inertia", "true")
+        .json(serde_json::json!({ "data": { "name": "denied" } }))
+        .await
+        .assert_forbidden();
+
+    let no_delete = fixture(&["todos.manage", "todos.create", "todos.update"]).await;
+    no_delete
+        .app
+        .delete("/admin/todos/1/profile/1")
+        .header("X-Inertia", "true")
+        .await
+        .assert_forbidden();
 }

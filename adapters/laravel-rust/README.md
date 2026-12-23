@@ -41,8 +41,9 @@ routes, and the adapter renders the Inertia pages. It is built on
   submit URL and method. On edit the record drops columns of never-read fields
   (password and hidden widgets): a stored secret is never sent back to the UI.
 - **Writes** (`src/form.rs`, `src/validation.rs`) - `POST`, `PUT|PATCH` and
-  `DELETE` go through the framework's query builder (`Builder::insert/update/
-delete`, `Values::set`, bound parameters). Submitted values are validated
+  `DELETE` go through the framework's query builder
+  (`Builder::insert/insert_get_id/update/delete`, `Values::set`, bound
+  parameters). Submitted values are validated
   against each field's `rules` string (the shared subset from
   `spec/rule-vectors.md`: `required`, `nullable`, `sometimes`, `string`,
   `numeric`, `integer`, `boolean`, `array`, `email`, `url`, `date`, `max`, `min`,
@@ -61,10 +62,12 @@ delete`, `Values::set`, bound parameters). Submitted values are validated
   `hidden` to keep a column server-owned - use `readonly` for that. On create,
   the schema `default` of read-only fields is applied server-side for real
   table columns: a submitted read-only value can neither suppress nor override
-  it. Invalid input answers `422` with an `errors` object, and so does a
-  submission whose whitelisted columns are all empty (nothing would be written,
-  so no success is reported; the error is keyed `_form`); a successful write
-  redirects `303` to the list with an Inertia flash message.
+  it. Relation-manager fields are split from the column data and synced after
+  the parent row in the same transaction (see Relation managers). Invalid input
+  answers `422` with an `errors` object, and so does a submission whose
+  whitelisted columns are all empty (nothing would be written, so no success is
+  reported; the error is keyed `_form`); a successful write redirects `303` to
+  the list with an Inertia flash message.
 - **Bulk actions** - `POST /admin/{resource}/bulk-delete` takes `ids` (a JSON
   array, a form array or a comma-separated string), deletes them through the
   query builder and redirects with a flash message.
@@ -83,7 +86,23 @@ delete`, `Values::set`, bound parameters). Submitted values are validated
   - writes: pivot `attach` (one transaction for the whole id list),
     `detach`, pivot-column `update` and `sync`, plus owner-link
     attach/detach for `belongsTo`/`morphTo`; pivot values are whitelisted to
-    the declared `pivotFields` and bound as parameters;
+    the declared `pivotFields` and bound as parameters. The Go adapter's
+    related-record operations are supported too: a `data` payload on `POST`
+    creates a related row (attached afterwards for pivot kinds and
+    `belongsTo`; `hasOne` refuses a second child, `morphTo` refuses to create),
+    a `data` payload on `PUT` updates the related row and/or its pivot
+    columns, and a `PUT` with neither treats the body as the related record.
+    Updates and deletes are ownership-checked like Go: children by foreign
+    key (+ morph type), pivot rows only while attached to the owner, and
+    `belongsTo`/`morphTo` rows only while the owner's link points at them.
+    `DELETE` deletes the related row for non-pivot kinds (a pivot row is only
+    detached; the related row stays);
+  - form saves: a relation-manager field submitted with the main form is
+    split from the column data and synced after the parent row in the same
+    transaction - pivot kinds `sync` (ids or `{id, ...pivot}` items),
+    `hasMany`/`morphMany` items and the single `hasOne` record are created
+    (no `id`) or updated (with `id`), and `belongsTo`/`morphTo` write the
+    owner's foreign key / polymorphic pair;
   - permissions as in Go: the relation read requires `manage`, and each
     mutation adds the `model*` permission of its action
     (`modelCreate`/`modelUpdate`/`modelDelete`); `allowDetach: false` answers
@@ -153,12 +172,6 @@ Inertia application.
 
 ## What is not implemented yet
 
-- Relation writes beyond pivot/owner links: creating, updating or deleting
-  related records through the manager (the Go adapter's `data` payloads) is
-  rejected with `400`, so `hasMany`/`hasOne`/`morphMany` are read-only here;
-  relation fields submitted with the main form are not synced on save
-  (`relation::sync` is available to applications, but the store/update handlers
-  do not consume relation-manager fields yet)
 - Relation search is a bound `LIKE` on the label/value columns: it is
   case-insensitive on SQLite and MySQL, but case-sensitive on PostgreSQL (Go
   lowercases the term), and a non-text value column needs the driver to cast
@@ -192,8 +205,9 @@ active-content downloads, mode-visible writes, empty-write `422`, empty
 permission keys, read-only and password columns); `tests/relation_routes.rs`
 does the same for the relation managers (pivot attached/available with
 `_pivot`, paging/search/cap, attach/detach/pivot update, transactional attach,
-permissions, `hasOne`/`belongsTo`/`morphToMany`/`morphMany`/`morphTo`, and the
-preloaded form props); `tests/rule_vectors.rs` runs the whole shared fixture
+permissions, `hasOne`/`belongsTo`/`morphToMany`/`morphMany`/`morphTo`, create/
+update/delete of related records, form-save relation sync and its rollback, and
+the preloaded form props); `tests/rule_vectors.rs` runs the whole shared fixture
 (`spec/rule-vectors.json`, 198 vectors) through the Rust rule engine.
 
 The reference implementation is `../laravel-go`.

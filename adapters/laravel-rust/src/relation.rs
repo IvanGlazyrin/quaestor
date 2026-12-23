@@ -12,8 +12,13 @@
 //! - `belongsTo` / `morphTo` - read the referenced row, and `attach`/`detach`
 //!   write or clear the owner's foreign key / polymorphic pair.
 //!
-//! Everything else is rejected: creating, updating or deleting related records
-//! through the manager is not implemented in this adapter yet.
+//! Writes mirror the Go adapter's relation repository: `attach`/`detach`,
+//! pivot `update`/`sync`, and creating, updating or deleting related records
+//! (the `data` payloads) with explicit ownership checks - children by foreign
+//! key (+ morph type), pivot rows only while attached, `belongsTo`/`morphTo`
+//! rows only while the owner points at them. [`save_relation`] syncs
+//! relation-manager fields submitted with the main form in the parent write
+//! transaction.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,7 +27,7 @@ use laravel::db::{Builder, Connection, Row, Selection, Value, Values, col};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 
-use crate::form::bind_value;
+use crate::form::{SaveMode, bind_value, flatten_fields, is_data_field, to_db_values, visible_in};
 use crate::query::{cell_to_json, cell_to_json_at, record_to_json};
 use crate::schema::{Column, FieldSchema, Resource, is_valid_identifier};
 
@@ -881,7 +886,7 @@ pub async fn sync(
     connection: &Connection,
     context: &RelationContext,
     ids: &[String],
-    pivot: &BTreeMap<String, Map<String, Json>>,
+    pivot: &PivotMap,
 ) -> laravel::Result<()> {
     connection
         .transaction(async |_transaction| {
@@ -922,7 +927,510 @@ fn json_id(value: &Json) -> String {
     match value {
         Json::String(text) => text.clone(),
         Json::Null => String::new(),
+        Json::Number(number) => number.as_i64().map_or_else(
+            || {
+                number.as_u64().map_or_else(
+                    || {
+                        let float = number.as_f64().unwrap_or_default();
+                        if float.fract() == 0.0 {
+                            format!("{}", float as i64)
+                        } else {
+                            float.to_string()
+                        }
+                    },
+                    |unsigned| unsigned.to_string(),
+                )
+            },
+            |signed| signed.to_string(),
+        ),
         other => other.to_string(),
+    }
+}
+
+/// A related id as a JSON value of the column's natural type: an integer when
+/// it parses as one, else the string (a UUID key stays text).
+fn id_json(id: &str) -> Json {
+    id.parse::<i64>()
+        .map_or_else(|_| Json::from(id), Json::from)
+}
+
+/// The relation-manager payloads of a form submission, filtered like column
+/// values: only fields with a `relationManager:` block that are data fields,
+/// visible in `mode`, and carrying a deliberate value (not `null` or `""`).
+///
+/// The Go adapter's `splitRelationData` splits these from the column data
+/// before the parent row is written; [`save_relation`] consumes them after.
+#[must_use]
+pub fn relation_values(
+    resource: &Resource,
+    data: &Map<String, Json>,
+    mode: SaveMode,
+) -> BTreeMap<String, Json> {
+    let fields = flatten_fields(resource.form.as_ref());
+    let mut out = BTreeMap::new();
+    for (name, value) in data {
+        if name.starts_with('_') {
+            continue;
+        }
+        let Some(field) = fields.get(name) else {
+            continue;
+        };
+        if RelationManager::from_field(field).is_none()
+            || !is_data_field(field)
+            || !visible_in(field, mode)
+        {
+            continue;
+        }
+        // An untouched widget submits its empty default: not a write.
+        if value.is_null() || value.as_str().is_some_and(str::is_empty) {
+            continue;
+        }
+        out.insert(name.clone(), value.clone());
+    }
+    out
+}
+
+/// Sync one relation-manager field submitted with the main form, mirroring
+/// the Go adapter's `saveRelations`:
+///
+/// - pivot kinds (`belongsToMany`/`morphToMany`) parse the items into ids and
+///   per-id pivot values and [`sync`] them;
+/// - `hasMany`/`morphMany` create items without an `id` and update the ones
+///   with one;
+/// - `hasOne` does the same for its single record (an object or one-element
+///   list);
+/// - `belongsTo`/`morphTo` attach the chosen id, which writes the owner's
+///   foreign key / polymorphic pair.
+///
+/// Callers run this in the same transaction as the parent write.
+pub async fn save_relation(
+    connection: &Connection,
+    context: &RelationContext,
+    raw: &Json,
+) -> laravel::Result<()> {
+    validate(context)?;
+    if raw.is_null() || raw.as_str().is_some_and(str::is_empty) {
+        return Ok(());
+    }
+    match context.manager.kind.as_str() {
+        "belongsToMany" | "morphToMany" => {
+            let (ids, pivot) = parse_relation_items(raw)?;
+            sync(connection, context, &ids, &pivot).await
+        }
+        "hasMany" | "morphMany" => {
+            let Some(items) = raw.as_array() else {
+                return Ok(());
+            };
+            for item in items {
+                let Some(values) = item.as_object() else {
+                    continue;
+                };
+                let id = values.get("id").map(json_id).unwrap_or_default();
+                if id.is_empty() {
+                    create_related(connection, context, values).await?;
+                } else {
+                    update_related(connection, context, &id, values).await?;
+                }
+            }
+            Ok(())
+        }
+        "hasOne" => {
+            let Some(values) = has_one_values(raw)? else {
+                return Ok(());
+            };
+            let id = values.get("id").map(json_id).unwrap_or_default();
+            if id.is_empty() {
+                create_related(connection, context, values).await?;
+            } else {
+                update_related(connection, context, &id, values).await?;
+            }
+            Ok(())
+        }
+        "belongsTo" | "morphTo" => {
+            let id = relation_id(raw);
+            if id.is_empty() {
+                return Ok(());
+            }
+            attach(connection, context, &id, &Map::new()).await
+        }
+        other => Err(invalid(format!(
+            "save: kind `{other}` is not supported on form save"
+        ))),
+    }
+}
+
+/// The single record of a `hasOne` payload: an object, or a one-element list.
+fn has_one_values(raw: &Json) -> laravel::Result<Option<&Map<String, Json>>> {
+    match raw {
+        Json::Object(values) => Ok(Some(values)),
+        Json::Array(items) if items.is_empty() => Ok(None),
+        Json::Array(items) if items.len() == 1 => items[0]
+            .as_object()
+            .map(Some)
+            .ok_or_else(|| invalid("hasOne record must be an object")),
+        Json::Array(items) => Err(invalid(format!(
+            "hasOne accepts a single record, got {}",
+            items.len()
+        ))),
+        other => Err(invalid(format!(
+            "hasOne payload must be an object, got `{other}`"
+        ))),
+    }
+}
+
+/// A single related id from a scalar or an `{id: ...}` object.
+fn relation_id(raw: &Json) -> String {
+    match raw {
+        Json::Object(values) => values.get("id").map(json_id).unwrap_or_default(),
+        other => json_id(other),
+    }
+}
+
+/// Per-id pivot columns of a pivot payload (`{id, amount}` items).
+type PivotMap = BTreeMap<String, Map<String, Json>>;
+
+/// Pivot items as ids plus per-id pivot values: `["2", {id: 1, amount: 9}]`
+/// also accepts a `[]string` and a scalar id, like the Go adapter's
+/// `parseRelationItems`. Any other shape is an error: silently reading it as
+/// an empty list would make [`sync`] detach every attached row.
+fn parse_relation_items(raw: &Json) -> laravel::Result<(Vec<String>, PivotMap)> {
+    let mut pivot = BTreeMap::new();
+    match raw {
+        Json::Array(items) => {
+            let mut ids = Vec::new();
+            for item in items {
+                match item {
+                    Json::Object(values) => {
+                        let id = values.get("id").map(json_id).unwrap_or_default();
+                        if id.is_empty() {
+                            continue;
+                        }
+                        ids.push(id.clone());
+                        let mut row = values.clone();
+                        row.remove("id");
+                        pivot.insert(id, row);
+                    }
+                    other => {
+                        let id = json_id(other);
+                        if !id.is_empty() {
+                            ids.push(id);
+                        }
+                    }
+                }
+            }
+            Ok((ids, pivot))
+        }
+        Json::String(text) if !text.is_empty() => Ok((vec![text.clone()], pivot)),
+        Json::Number(_) => Ok((vec![json_id(raw)], pivot)),
+        other => Err(invalid(format!("unsupported pivot payload `{other}`"))),
+    }
+}
+
+/// The columns a create/update payload may write on the related table: the
+/// related resource's data fields, or - without a resolvable schema - the
+/// declarative label, foreign-key and morph-type columns (Go's
+/// `relatedSafeColumns`).
+fn related_writable(context: &RelationContext, key: &str) -> bool {
+    if !is_valid_identifier(key) {
+        return false;
+    }
+    let manager = &context.manager;
+    if let Some(related) = &context.related {
+        return flatten_fields(related.form.as_ref())
+            .get(key)
+            .is_some_and(|field| {
+                !field.extra.contains_key("relationManager") && is_data_field(field)
+            });
+    }
+    if manager.label_field.as_deref() == Some(key) {
+        return true;
+    }
+    if manager.kind != "morphTo" && manager.foreign_key.as_deref() == Some(key) {
+        return true;
+    }
+    manager
+        .morph_name
+        .as_deref()
+        .is_some_and(|morph| format!("{morph}_type") == key)
+}
+
+/// Create a related record and, for pivot kinds / `belongsTo`, attach it to
+/// the owner. Runs in one transaction (a savepoint inside a form save).
+///
+/// The owner columns are bound by the server: a submitted foreign key or morph
+/// type can never redirect the child to another owner. `hasOne` refuses a
+/// second child (update the existing one), and `morphTo` refuses to create:
+/// its target is a heterogeneous set of tables, so its type could only come
+/// from the owner's existing pair.
+pub async fn create_related(
+    connection: &Connection,
+    context: &RelationContext,
+    data: &Map<String, Json>,
+) -> laravel::Result<String> {
+    validate(context)?;
+    connection
+        .transaction(async |_transaction| {
+            let manager = &context.manager;
+            let mut values = BTreeMap::new();
+            for (key, value) in data {
+                if related_writable(context, key) {
+                    values.insert(key.clone(), value.clone());
+                }
+            }
+            match manager.kind.as_str() {
+                "hasMany" | "hasOne" | "morphMany" => {
+                    let foreign_key = manager.foreign_key.as_deref().unwrap_or_default();
+                    values.insert(foreign_key.to_owned(), id_json(&context.owner_id));
+                    if manager.kind == "morphMany"
+                        && let Some(morph) = manager.morph_name.as_deref()
+                    {
+                        values.insert(
+                            format!("{morph}_type"),
+                            Json::from(context.owner_morph_type()),
+                        );
+                    }
+                    if manager.kind == "hasOne" {
+                        let exists = connection
+                            .table(manager.related_table.as_str())
+                            .filter(col(foreign_key).eq(bind_id(&context.owner_id)))
+                            .exists()
+                            .await?;
+                        if exists {
+                            return Err(invalid(
+                                "create related: hasOne already has a record for this owner; update it instead",
+                            ));
+                        }
+                    }
+                }
+                "morphTo" => {
+                    return Err(invalid(
+                        "create related: morphTo does not create records; attach an existing related record",
+                    ));
+                }
+                _ => {}
+            }
+            if values.is_empty() {
+                return Err(invalid("create related: no columns"));
+            }
+            let id = connection
+                .table(manager.related_table.as_str())
+                .insert_get_id(to_db_values(&values), "id")
+                .await?;
+            if manager.is_pivot_kind() || manager.kind == "belongsTo" {
+                attach(connection, context, &id.to_string(), &Map::new()).await?;
+            }
+            Ok(id.to_string())
+        })
+        .await
+}
+
+/// Update one related record that already belongs to the owner.
+///
+/// Payload keys are whitelisted like a create, minus `id` and the ownership
+/// columns (foreign key, morph type): those bind the child to its owner and
+/// are never client-writable. Ownership is checked explicitly (a foreign or
+/// missing row is refused) because a driver's affected-row count cannot tell
+/// it from an idempotent re-save.
+pub async fn update_related(
+    connection: &Connection,
+    context: &RelationContext,
+    related_id: &str,
+    data: &Map<String, Json>,
+) -> laravel::Result<()> {
+    validate(context)?;
+    if related_id.is_empty() {
+        return Err(invalid("update related: related id required"));
+    }
+    let manager = &context.manager;
+    let foreign_key = manager.foreign_key.as_deref().unwrap_or_default();
+    let morph_type = manager
+        .morph_name
+        .as_deref()
+        .map(|morph| format!("{morph}_type"));
+    let mut values = BTreeMap::new();
+    for (key, value) in data {
+        if key == "id"
+            || (!foreign_key.is_empty() && key == foreign_key)
+            || morph_type.as_deref() == Some(key.as_str())
+        {
+            continue;
+        }
+        if related_writable(context, key) {
+            values.insert(key.clone(), value.clone());
+        }
+    }
+
+    let (effective_id, _, owned) = resolve_owned_related(connection, context, related_id).await?;
+    if !owned {
+        return Err(invalid("update related: no matching related row"));
+    }
+    if values.is_empty() {
+        return Ok(());
+    }
+    let mut query = connection
+        .table(manager.related_table.as_str())
+        .filter(col("id").eq(bind_id(&effective_id)));
+    for (column, value) in owner_scope(context) {
+        query = query.filter(col(column).eq(value));
+    }
+    query.update(to_db_values(&values)).await?;
+    Ok(())
+}
+
+/// Delete one related record that already belongs to the owner.
+///
+/// Pivot rows are only detached (the related row stays); `belongsTo`/`morphTo`
+/// clear the owner's link first, then delete the row; `hasMany`/`hasOne`/
+/// `morphMany` children are deleted within the owner scope. The Go adapter's
+/// `DeleteRelated` semantics.
+pub async fn delete_related(
+    connection: &Connection,
+    context: &RelationContext,
+    related_id: &str,
+) -> laravel::Result<()> {
+    validate(context)?;
+    if related_id.is_empty() {
+        return Err(invalid("delete related: related id required"));
+    }
+    let (effective_id, pivot_id, owned) =
+        resolve_owned_related(connection, context, related_id).await?;
+    if !owned {
+        return Err(invalid("delete related: no matching related row"));
+    }
+    let manager = &context.manager;
+    if manager.is_pivot_kind() {
+        detach(connection, context, &pivot_id).await?;
+    } else if manager.kind == "belongsTo" || manager.kind == "morphTo" {
+        // Ownership was verified: the owner link is known to point at this row.
+        detach(connection, context, &effective_id).await?;
+    }
+    let mut query = connection
+        .table(manager.related_table.as_str())
+        .filter(col("id").eq(bind_id(&effective_id)));
+    for (column, value) in owner_scope(context) {
+        query = query.filter(col(column).eq(value));
+    }
+    query.delete().await?;
+    Ok(())
+}
+
+/// The owner predicates that scope a child row: the foreign key, plus the
+/// morph type for `morphMany`. Empty for pivot/`belongsTo`/`morphTo` kinds.
+fn owner_scope(context: &RelationContext) -> Vec<(String, Value<'static>)> {
+    let manager = &context.manager;
+    if !matches!(manager.kind.as_str(), "hasMany" | "hasOne" | "morphMany") {
+        return Vec::new();
+    }
+    let mut scope = Vec::new();
+    if let Some(foreign_key) = manager
+        .foreign_key
+        .clone()
+        .filter(|column| is_valid_identifier(column))
+    {
+        scope.push((foreign_key, bind_id(&context.owner_id)));
+    }
+    if manager.kind == "morphMany"
+        && let Some(morph) = manager
+            .morph_name
+            .as_deref()
+            .filter(|morph| is_valid_identifier(morph))
+    {
+        scope.push((
+            format!("{morph}_type"),
+            bind_text(&context.owner_morph_type()),
+        ));
+    }
+    scope
+}
+
+/// Verify that `related_id` belongs to the owner and canonicalize the ids
+/// addressing the row: `(effective id, pivot related-key value, owned)`.
+///
+/// Children are owned by foreign key (+ morph type), pivot rows while
+/// attached to the owner (addressed by their `id` or related-key value),
+/// `belongsTo` rows while the owner's foreign key points at them, and
+/// `morphTo` rows while the owner's pair matches both id and type.
+async fn resolve_owned_related(
+    connection: &Connection,
+    context: &RelationContext,
+    related_id: &str,
+) -> laravel::Result<(String, String, bool)> {
+    let manager = &context.manager;
+    match manager.kind.as_str() {
+        "hasMany" | "hasOne" | "morphMany" => {
+            let mut query = connection
+                .table(manager.related_table.as_str())
+                .filter(col("id").eq(bind_id(related_id)));
+            for (column, value) in owner_scope(context) {
+                query = query.filter(col(column).eq(value));
+            }
+            Ok((
+                related_id.to_owned(),
+                related_id.to_owned(),
+                query.exists().await?,
+            ))
+        }
+        "belongsToMany" | "morphToMany" => {
+            let mut all = context.clone();
+            all.all_rows = true;
+            let rows = related(connection, &all).await?;
+            let key = manager.related_key();
+            for row in rows {
+                let row_id = row.get("id").map(json_id).unwrap_or_default();
+                let pivot_value = row.get(&key).map(json_id).unwrap_or_default();
+                let matches = (!row_id.is_empty() && row_id == related_id)
+                    || (!pivot_value.is_empty() && pivot_value == related_id);
+                if matches {
+                    return Ok((
+                        if row_id.is_empty() {
+                            related_id.to_owned()
+                        } else {
+                            row_id
+                        },
+                        if pivot_value.is_empty() {
+                            related_id.to_owned()
+                        } else {
+                            pivot_value
+                        },
+                        true,
+                    ));
+                }
+            }
+            Ok((related_id.to_owned(), related_id.to_owned(), false))
+        }
+        "belongsTo" => {
+            let foreign_key = manager.foreign_key.as_deref().unwrap_or_default();
+            let value = owner_column(connection, context, foreign_key).await?;
+            Ok((
+                related_id.to_owned(),
+                related_id.to_owned(),
+                value.as_ref().map(json_id).as_deref() == Some(related_id),
+            ))
+        }
+        "morphTo" => {
+            let id_column = manager.morph_to_id_column().ok_or_else(|| {
+                invalid("morphTo: morphName is required to address the id column")
+            })?;
+            let type_column = manager.morph_to_type_column().ok_or_else(|| {
+                invalid("morphTo: morphName is required to address the type column")
+            })?;
+            let expected = context.morph_to_type_value().ok_or_else(|| {
+                invalid("morphTo: unknown morph type: set relationManager.model or the related resource modelClass")
+            })?;
+            let row = connection
+                .table(context.owner.table.as_str())
+                .filter(col("id").eq(bind_id(&context.owner_id)))
+                .select([id_column.as_str(), type_column.as_str()])
+                .into_query()
+                .select_one()
+                .await?;
+            let owned = row.is_some_and(|row| {
+                json_id(&cell_to_json(&row, &id_column, None)) == related_id
+                    && cell_to_json(&row, &type_column, None).as_str() == Some(expected.as_str())
+            });
+            Ok((related_id.to_owned(), related_id.to_owned(), owned))
+        }
+        other => Err(invalid(format!("kind `{other}`: not implemented"))),
     }
 }
 

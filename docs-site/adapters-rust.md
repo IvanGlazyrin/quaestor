@@ -104,10 +104,17 @@ Configuration comes from the environment or from the builder:
   by the owner's foreign key / polymorphic pair. The available options are the
   not-yet-attached rows, paged with the Go adapter's `perPage`/`page`/`q`
   controls (50 rows by default, capped at 200). `POST` attaches ids in one
-  transaction, `PUT` updates the declared pivot columns and `DELETE` detaches
-  (pivot row deleted, owner link cleared). Permissions follow Go: `manage` for
-  the relation read, plus `modelCreate`/`modelUpdate`/`modelDelete` for the
-  mutations. The edit page preloads the contract's `relationManagers` props.
+  transaction and creates related records from a `data` payload, `PUT`
+  updates the declared pivot columns and/or the related record from `data`
+  (with neither, the body itself is the related record), and `DELETE` detaches
+  a pivot row or deletes the related row (children in the owner scope;
+  `belongsTo`/`morphTo` targets after clearing the owner link). Related
+  writes are ownership-checked like Go, and relation-manager fields submitted
+  with the main form are synced after the parent row in the same transaction
+  (pivot `sync`, child create/update, owner link). Permissions follow Go:
+  `manage` for the relation read, plus
+  `modelCreate`/`modelUpdate`/`modelDelete` for the mutations. The edit page
+  preloads the contract's `relationManagers` props.
 - Uploads over the framework's file storage (`laravel::storage`):
   `POST /admin/upload` stores one multipart file (`UploadedFile::store`) and
   answers `{url, path, name, size, disk}`; `GET /_quaestor/uploads/{file}`
@@ -122,15 +129,11 @@ Configuration comes from the environment or from the builder:
 
 ## Not implemented yet
 
-Relation writes beyond pivot/owner links (creating, updating or deleting
-related records through the manager - the Go adapter's `data` payloads - is
-rejected with `400`), syncing relation fields submitted with the main form
-(`relation::sync` is available to applications, but store/update do not
-consume relation fields yet), relation search case-folding on PostgreSQL (a
-bound `LIKE` is case-insensitive on SQLite/MySQL only), the Builder, navigation
-beyond grouping resources, field-level upload checks (`accept`/`maxSize`),
-deeper nested validation (one level, no database rules inside nested widgets),
-and UI asset embedding (the old `rust-embed` over a non-existent `ui/dist` was
-removed; serve the built UI from `public/`).
+Relation search case-folding on PostgreSQL (a bound `LIKE` is case-insensitive
+on SQLite/MySQL only), the Builder, navigation beyond grouping resources,
+field-level upload checks (`accept`/`maxSize`), deeper nested validation (one
+level, no database rules inside nested widgets), and UI asset embedding (the
+old `rust-embed` over a non-existent `ui/dist` was removed; serve the built UI
+from `public/`).
 
 The Go adapter remains the reference implementation.

@@ -11,13 +11,14 @@ use serde_json::{Map, Value};
 
 use crate::Admin;
 use crate::form::{
-    SaveMode, flatten_fields, readable_record, readonly_defaults, to_db_values, writable_values,
+    SaveMode, flatten_fields, nested_fields, readable_record, readonly_defaults, to_db_values,
+    writable_values,
 };
 use crate::middleware::schema_error;
 use crate::props::{FormPageProps, ListPageProps};
 use crate::query::{ListQuery, find, paginate};
 use crate::relation::{self, RelationContext, RelationData, RelationManager, parse_relation_page};
-use crate::schema::Resource;
+use crate::schema::{FieldSchema, FormSchema, Resource};
 use crate::validation::validate_form;
 
 /// Look one resource up by its URL key, or answer `404`.
@@ -261,15 +262,31 @@ pub(crate) async fn store(
         return Ok(validation_error(&request, errors));
     }
 
+    let relations = relation::relation_values(&resource, &data, SaveMode::Create);
     let mut values = writable_values(&resource, &data, SaveMode::Create);
     apply_readonly_defaults(&connection, &resource, &mut values).await;
     if values.is_empty() {
         return Ok(nothing_to_save(&request));
     }
-    connection
-        .table(resource.table.as_str())
-        .insert(to_db_values(&values))
-        .await?;
+    if relations.is_empty() {
+        connection
+            .table(resource.table.as_str())
+            .insert(to_db_values(&values))
+            .await?;
+    } else {
+        // The parent row and its relation sync commit or roll back together.
+        connection
+            .transaction(async |_transaction| {
+                let id = connection
+                    .table(resource.table.as_str())
+                    .insert_get_id(to_db_values(&values), "id")
+                    .await?;
+                save_form_relations(&admin, &resource, &id.to_string(), &relations, &connection)
+                    .await?;
+                Ok(())
+            })
+            .await?;
+    }
 
     flash_redirect(&admin, &resource, "flashCreate", "создано")
 }
@@ -334,15 +351,32 @@ pub(crate) async fn update(
         return Ok(validation_error(&request, errors));
     }
 
+    let relations = relation::relation_values(&resource, &data, SaveMode::Update);
     let values = writable_values(&resource, &data, SaveMode::Update);
     if values.is_empty() {
         return Ok(nothing_to_save(&request));
     }
-    connection
-        .table(resource.table.as_str())
-        .filter(col("id").eq(id))
-        .update(to_db_values(&values))
-        .await?;
+    if relations.is_empty() {
+        connection
+            .table(resource.table.as_str())
+            .filter(col("id").eq(id))
+            .update(to_db_values(&values))
+            .await?;
+    } else {
+        // The parent row and its relation sync commit or roll back together.
+        connection
+            .transaction(async |_transaction| {
+                connection
+                    .table(resource.table.as_str())
+                    .filter(col("id").eq(id))
+                    .update(to_db_values(&values))
+                    .await?;
+                save_form_relations(&admin, &resource, &id.to_string(), &relations, &connection)
+                    .await?;
+                Ok(())
+            })
+            .await?;
+    }
 
     flash_redirect(&admin, &resource, "flashUpdate", "сохранено")
 }
@@ -444,7 +478,20 @@ fn relation_context(
         .get(relation_name)
         .cloned()
         .ok_or_else(|| laravel::abort(404))?;
-    let manager = RelationManager::from_field(&field).ok_or_else(|| laravel::abort(404))?;
+    let context = manager_context(admin, &resource, owner_id, &field, raw_query)?;
+    Ok((resource, context))
+}
+
+/// Build the relation context of one manager field: its schema, the owner and
+/// the optionally resolved related resource.
+fn manager_context(
+    admin: &Admin,
+    resource: &Resource,
+    owner_id: &str,
+    field: &FieldSchema,
+    raw_query: &str,
+) -> laravel::Result<RelationContext> {
+    let manager = RelationManager::from_field(field).ok_or_else(|| laravel::abort(404))?;
     let related = match manager.resource.as_deref() {
         Some(key) => admin
             .loader()
@@ -453,7 +500,7 @@ fn relation_context(
         None => None,
     };
     let (limit, offset, search) = parse_relation_page(raw_query);
-    let context = RelationContext {
+    Ok(RelationContext {
         manager,
         owner: resource.clone(),
         owner_id: owner_id.to_owned(),
@@ -462,8 +509,48 @@ fn relation_context(
         offset,
         search,
         all_rows: false,
-    };
-    Ok((resource, context))
+    })
+}
+
+/// Sync the relation-manager fields of a main-form submission inside the
+/// parent write transaction (the Go adapter's `saveRelations`).
+async fn save_form_relations(
+    admin: &Admin,
+    resource: &Resource,
+    owner_id: &str,
+    payloads: &BTreeMap<String, Value>,
+    connection: &laravel::db::Connection,
+) -> laravel::Result<()> {
+    let fields = flatten_fields(resource.form.as_ref());
+    for (name, raw) in payloads {
+        let Some(field) = fields.get(name) else {
+            continue;
+        };
+        let context = manager_context(admin, resource, owner_id, field, "")?;
+        let context = with_nested_related(context, field);
+        relation::save_relation(connection, &context, raw).await?;
+    }
+    Ok(())
+}
+
+/// A relation declared on a repeater/nestedform field declares its child
+/// columns in the field's nested `form:` when no related resource resolves.
+fn with_nested_related(mut context: RelationContext, field: &FieldSchema) -> RelationContext {
+    if context.related.is_none() {
+        let nested = nested_fields(field);
+        if !nested.is_empty() {
+            context.related = Some(Resource {
+                resource: context.manager.resource.clone().unwrap_or_default(),
+                table: context.manager.related_table.clone(),
+                form: Some(FormSchema {
+                    fields: nested,
+                    ..FormSchema::default()
+                }),
+                ..Resource::default()
+            });
+        }
+    }
+    context
 }
 
 /// The ids of an `attach` payload: an array (`["1", 2]`) or one non-empty
@@ -531,16 +618,18 @@ pub(crate) async fn relation_store(
     })?;
 
     let body: Map<String, Value> = request.parse()?;
-    // Reject the unsupported create-related payload before any side effect:
-    // an attach loop must not run for a request that then fails.
-    if body.contains_key("data") {
-        if !context.manager.allow_create.unwrap_or(true) {
-            return Err(laravel::abort(403));
+    // A `data` payload creates a related record; allowCreate: false refuses it.
+    // Check before any side effect: an attach loop must not run for a request
+    // that then fails.
+    let data = match body.get("data") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(data)) => Some(data),
+        Some(_) => {
+            return Err(laravel::abort_with(400, "relation: data must be an object"));
         }
-        return Err(laravel::abort_with(
-            400,
-            "relation: creating related records is not supported by the Rust adapter",
-        ));
+    };
+    if data.is_some() && !context.manager.allow_create.unwrap_or(true) {
+        return Err(laravel::abort(403));
     }
     let connection = db::default_connection()?;
     if let Some(ids) = body.get("attach").and_then(relation_ids) {
@@ -553,6 +642,11 @@ pub(crate) async fn relation_store(
             .await
             .map_err(|error| laravel::abort_with(400, error.to_string()))?;
     }
+    if let Some(data) = data {
+        relation::create_related(&connection, &context, data)
+            .await
+            .map_err(|error| laravel::abort_with(400, error.to_string()))?;
+    }
 
     let data = relation::relation_data(&connection, &context)
         .await
@@ -561,7 +655,7 @@ pub(crate) async fn relation_store(
 }
 
 /// `PUT /admin/{resource}/{id}/{relation}/{relatedId}`: update the pivot
-/// columns of an attached row.
+/// columns and/or the related record.
 pub(crate) async fn relation_update(
     admin: Arc<Admin>,
     name: String,
@@ -582,22 +676,39 @@ pub(crate) async fn relation_update(
     })?;
 
     let body: Map<String, Value> = request.parse()?;
-    if body.contains_key("data") {
-        return Err(laravel::abort_with(
-            400,
-            "relation: updating related records is not supported by the Rust adapter",
-        ));
-    }
     let connection = db::default_connection()?;
-    let Some(pivot) = body.get("pivot").and_then(Value::as_object) else {
-        return Err(laravel::abort_with(
-            400,
-            "relation: the body carries no pivot to update",
-        ));
-    };
-    relation::update_pivot(&connection, &context, &related_id, pivot)
-        .await
-        .map_err(|error| laravel::abort_with(400, error.to_string()))?;
+    let mut updated = false;
+    match body.get("pivot") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(pivot)) => {
+            relation::update_pivot(&connection, &context, &related_id, pivot)
+                .await
+                .map_err(|error| laravel::abort_with(400, error.to_string()))?;
+            updated = true;
+        }
+        Some(_) => {
+            return Err(laravel::abort_with(
+                400,
+                "relation: pivot must be an object",
+            ));
+        }
+    }
+    match body.get("data") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(data)) => {
+            relation::update_related(&connection, &context, &related_id, data)
+                .await
+                .map_err(|error| laravel::abort_with(400, error.to_string()))?;
+            updated = true;
+        }
+        Some(_) => return Err(laravel::abort_with(400, "relation: data must be an object")),
+    }
+    if !updated {
+        // Backwards-compatible: the request body itself was the related record.
+        relation::update_related(&connection, &context, &related_id, &body)
+            .await
+            .map_err(|error| laravel::abort_with(400, error.to_string()))?;
+    }
 
     let data = relation::relation_data(&connection, &context)
         .await
@@ -605,8 +716,8 @@ pub(crate) async fn relation_update(
     Ok(Response::new(Json(data)))
 }
 
-/// `DELETE /admin/{resource}/{id}/{relation}/{relatedId}`: detach the row
-/// (pivot row deleted, owner link cleared).
+/// `DELETE /admin/{resource}/{id}/{relation}/{relatedId}`: detach a pivot row,
+/// or delete the related record (children, `belongsTo`/`morphTo` targets).
 pub(crate) async fn relation_destroy(
     admin: Arc<Admin>,
     name: String,
@@ -623,9 +734,12 @@ pub(crate) async fn relation_destroy(
     }
 
     let connection = db::default_connection()?;
-    relation::detach(&connection, &context, &related_id)
-        .await
-        .map_err(|error| laravel::abort_with(400, error.to_string()))?;
+    if context.manager.is_pivot_kind() {
+        relation::detach(&connection, &context, &related_id).await
+    } else {
+        relation::delete_related(&connection, &context, &related_id).await
+    }
+    .map_err(|error| laravel::abort_with(400, error.to_string()))?;
     let data = relation::relation_data(&connection, &context)
         .await
         .map_err(|error| laravel::abort_with(500, error.to_string()))?;

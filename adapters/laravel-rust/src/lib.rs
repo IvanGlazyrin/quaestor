@@ -54,11 +54,13 @@
 //! Relation managers follow a form field's `relationManager:` schema (see
 //! [`relation`]): `attached`/`available` reads for `belongsToMany`,
 //! `morphToMany`, `hasMany`, `hasOne`, `morphMany`, `belongsTo` and `morphTo`,
-//! pivot `attach`/`detach`/`update`/`sync`, and owner-link attach/detach for
-//! `belongsTo`/`morphTo`. Reading the relation requires `manage`; each
-//! mutation also requires the `model*` permission of its action, as in the Go
-//! adapter. The form page preloads the `relationManagers` prop of every
-//! declared manager on edit.
+//! pivot `attach`/`detach`/`update`/`sync`, owner-link attach/detach for
+//! `belongsTo`/`morphTo`, and creating/updating/deleting related records.
+//! Relation-manager fields submitted with the main form are synced after the
+//! parent row in the same transaction. Reading the relation requires
+//! `manage`; each mutation also requires the `model*` permission of its
+//! action, as in the Go adapter. The form page preloads the `relationManagers`
+//! prop of every declared manager on edit.
 //!
 //! Writes validate the submitted form against the resource's rule strings
 //! (the shared subset in `spec/rule-vectors.md`, plus `unique`/`exists` on the

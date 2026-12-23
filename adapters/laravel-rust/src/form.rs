@@ -154,6 +154,7 @@ pub fn readonly_defaults(resource: &Resource) -> BTreeMap<String, Json> {
         if !is_readonly(&field)
             || is_disabled(&field)
             || is_hidden(&field)
+            || field.extra.contains_key("relationManager")
             || NON_DATA_WIDGETS.contains(&field.field_type.as_str())
             || !visible_in(&field, SaveMode::Create)
         {
@@ -260,6 +261,11 @@ pub fn writable_values(
         let Some(field) = fields.get(name) else {
             continue;
         };
+        // Relation-manager fields are saved by relation::save_relation, never
+        // as a column (the Go adapter's splitRelationData).
+        if field.extra.contains_key("relationManager") {
+            continue;
+        }
         if field_column(name, field).is_none() || !is_data_field(field) || !visible_in(field, mode)
         {
             continue;
