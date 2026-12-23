@@ -3,6 +3,7 @@
 if (file_exists(__DIR__ . '/../vendor/autoload.php')) {
     require_once __DIR__ . '/../vendor/autoload.php';
 }
+require_once __DIR__ . '/FrameworkShim.php';
 require_once __DIR__ . '/../src/QueryBuilder.php';
 
 use Quaestor\LaravelPhp\QueryBuilder;
@@ -126,8 +127,9 @@ $built = QueryBuilder::select($listRes, [
     'search' => ['x'],
     'filters' => ['status' => ['open']],
 ]);
-assert($built['bindings'][count($built['bindings']) - 2] === 500, 'select caps perPage at 500');
-assert($built['bindings'][count($built['bindings']) - 1] === 500, 'offset uses the capped perPage');
+$state = $built['rows']->state();
+assert($state['limit'] === 500, 'select caps perPage at 500');
+assert($state['offset'] === 500, 'offset uses the capped perPage');
 
 /* ---- page is capped: a huge page must never overflow OFFSET ---- */
 
@@ -135,8 +137,8 @@ assert($built['bindings'][count($built['bindings']) - 1] === 500, 'offset uses t
 // (page - 1) * perPage overflows to a float binding and the SQL driver errors.
 foreach (['99999999999999999999', '1e30', '9223372036854775807', '-9223372036854775808'] as $page) {
     $built = QueryBuilder::select($listRes, ['page' => $page, 'perPage' => 500]);
-    $offset = $built['bindings'][count($built['bindings']) - 1];
-    assert(is_int($offset), "the offset binding must be an int for page=$page, got " . get_debug_type($offset));
+    $offset = $built['rows']->state()['offset'];
+    assert(is_int($offset), "the offset must be an int for page=$page, got " . get_debug_type($offset));
     assert($offset >= 0, "the offset is never negative for page=$page");
 }
 
@@ -146,9 +148,137 @@ assert($q['page'] === QueryBuilder::MAX_PAGE, 'a page beyond the cap is clamped,
 
 $built = QueryBuilder::select($listRes, ['page' => '99999999999999999999', 'perPage' => 500]);
 assert(
-    $built['bindings'][count($built['bindings']) - 1] === (QueryBuilder::MAX_PAGE - 1) * 500,
+    $built['rows']->state()['offset'] === (QueryBuilder::MAX_PAGE - 1) * 500,
     'the offset is computed from the capped page'
 );
+
+/* ---- reads select schema columns only: no SELECT *, no undescribed columns ---- */
+
+if (! method_exists(QueryBuilder::class, 'selectColumns')) {
+    fwrite(STDERR, "RED: QueryBuilder::selectColumns() is missing - reads still select every table column\n");
+    exit(1);
+}
+
+$users = [
+    'table' => 'users',
+    'form' => ['fields' => [
+        'name' => ['type' => 'text'],
+        'email' => ['type' => 'text'],
+        'bio' => ['type' => 'textarea', 'readonly' => true],
+        'avatar' => ['type' => 'fileupload'],
+        'intro' => ['type' => 'section'],
+        'footer' => ['type' => 'partial'],
+        'posts.title' => ['type' => 'text'],
+    ]],
+    'list' => ['columns' => [
+        ['name' => 'id'],
+        ['name' => 'email'],
+        ['name' => 'created_at'],
+        ['name' => 'posts.label'],
+    ]],
+];
+
+$columns = QueryBuilder::selectColumns($users);
+assert($columns[0] === 'id', 'id is always selected first');
+foreach (['name', 'email', 'bio', 'avatar', 'created_at'] as $expected) {
+    assert(in_array($expected, $columns, true), "$expected is described by the schema and must be selected");
+}
+// password/remember_token/api_token exist in the table but not in the schema;
+// section/partial are layout widgets and dotted keys are relations, not columns.
+foreach (['password', 'remember_token', 'api_token', 'intro', 'footer', 'posts.title', 'posts.label'] as $excluded) {
+    assert(! in_array($excluded, $columns, true), "$excluded must not be selected");
+}
+assert($columns === array_values(array_unique($columns)), 'columns are unique');
+
+$built = QueryBuilder::select($users, []);
+$state = $built['rows']->state();
+assert($state['columns'] === $columns, 'the list query selects exactly the schema columns');
+assert(! in_array('*', $state['columns'], true), 'reads never select *');
+
+/* ---- search, filters, sort and pagination survive on the query builder ---- */
+
+$queryRes = [
+    'table' => 'todos',
+    'form' => ['fields' => ['body' => ['type' => 'textarea']]],
+    'list' => [
+        'searchable' => ['title'],
+        'columns' => [
+            ['name' => 'title', 'sortable' => true],
+            ['name' => 'status'],
+            ['name' => 'body', 'searchable' => true],
+        ],
+        'filters' => [
+            ['name' => 'status', 'type' => 'text'],
+            ['name' => 'done', 'type' => 'checkbox'],
+        ],
+        'defaultSort' => ['field' => 'id', 'dir' => 'desc'],
+    ],
+];
+
+$q = QueryBuilder::parseListQuery($queryRes, [
+    'search' => 'foo',
+    'sort' => 'title',
+    'dir' => 'desc',
+    'filters' => ['status' => 'open', 'done' => '1'],
+    'page' => 3,
+    'perPage' => 10,
+]);
+$built = QueryBuilder::select($queryRes, $q);
+$rows = $built['rows']->state();
+$count = $built['count']->state();
+
+assert($rows['columns'] === ['id', 'title', 'status', 'body'], 'columns: id + list columns + form fields');
+
+// Search is one grouped OR over whitelisted columns (list.searchable plus
+// columns marked searchable); the term is a binding.
+assert(isset($rows['wheres'][0]['nested']), 'search terms are wrapped in one group');
+assert($rows['wheres'][0]['nested'] === [
+    ['boolean' => 'and', 'column' => 'title', 'operator' => 'like', 'value' => '%foo%'],
+    ['boolean' => 'or', 'column' => 'body', 'operator' => 'like', 'value' => '%foo%'],
+], 'search binds the term against every whitelisted column');
+
+// Filters are whitelisted and typed; values are bindings, never SQL text.
+assert($rows['wheres'][1] === ['boolean' => 'and', 'column' => 'status', 'operator' => 'like', 'value' => '%open%'], 'text filter is a LIKE binding');
+assert($rows['wheres'][2] === ['boolean' => 'and', 'column' => 'done', 'operator' => '=', 'value' => true], 'checkbox filter binds a boolean');
+
+assert($rows['orders'] === [['title', 'desc']], 'the sortable sort is applied');
+assert($rows['limit'] === 10 && $rows['offset'] === 20, 'pagination applies limit/offset');
+assert($count['orders'] === [] && $count['limit'] === null && $count['offset'] === null, 'the count query has no order/limit/offset');
+assert($count['wheres'] === $rows['wheres'], 'the count query keeps the same filters');
+
+// A sort outside the whitelist never reaches the SQL: defaultSort is used.
+$q = QueryBuilder::parseListQuery($queryRes, ['sort' => 'status" desc']);
+$built = QueryBuilder::select($queryRes, $q);
+assert($built['rows']->state()['orders'] === [['id', 'desc']], 'a non-whitelisted sort falls back to defaultSort');
+
+// Direct callers: unknown filters are ignored, array values dropped.
+$built = QueryBuilder::select($queryRes, ['filters' => ['password' => 'x', 'status' => 'open']]);
+$wheres = $built['rows']->state()['wheres'];
+assert(count($wheres) === 1 && $wheres[0]['column'] === 'status', 'unknown filter names are ignored');
+
+// The table identifier is whitelisted even for direct callers.
+$threw = false;
+try {
+    QueryBuilder::select(['table' => 'todos; DROP TABLE users'], []);
+} catch (\InvalidArgumentException $e) {
+    $threw = true;
+}
+assert($threw, 'an invalid table identifier is rejected');
+
+/* ---- driver grammar owns identifier quoting (MySQL backticks, Postgres quotes) ---- */
+
+$grammarRes = ['table' => 'todos', 'list' => ['columns' => [['name' => 'title', 'sortable' => true]]]];
+$built = QueryBuilder::select($grammarRes, ['sort' => 'title', 'dir' => 'desc']);
+
+\Illuminate\Support\Facades\DB::$grammar = 'mysql';
+$mysql = $built['rows']->toSql();
+assert(str_contains($mysql, '`todos`'), 'MySQL grammar quotes the table with backticks, got ' . $mysql);
+assert(str_contains($mysql, '`title`'), 'MySQL grammar quotes the column with backticks, got ' . $mysql);
+assert(! str_contains($mysql, '"'), 'no double-quoted identifier reaches MySQL, got ' . $mysql);
+
+\Illuminate\Support\Facades\DB::$grammar = 'pgsql';
+$pgsql = $built['rows']->toSql();
+assert(str_contains($pgsql, '"todos"') && str_contains($pgsql, '"title"'), 'Postgres grammar quotes with double quotes, got ' . $pgsql);
 
 /* ---- repeater/nested-form values: JSON text on write, decoded on read ---- */
 

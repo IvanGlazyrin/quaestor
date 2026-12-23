@@ -17,7 +17,7 @@ implements the same `spec/inertia-contract.ts` as the Go adapter.
 | `SchemaLoader`            | load `admin/resources/*.yaml`, validate + normalize, build navigation   |
 | `AdminController`         | index / create / edit / store / update / destroy / bulk delete / upload |
 | `PermissionMiddleware`    | string-permission checks per action                                     |
-| `QueryBuilder`            | whitelisted, parameterized queries                                      |
+| `QueryBuilder`            | whitelisted, parameterized queries through Laravel's query builder     |
 | `Validation`              | Laravel-style rules from YAML                                           |
 | `AdminInstallCommand`     | scaffold resources / publish UI + views                                 |
 | `QuaestorServiceProvider` | package registration (config + views + routes + publish tags + assets)  |
@@ -98,9 +98,12 @@ $res = $this->resource($resource);
 // perPage capped at 500 and page kept >= 1.
 $q = QueryBuilder::parseListQuery($res, is_array($r->query()) ? $r->query() : []);
 
+// Reads go through the Laravel query builder: the driver grammar quotes
+// identifiers (MySQL backticks, Postgres/SQLite double quotes), values are
+// bindings, and only schema columns are selected (never SELECT *).
 $built = QueryBuilder::select($res, $q);
-$records = DB::select($built['sql'], $built['bindings']);
-$total = (int) (DB::selectOne($built['countSql'], $built['countBindings'])->{'count'} ?? 0);
+$records = $built['rows']->get();
+$total = (int) $built['count']->count();
 
 return Inertia::render('ResourceIndex', [
     'resource' => $res,
@@ -121,6 +124,13 @@ return Inertia::render('ResourceIndex', [
     // canView = view && modelView; canCreate/canUpdate/canDelete = manage && model*
 ]);
 ```
+
+The selected columns are exactly the schema's: `id`, `list.columns` and form
+fields (dotted relation names, `section`/`partial` widgets and invalid
+identifiers are skipped). A table column the schema does not describe -
+`password`, `remember_token`, `api_token` - never reaches the Inertia props,
+which matters because Eloquent's `$hidden` does not apply to query-builder
+rows.
 
 ## Root view and assets
 

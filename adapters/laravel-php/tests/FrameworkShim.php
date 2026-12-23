@@ -88,6 +88,15 @@ namespace Illuminate\Support\Facades {
             /** @var list<array{table:string,wheres:list<array{0:string,1:string,2:mixed}>}> Recorded exists() queries. */
             public static array $queries = [];
 
+            /** @var list<array> States of query builders executed through get()/first()/count(). */
+            public static array $tableQueries = [];
+
+            /** @var list<int> Results returned by successive count() calls. */
+            public static array $countResults = [];
+
+            /** Driver grammar emulated by DBTable::toSql(): 'mysql' or 'pgsql'. */
+            public static string $grammar = 'pgsql';
+
             public static function select(string $sql, array $bindings = []): array
             {
                 return array_shift(self::$selectRows) ?? [];
@@ -105,24 +114,60 @@ namespace Illuminate\Support\Facades {
             }
         }
 
-        /** Minimal query builder recording insert/update/delete/exists calls. */
+        /**
+         * Minimal query builder: records the call chain, projects scripted rows
+         * onto the selected columns (a test row carrying a secret column must
+         * not leak it past select()) and renders pseudo SQL with driver-style
+         * identifier quoting for grammar assertions.
+         */
         class DBTable
         {
-            /** @var list<array{0:string,1:string,2:mixed}> */
+            /** @var list<string> */
+            private array $columns = [];
+
+            /** @var list<array> */
             private array $wheres = [];
+
+            /** @var list<array{0:string,1:string}> */
+            private array $orders = [];
+
+            private ?int $limit = null;
+
+            private ?int $offset = null;
 
             public function __construct(public string $table)
             {
             }
 
-            public function where($column, $operator = null, $value = null): static
+            public function select($columns = ['*']): static
+            {
+                $this->columns = array_values((array) $columns);
+                return $this;
+            }
+
+            public function where($column, $operator = null, $value = null, $boolean = 'and'): static
+            {
+                if ($column instanceof \Closure) {
+                    $nested = new self($this->table);
+                    $column($nested);
+                    $this->wheres[] = ['boolean' => $boolean, 'nested' => $nested->wheres];
+                    return $this;
+                }
+                if (func_num_args() === 2) {
+                    $value = $operator;
+                    $operator = '=';
+                }
+                $this->wheres[] = ['boolean' => $boolean, 'column' => (string) $column, 'operator' => (string) $operator, 'value' => $value];
+                return $this;
+            }
+
+            public function orWhere($column, $operator = null, $value = null): static
             {
                 if (func_num_args() === 2) {
                     $value = $operator;
                     $operator = '=';
                 }
-                $this->wheres[] = [$column, $operator, $value];
-                return $this;
+                return $this->where($column, $operator, $value, 'or');
             }
 
             public function whereIn($column, array $values): static
@@ -130,9 +175,51 @@ namespace Illuminate\Support\Facades {
                 return $this;
             }
 
+            public function orderBy($column, $direction = 'asc'): static
+            {
+                $this->orders[] = [(string) $column, strtolower((string) $direction) === 'desc' ? 'desc' : 'asc'];
+                return $this;
+            }
+
+            public function offset($value): static
+            {
+                $this->offset = (int) $value;
+                return $this;
+            }
+
+            public function limit($value): static
+            {
+                $this->limit = (int) $value;
+                return $this;
+            }
+
+            public function get(): array
+            {
+                $this->record();
+                return array_map(fn ($row) => $this->project($row), array_shift(DB::$selectRows) ?? []);
+            }
+
+            public function first()
+            {
+                $saved = $this->limit;
+                $this->limit = 1; // first() adds limit 1, like Laravel
+                $this->record();
+                $this->limit = $saved;
+                $row = array_shift(DB::$selectOneRows);
+                return $row === null ? null : $this->project($row);
+            }
+
+            public function count(): int
+            {
+                $state = $this->state();
+                $state['aggregate'] = 'count';
+                DB::$tableQueries[] = $state;
+                return (int) (array_shift(DB::$countResults) ?? 0);
+            }
+
             public function exists(): bool
             {
-                DB::$queries[] = ['table' => $this->table, 'wheres' => $this->wheres];
+                DB::$queries[] = ['table' => $this->table, 'wheres' => $this->basicWheres($this->wheres)];
                 return array_shift(DB::$existsResults) ?? false;
             }
 
@@ -152,6 +239,89 @@ namespace Illuminate\Support\Facades {
             {
                 DB::$writes[] = ['table' => $this->table, 'op' => 'delete', 'values' => []];
                 return 1;
+            }
+
+            /** The recorded call chain, for assertions. */
+            public function state(): array
+            {
+                return [
+                    'table' => $this->table,
+                    'columns' => $this->columns,
+                    'wheres' => $this->wheres,
+                    'orders' => $this->orders,
+                    'limit' => $this->limit,
+                    'offset' => $this->offset,
+                    'aggregate' => null,
+                ];
+            }
+
+            /** Pseudo SQL with driver-style identifier quoting (MySQL vs Postgres). */
+            public function toSql(): string
+            {
+                $quote = DB::$grammar === 'mysql'
+                    ? fn (string $id): string => '`' . str_replace('`', '``', $id) . '`'
+                    : fn (string $id): string => '"' . str_replace('"', '""', $id) . '"';
+                $columns = $this->columns === [] ? ['*'] : $this->columns;
+                $sql = 'select ' . implode(', ', array_map(fn ($c) => $c === '*' ? '*' : $quote($c), $columns)) . ' from ' . $quote($this->table);
+                if ($this->wheres !== []) {
+                    $sql .= ' where ' . $this->renderWheres($this->wheres, $quote);
+                }
+                if ($this->orders !== []) {
+                    $sql .= ' order by ' . implode(', ', array_map(fn ($o) => $quote($o[0]) . ' ' . $o[1], $this->orders));
+                }
+                if ($this->limit !== null) {
+                    $sql .= ' limit ' . $this->limit;
+                }
+                if ($this->offset !== null) {
+                    $sql .= ' offset ' . $this->offset;
+                }
+                return $sql;
+            }
+
+            private function record(): void
+            {
+                DB::$tableQueries[] = $this->state();
+            }
+
+            private function project($row)
+            {
+                if ($this->columns === [] || $this->columns === ['*']) {
+                    return $row;
+                }
+                $data = (array) $row;
+                $out = [];
+                foreach ($this->columns as $column) {
+                    if (array_key_exists($column, $data)) {
+                        $out[$column] = $data[$column];
+                    }
+                }
+                return (object) $out;
+            }
+
+            private function renderWheres(array $wheres, callable $quote): string
+            {
+                $sql = '';
+                foreach ($wheres as $where) {
+                    $part = isset($where['nested'])
+                        ? '(' . $this->renderWheres($where['nested'], $quote) . ')'
+                        : $quote($where['column']) . ' ' . $where['operator'] . ' ?';
+                    $sql .= $sql === '' ? $part : ($where['boolean'] === 'or' ? ' or ' : ' and ') . $part;
+                }
+                return $sql;
+            }
+
+            /** @return list<array{0:string,1:string,2:mixed}> */
+            private function basicWheres(array $wheres): array
+            {
+                $out = [];
+                foreach ($wheres as $where) {
+                    if (isset($where['nested'])) {
+                        $out = array_merge($out, $this->basicWheres($where['nested']));
+                        continue;
+                    }
+                    $out[] = [$where['column'], $where['operator'], $where['value']];
+                }
+                return $out;
             }
         }
     }

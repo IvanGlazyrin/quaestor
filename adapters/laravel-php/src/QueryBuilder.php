@@ -2,6 +2,8 @@
 
 namespace Quaestor\LaravelPhp;
 
+use Illuminate\Support\Facades\DB;
+
 /** Whitelisted, parameterized query construction. No raw HTTP into SQL. */
 class QueryBuilder
 {
@@ -98,82 +100,129 @@ class QueryBuilder
         return ['page' => $page, 'perPage' => $perPage, 'sort' => $sort, 'dir' => $dir, 'search' => $search, 'filters' => $filters];
     }
 
-    private static function quote(string $ident): string
+    /**
+     * Columns a read may return: the identity column, everything the list
+     * renders and every top-level form field. A table column the schema does
+     * not describe (password, remember_token, api_token, ...) is never
+     * selected, so it cannot leak into the Inertia props - Eloquent's
+     * `$hidden` does not apply to query-builder rows.
+     *
+     * Dotted names (relations), layout widgets (section/partial) and invalid
+     * identifiers are not columns and are skipped.
+     *
+     * @return list<string>
+     */
+    public static function selectColumns(array $res): array
     {
-        // MySQL/Postgres both accept double quotes; validated identifier
-        return '"' . $ident . '"';
+        $cols = ['id' => true];
+        foreach ($res['list']['columns'] ?? [] as $column) {
+            $name = is_array($column) ? ($column['name'] ?? null) : $column;
+            if (is_string($name) && self::isValidIdentifier($name)) {
+                $cols[$name] = true;
+            }
+        }
+        foreach (self::flattenFields($res['form'] ?? null) as $name => $field) {
+            $name = (string) $name;
+            if (! self::isValidIdentifier($name)) continue;
+            if (is_array($field) && in_array($field['type'] ?? 'text', ['section', 'partial'], true)) continue;
+            $cols[$name] = true;
+        }
+        return array_keys($cols);
     }
 
-    /** @param array $res @param array $q ['page','perPage','sort','dir','search','filters'] */
+    /**
+     * The list query as Laravel query builders: `rows` for the page (sort,
+     * limit and offset applied) and `count` for the total (filters only).
+     * The driver grammar quotes identifiers (MySQL backticks, Postgres and
+     * SQLite double quotes), so nothing is quoted by hand; values are always
+     * bindings. Table, selected columns, searchable/filter/sort names are
+     * whitelisted.
+     *
+     * @param array $res normalized resource schema
+     * @param array $q ['page','perPage','sort','dir','search','filters']
+     * @return array{rows:object,count:object}
+     */
     public static function select(array $res, array $q): array
     {
-        $table = self::quote($res['table']);
-        $where = [];
-        $bindings = [];
+        $table = $res['table'] ?? '';
+        if (! is_string($table) || ! self::isValidIdentifier($table)) {
+            throw new \InvalidArgumentException('Invalid table identifier.');
+        }
 
-        $searchable = array_values(array_filter(array_merge(
-            $res['list']['searchable'] ?? [],
-            array_column(array_filter($res['list']['columns'] ?? [], fn ($c) => ($c['searchable'] ?? false) && !str_contains($c['name'], '.')), 'name')
-        ), fn ($s) => self::isValidIdentifier($s)));
+        $query = DB::table($table)->select(self::selectColumns($res));
 
-        // Untrusted values: scalar() drops arrays before they reach string/SQL
-        // contexts (direct callers may bypass parseListQuery).
-        $search = trim((string) (self::scalar($q['search'] ?? null) ?? ''));
-        if ($search !== '' && $searchable) {
-            $ors = [];
-            foreach ($searchable as $f) {
-                $ors[] = $table . '.' . self::quote($f) . ' LIKE ?';
-                $bindings[] = '%' . $search . '%';
+        // Searchable columns: the declared list plus list columns marked
+        // searchable. Dotted names are relations, not columns, and every name
+        // must be a plain identifier.
+        $columnSearchable = [];
+        foreach ($res['list']['columns'] ?? [] as $c) {
+            $name = is_array($c) ? ($c['name'] ?? null) : $c;
+            if (is_string($name) && ! str_contains($name, '.') && ($c['searchable'] ?? false)) {
+                $columnSearchable[] = $name;
             }
-            $where[] = '(' . implode(' OR ', $ors) . ')';
+        }
+        $searchable = array_values(array_unique(array_filter(
+            array_merge((array) ($res['list']['searchable'] ?? []), $columnSearchable),
+            fn ($s) => is_string($s) && self::isValidIdentifier($s)
+        )));
+
+        // Untrusted values: scalar() drops arrays before they reach the query
+        // builder (direct callers may bypass parseListQuery).
+        $search = trim((string) (self::scalar($q['search'] ?? null) ?? ''));
+        if ($search !== '' && $searchable !== []) {
+            $query->where(function ($nested) use ($searchable, $search) {
+                foreach ($searchable as $i => $field) {
+                    if ($i === 0) {
+                        $nested->where($field, 'like', '%' . $search . '%');
+                    } else {
+                        $nested->orWhere($field, 'like', '%' . $search . '%');
+                    }
+                }
+            });
         }
 
         $allowedFilters = [];
-        foreach ($res['list']['filters'] ?? [] as $f) $allowedFilters[$f['name']] = $f;
+        foreach ($res['list']['filters'] ?? [] as $f) {
+            if (is_array($f) && isset($f['name'])) $allowedFilters[$f['name']] = $f;
+        }
 
         foreach (is_array($q['filters'] ?? null) ? $q['filters'] : [] as $name => $value) {
-            if (!is_string($name) || !isset($allowedFilters[$name]) || !self::isValidIdentifier($name)) continue;
+            if (! is_string($name) || ! isset($allowedFilters[$name]) || ! self::isValidIdentifier($name)) continue;
             $value = is_bool($value) ? ($value ? '1' : '0') : self::scalar($value);
             if ($value === null || $value === '') continue;
-            $f = $allowedFilters[$name];
-            $col = $table . '.' . self::quote($name);
-            if (($f['type'] ?? '') === 'checkbox' || ($f['type'] ?? '') === 'switch') {
-                $where[] = "$col = ?"; $bindings[] = filter_var($value, FILTER_VALIDATE_BOOLEAN);
-            } elseif (($f['type'] ?? '') === 'text') {
-                $where[] = "$col LIKE ?"; $bindings[] = '%' . $value . '%';
+            $type = $allowedFilters[$name]['type'] ?? '';
+            if ($type === 'checkbox' || $type === 'switch') {
+                $query->where($name, '=', filter_var($value, FILTER_VALIDATE_BOOLEAN));
+            } elseif ($type === 'text') {
+                $query->where($name, 'like', '%' . $value . '%');
             } else {
-                $where[] = "$col = ?"; $bindings[] = $value;
+                $query->where($name, '=', $value);
             }
         }
 
-        $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
+        // The total shares the filters but not the ordering or the page window.
+        $count = clone $query;
 
-        // order by whitelisted sortable
-        $orderSql = '';
+        // Order by a whitelisted sortable column, else the schema default.
         $sort = self::scalar($q['sort'] ?? null);
         $sort = is_string($sort) ? $sort : '';
         if ($sort !== '' && self::isValidIdentifier($sort) && self::isSortable($res, $sort)) {
-            $dir = strtolower((string) (self::scalar($q['dir'] ?? null) ?? 'asc')) === 'desc' ? 'DESC' : 'ASC';
-            $orderSql = ' ORDER BY ' . $table . '.' . self::quote($sort) . " $dir";
-        } elseif (($res['list']['defaultSort']['field'] ?? null) && self::isValidIdentifier($res['list']['defaultSort']['field']) && self::isSortable($res, $res['list']['defaultSort']['field'])) {
-            $dir = strtolower($res['list']['defaultSort']['dir'] ?? 'asc') === 'desc' ? 'DESC' : 'ASC';
-            $orderSql = ' ORDER BY ' . $table . '.' . self::quote($res['list']['defaultSort']['field']) . " $dir";
+            $dir = strtolower((string) (self::scalar($q['dir'] ?? null) ?? 'asc')) === 'desc' ? 'desc' : 'asc';
+            $query->orderBy($sort, $dir);
+        } else {
+            $defaultSort = $res['list']['defaultSort']['field'] ?? null;
+            if (is_string($defaultSort) && self::isValidIdentifier($defaultSort) && self::isSortable($res, $defaultSort)) {
+                $defaultDir = strtolower((string) ($res['list']['defaultSort']['dir'] ?? 'asc')) === 'desc' ? 'desc' : 'asc';
+                $query->orderBy($defaultSort, $defaultDir);
+            }
         }
 
         $perPage = max(1, min(self::MAX_PER_PAGE, self::intValue($q['perPage'] ?? null, 15)));
         // Capped page: the offset stays an int even for out-of-range input.
         $page = max(1, min(self::MAX_PAGE, self::intValue($q['page'] ?? null, 1)));
-        $offset = ($page - 1) * $perPage;
+        $query->offset(($page - 1) * $perPage)->limit($perPage);
 
-        $sql = "SELECT $table.* FROM $table$whereSql$orderSql LIMIT ? OFFSET ?";
-        $countSql = "SELECT COUNT(*) FROM $table$whereSql";
-
-        return [
-            'sql' => $sql,
-            'countSql' => $countSql,
-            'bindings' => array_merge($bindings, [$perPage, $offset]),
-            'countBindings' => $bindings,
-        ];
+        return ['rows' => $query, 'count' => $count];
     }
 
     public static function isSortable(array $res, string $field): bool

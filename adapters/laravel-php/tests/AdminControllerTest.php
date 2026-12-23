@@ -148,7 +148,7 @@ check($recorded['can']('todos.view') === false, 'without a Gate nothing is grant
 check($recorded['can']('todos.view') === true, 'a granted permission must stay visible');
 \Illuminate\Support\Facades\Gate::$abilities = [];
 
-/* ---- index(): the count query runs once, whatever the driver names it ---- */
+/* ---- index(): one count query through the query builder ---- */
 
 $listRequest = new class extends \Illuminate\Http\Request {
     public function query($key = null, $default = null)
@@ -157,18 +157,16 @@ $listRequest = new class extends \Illuminate\Http\Request {
     }
 };
 
-// MySQL/SQLite name the aggregate column COUNT(*), Postgres may alias it count.
-\Illuminate\Support\Facades\DB::$selectOneCalls = 0;
-\Illuminate\Support\Facades\DB::$selectOneRows = [(object) ['COUNT(*)' => 3]];
+\Illuminate\Support\Facades\DB::$tableQueries = [];
+\Illuminate\Support\Facades\DB::$countResults = [3];
 $props = $withLoader->index($listRequest, 'todos');
-check(\Illuminate\Support\Facades\DB::$selectOneCalls === 1, 'the count query must run exactly once, ran ' . \Illuminate\Support\Facades\DB::$selectOneCalls);
-check($props['records']['total'] === 3, 'the total comes from the first count column');
-
-\Illuminate\Support\Facades\DB::$selectOneCalls = 0;
-\Illuminate\Support\Facades\DB::$selectOneRows = [(object) ['count' => 7]];
-$props = $withLoader->index($listRequest, 'todos');
-check(\Illuminate\Support\Facades\DB::$selectOneCalls === 1, 'the count query must run exactly once with a count alias too');
-check($props['records']['total'] === 7, 'an aliased count column is read too');
+$countQueries = array_values(array_filter(\Illuminate\Support\Facades\DB::$tableQueries, fn ($query) => ($query['aggregate'] ?? null) === 'count'));
+check(count($countQueries) === 1, 'the count query must run exactly once, ran ' . count($countQueries));
+check($props['records']['total'] === 3, 'the total comes from the count query');
+check($countQueries[0]['table'] === 'todos', 'the count query targets the resource table');
+$pageQueries = array_values(array_filter(\Illuminate\Support\Facades\DB::$tableQueries, fn ($query) => ($query['aggregate'] ?? null) === null));
+check(count($pageQueries) === 1, 'the page query must run exactly once, ran ' . count($pageQueries));
+check($pageQueries[0]['limit'] === 15 && $pageQueries[0]['offset'] === 0, 'the page query applies the default pagination');
 
 /* ---- repeater columns: encoded on store/update, decoded on read ---- */
 
@@ -230,19 +228,50 @@ check(count(\Illuminate\Support\Facades\DB::$writes) === 1 && \Illuminate\Suppor
 $update = \Illuminate\Support\Facades\DB::$writes[0]['values'] ?? [];
 check(($update['blocks'] ?? null) === $blocksJson, 'update must JSON-encode the repeater, got ' . var_export($update['blocks'] ?? null, true));
 
-// edit(): the form record carries the decoded array, not the JSON text.
-\Illuminate\Support\Facades\DB::$selectOneRows = [(object) ['id' => 3, 'title' => 'Landing', 'blocks' => $blocksJson]];
+// edit(): the form record carries the decoded array, not the JSON text -
+// and only columns the schema describes: a table column outside the schema
+// (password, remember_token, ...) never reaches the Inertia props.
+\Illuminate\Support\Facades\DB::$tableQueries = [];
+\Illuminate\Support\Facades\DB::$selectOneRows = [(object) [
+    'id' => 3,
+    'title' => 'Landing',
+    'blocks' => $blocksJson,
+    'notes' => '[]',
+    'password' => 'secret-hash',
+    'remember_token' => 'secret-token',
+]];
 $props = $pages->edit($listRequest, 'pages', '3');
 check(is_array($props['record']['blocks'] ?? null), 'edit must decode the repeater record, got ' . get_debug_type($props['record']['blocks'] ?? null));
 check(($props['record']['blocks'][0]['type'] ?? null) === 'hero', 'edit keeps the row values');
+check(! array_key_exists('password', $props['record']), 'edit props must not carry an undescribed column');
+check(! array_key_exists('remember_token', $props['record']), 'edit props must not carry a token column');
+$editQuery = \Illuminate\Support\Facades\DB::$tableQueries[0] ?? [];
+$schemaColumns = \Quaestor\LaravelPhp\QueryBuilder::selectColumns($pagesLoader->get('pages'));
+check($editQuery['table'] === 'pages', 'edit targets the resource table');
+check($editQuery['columns'] === $schemaColumns, 'edit selects exactly the schema columns');
+check(! in_array('password', $editQuery['columns'], true), 'the edit query never selects a secret column');
+check($editQuery['wheres'] === [['boolean' => 'and', 'column' => 'id', 'operator' => '=', 'value' => '3']], 'edit binds the id');
+check($editQuery['limit'] === 1, 'edit reads one row');
 
 // index(): list rows are decoded for repeater columns too, including a
-// repeater declared only as a list column.
-\Illuminate\Support\Facades\DB::$selectRows = [[(object) ['id' => 3, 'title' => 'Landing', 'blocks' => $blocksJson, 'notes' => '[{"a":1}]']]];
-\Illuminate\Support\Facades\DB::$selectOneRows = [(object) ['COUNT(*)' => 1]];
+// repeater declared only as a list column; secret columns stay out of props.
+\Illuminate\Support\Facades\DB::$tableQueries = [];
+\Illuminate\Support\Facades\DB::$selectRows = [[(object) [
+    'id' => 3,
+    'title' => 'Landing',
+    'blocks' => $blocksJson,
+    'notes' => '[{"a":1}]',
+    'password' => 'secret-hash',
+]]];
+\Illuminate\Support\Facades\DB::$countResults = [1];
 $props = $pages->index($listRequest, 'pages');
 check(is_array($props['records']['data'][0]['blocks'] ?? null), 'index must decode repeater list values, got ' . get_debug_type($props['records']['data'][0]['blocks'] ?? null));
 check(is_array($props['records']['data'][0]['notes'] ?? null), 'index must decode list-only repeater values, got ' . get_debug_type($props['records']['data'][0]['notes'] ?? null));
+check(! array_key_exists('password', $props['records']['data'][0]), 'index props must not carry an undescribed column');
+$listQuery = \Illuminate\Support\Facades\DB::$tableQueries[0] ?? [];
+check($listQuery['columns'] === $schemaColumns, 'index selects exactly the schema columns');
+check(! in_array('*', $listQuery['columns'], true), 'index never selects *');
+check($listQuery['limit'] === 15 && $listQuery['offset'] === 0, 'index applies pagination');
 
 checkSummary();
 

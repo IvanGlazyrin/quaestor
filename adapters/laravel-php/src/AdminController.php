@@ -55,13 +55,11 @@ class AdminController
         $raw = $r->query();
         $q = QueryBuilder::parseListQuery($res, is_array($raw) ? $raw : []);
 
+        // The Laravel query builder owns SQL generation: the driver grammar
+        // quotes identifiers and values stay bindings.
         $built = QueryBuilder::select($res, $q);
-        $records = DB::select($built['sql'], $built['bindings']);
-        // One COUNT query: the aggregate column is unnamed in the SQL, so the
-        // driver names it (count, COUNT(*), ...). Read the first column value
-        // instead of probing names and re-running the query.
-        $count = (array) (DB::selectOne($built['countSql'], $built['countBindings']) ?? []);
-        $total = (int) ($count[array_key_first($count)] ?? 0);
+        $records = $built['rows']->get();
+        $total = (int) $built['count']->count();
 
         $perPage = $q['perPage'];
         // Repeater/nested-form columns come back as JSON text; decode them so
@@ -101,8 +99,13 @@ class AdminController
     public function edit(Request $r, string $resource, string $id)
     {
         $res = $this->resource($resource);
-        $table = $res['table']; // validated identifier
-        $record = QueryBuilder::decodeRecord($res, (array) (DB::selectOne("SELECT * FROM \"$table\" WHERE id = ? LIMIT 1", [$id]) ?? []));
+        // Only schema columns: a table column the schema does not describe
+        // (password, remember_token, ...) never reaches the form props.
+        $record = DB::table($res['table'])
+            ->select(QueryBuilder::selectColumns($res))
+            ->where('id', $id)
+            ->first();
+        $record = QueryBuilder::decodeRecord($res, (array) ($record ?? []));
         return Inertia::render('ResourceForm', $this->shared($this->formProps($r, $res, $record, 'edit', $this->baseUrl() . '/' . $res['resource'] . '/' . $id, 'put')));
     }
 

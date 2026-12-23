@@ -12,7 +12,7 @@ implementation; this adapter covers a subset of it.
 | `SchemaLoader`            | Load `admin/resources/*.yaml`, normalize October aliases, cache (dev mode re-scans), build navigation                                      |
 | `AdminController`         | `index` / `create` / `edit` / `store` / `update` / `destroy` / `bulkDelete` / `upload`, rendering Inertia `ResourceIndex` / `ResourceForm` |
 | `PermissionMiddleware`    | Per-action string permission keys checked through Laravel's `Gate`                                                                         |
-| `QueryBuilder`            | Whitelisted, parameterized list queries; write columns come from form fields minus read-only/disabled ones                                 |
+| `QueryBuilder`            | Whitelisted list reads through Laravel's query builder (driver-quoted identifiers, schema columns only, no `SELECT *`), parameterized filters/sorts; write columns from form fields minus read-only/disabled ones |
 | `Validation`              | Server-side subset of Laravel-style `rules` (`required`, `max`, `min`, `numeric`, `integer`, `boolean`, `email`, `in`, `not_in`)           |
 | `AdminInstallCommand`     | `admin:install`: publish the UI tag and root view, scaffold `admin/resources/todos.yaml`                                                   |
 | `QuaestorServiceProvider` | Package registration (config, views, routes, publish tags, asset route, Inertia root view/share)                                           |
@@ -161,6 +161,14 @@ messages are read from the shared `flash` prop: the adapter redirects with
 `->with('success', ...)`, so the host app's `HandleInertiaRequests` middleware
 must share `flash` (`success` / `error`) from the session or save/delete
 messages never reach the UI.
+
+List and edit reads select only the columns the schema describes - `id`,
+`list.columns` and form fields. A table column the schema does not mention
+(`password`, `remember_token`, `api_token`, ...) never reaches the props:
+Eloquent-style `$hidden` does not apply to the query builder, so the column
+whitelist is the protection. Reads go through `DB::table()`, so the database
+driver's grammar quotes identifiers (MySQL backticks, Postgres/SQLite double
+quotes) and filter/search values stay bindings.
 
 ## Tests
 
