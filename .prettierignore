@@ -1,7 +1,11 @@
 # Build outputs and generated bundles
 **/dist
+**/vendor
 docs-site/public
 docs-site/.vitepress/dist
+
+# Rust build output
+target
 
 # Generated / embedded assets
 **/*_generated_*

@@ -10,6 +10,7 @@ export default defineConfig([
   // Build outputs, generated code, vendored bundles and local scratch dirs are not linted.
   globalIgnores([
     "**/node_modules/**",
+    "**/vendor/**",
     "**/dist/**",
     "docs-site/public/**",
     "docs-site/.vitepress/dist/**",
