@@ -21,6 +21,11 @@ icon: list
 permissions:
   view: todos.view
   manage: todos.manage
+  modelCreate: todos.create
+  modelUpdate: todos.update
+  modelDelete: todos.delete
+customMessages:
+  flashCreate: "Todo created."
 navigation:
   group: Content
   order: 10
@@ -38,6 +43,9 @@ form:
   fields:
     title: { label: Title, type: text, rules: "required|max:255" }
     done: { label: Done, type: switch, default: false }
+    slug: { label: Slug, type: text, rules: "required|max:10" }
+    secret: { label: Secret, type: password }
+    created_by: { label: Created by, type: text, readonly: true }
 "#;
 
 struct Fixture {
@@ -90,16 +98,24 @@ async fn fixture(permissions: &[&str]) -> Fixture {
     let manager = app.resolve::<DatabaseManager>().await;
     let connection = manager.default_connection().expect("default connection");
     connection
-        .query("CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT, done BOOLEAN)")
+        .query(
+            "CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT, done BOOLEAN, slug TEXT, secret TEXT, created_by TEXT)",
+        )
         .statement()
         .await
         .expect("create table");
-    for (id, title, done) in [(1_i64, "alpha", 0_i64), (2, "beta", 1)] {
+    for (id, title, done, slug, secret, created_by) in [
+        (1_i64, "alpha", 0_i64, "a", "hunter2", "system"),
+        (2, "beta", 1, "b", "hunter2", "system"),
+    ] {
         connection
-            .query("INSERT INTO todos (id, title, done) VALUES (?, ?, ?)")
+            .query("INSERT INTO todos (id, title, done, slug, secret, created_by) VALUES (?, ?, ?, ?, ?, ?)")
             .bind(id)
             .bind(title)
             .bind(done)
+            .bind(slug)
+            .bind(secret)
+            .bind(created_by)
             .insert()
             .await
             .expect("insert row");
@@ -219,6 +235,196 @@ async fn unknown_resource_and_missing_record_are_404() {
         .app
         .get("/admin/todos/not-a-number/edit")
         .header("X-Inertia", "true")
+        .await
+        .assert_not_found();
+}
+
+/// One row from a raw SQL query, for asserting what a write really stored.
+async fn db_row(fixture: &Fixture, sql: &str) -> laravel::db::Row {
+    let manager = fixture.app.resolve::<DatabaseManager>().await;
+    let connection = manager.default_connection().expect("default connection");
+    connection
+        .query(laravel::db::AssertSqlSafe(sql.to_owned()))
+        .select_one()
+        .await
+        .expect("query")
+        .expect("one row")
+}
+
+fn text(row: &laravel::db::Row, column: &str) -> Option<String> {
+    row.try_get::<Option<String>>(column).expect("decode")
+}
+
+#[tokio::test]
+async fn store_creates_a_record_and_redirects_with_a_flash_message() {
+    let fixture = fixture(&["todos.manage", "todos.create"]).await;
+    let response = fixture
+        .app
+        .post("/admin/todos")
+        .form(serde_json::json!({ "title": "gamma", "slug": "g", "done": "1" }))
+        .await;
+    response.assert_status(303);
+    response.assert_redirect_to("/admin/todos");
+
+    let row = db_row(
+        &fixture,
+        "SELECT title, slug, done FROM todos WHERE title = 'gamma'",
+    )
+    .await;
+    assert_eq!(text(&row, "title").as_deref(), Some("gamma"));
+    assert_eq!(text(&row, "slug").as_deref(), Some("g"));
+
+    // The flash message rides the session to the next page, where the UI reads it.
+    let page = fixture
+        .app
+        .get("/admin/todos")
+        .header("X-Inertia", "true")
+        .with_cookies_from(&response)
+        .await;
+    page.assert_ok();
+    assert_eq!(page.json()["flash"]["success"], "Todo created.");
+}
+
+#[tokio::test]
+async fn store_rejects_invalid_input_with_422_errors() {
+    let fixture = fixture(&["todos.manage", "todos.create"]).await;
+    let response = fixture
+        .app
+        .post("/admin/todos")
+        .header("X-Inertia", "true")
+        .form(serde_json::json!({ "title": "", "slug": "way-too-long-slug" }))
+        .await;
+    response.assert_status(422);
+    let errors = &response.json()["errors"];
+    assert!(errors["title"].as_str().is_some_and(|m| !m.is_empty()));
+    assert!(errors["slug"].as_str().is_some_and(|m| !m.is_empty()));
+
+    let count = db_row(&fixture, "SELECT COUNT(*) AS n FROM todos").await;
+    assert_eq!(
+        count.try_get::<Option<i64>>("n").unwrap(),
+        Some(2),
+        "nothing was inserted"
+    );
+}
+
+#[tokio::test]
+async fn store_requires_the_model_create_permission() {
+    let fixture = fixture(&["todos.manage"]).await;
+    fixture
+        .app
+        .post("/admin/todos")
+        .header("X-Inertia", "true")
+        .form(serde_json::json!({ "title": "gamma", "slug": "g" }))
+        .await
+        .assert_forbidden();
+}
+
+#[tokio::test]
+async fn update_changes_a_record_and_keeps_unwritable_columns() {
+    let fixture = fixture(&["todos.manage", "todos.update"]).await;
+    let response = fixture
+        .app
+        .put("/admin/todos/1")
+        .form(serde_json::json!({
+            "title": "alpha-2",
+            "slug": "a2",
+            "secret": "",
+            "created_by": "hacker",
+        }))
+        .await;
+    response.assert_status(303);
+    response.assert_redirect_to("/admin/todos");
+
+    let row = db_row(
+        &fixture,
+        "SELECT title, secret, created_by FROM todos WHERE id = 1",
+    )
+    .await;
+    assert_eq!(text(&row, "title").as_deref(), Some("alpha-2"));
+    assert_eq!(
+        text(&row, "secret").as_deref(),
+        Some("hunter2"),
+        "an untouched password widget must not erase the stored secret"
+    );
+    assert_eq!(
+        text(&row, "created_by").as_deref(),
+        Some("system"),
+        "a read-only field is never written from request data"
+    );
+
+    // A deliberate password value is written.
+    fixture
+        .app
+        .put("/admin/todos/1")
+        .form(serde_json::json!({ "title": "alpha-2", "slug": "a2", "secret": "new-secret" }))
+        .await
+        .assert_status(303);
+    let row = db_row(&fixture, "SELECT secret FROM todos WHERE id = 1").await;
+    assert_eq!(text(&row, "secret").as_deref(), Some("new-secret"));
+}
+
+#[tokio::test]
+async fn update_requires_the_model_update_permission_and_an_existing_record() {
+    let allowed = fixture(&["todos.manage", "todos.update"]).await;
+    allowed
+        .app
+        .put("/admin/todos/99")
+        .header("X-Inertia", "true")
+        .form(serde_json::json!({ "title": "x", "slug": "x" }))
+        .await
+        .assert_not_found();
+    allowed
+        .app
+        .patch("/admin/todos/not-a-number")
+        .header("X-Inertia", "true")
+        .form(serde_json::json!({ "title": "x", "slug": "x" }))
+        .await
+        .assert_not_found();
+
+    let restricted = fixture(&["todos.manage"]).await;
+    restricted
+        .app
+        .put("/admin/todos/1")
+        .header("X-Inertia", "true")
+        .form(serde_json::json!({ "title": "x", "slug": "x" }))
+        .await
+        .assert_forbidden();
+}
+
+#[tokio::test]
+async fn destroy_deletes_a_record() {
+    let allowed = fixture(&["todos.manage", "todos.delete"]).await;
+    let response = allowed.app.delete("/admin/todos/2").await;
+    response.assert_status(303);
+    response.assert_redirect_to("/admin/todos");
+
+    let remaining = db_row(&allowed, "SELECT COUNT(*) AS n FROM todos").await;
+    assert_eq!(remaining.try_get::<Option<i64>>("n").unwrap(), Some(1));
+
+    allowed
+        .app
+        .delete("/admin/todos/2")
+        .header("X-Inertia", "true")
+        .await
+        .assert_not_found();
+
+    let restricted = fixture(&["todos.manage"]).await;
+    restricted
+        .app
+        .delete("/admin/todos/1")
+        .header("X-Inertia", "true")
+        .await
+        .assert_forbidden();
+}
+
+#[tokio::test]
+async fn writes_require_a_known_resource() {
+    let fixture = fixture(&["todos.manage", "todos.create"]).await;
+    fixture
+        .app
+        .post("/admin/nope")
+        .header("X-Inertia", "true")
+        .form(serde_json::json!({ "title": "x" }))
         .await
         .assert_not_found();
 }

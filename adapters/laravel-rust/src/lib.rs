@@ -1,9 +1,9 @@
 //! Laravel Rust adapter for Quaestor.
 //!
 //! Implements the adapter side of `spec/inertia-contract.ts`: it loads
-//! `admin/resources/*.yaml` schemas, lists and filters records through
-//! Laravel's query builder, and renders Inertia `ResourceIndex` /
-//! `ResourceForm` pages on a Laravel [`Router`].
+//! `admin/resources/*.yaml` schemas, lists, filters, creates, updates and
+//! deletes records through Laravel's query builder, and renders Inertia
+//! `ResourceIndex` / `ResourceForm` pages on a Laravel [`Router`].
 //!
 //! # Wiring
 //!
@@ -35,10 +35,19 @@
 //! }
 //! ```
 //!
-//! The adapter registers `GET /admin/{resource}`, `GET /admin/{resource}/create`
-//! and `GET /admin/{resource}/{id}/edit`, and shares `contractVersion`,
-//! `navigation`, `permissions`, `currentUrl` and `adminUrl` with every page
-//! through [`HandleInertiaRequests`].
+//! The adapter registers `GET /admin/{resource}`, `GET /admin/{resource}/create`,
+//! `GET /admin/{resource}/{id}/edit`, `POST /admin/{resource}`,
+//! `PUT|PATCH /admin/{resource}/{id}` and `DELETE /admin/{resource}/{id}`, and
+//! shares `contractVersion`, `navigation`, `permissions`, `currentUrl` and
+//! `adminUrl` with every page through [`HandleInertiaRequests`].
+//!
+//! Writes validate the submitted form against the resource's rule strings
+//! (the shared subset in `spec/rule-vectors.md`, plus `unique`/`exists` on the
+//! database), keep only whitelisted columns, answer `422` with an `errors`
+//! object when validation fails, and redirect `303` to the list with a flash
+//! message on success. `create`, `update` and `delete` are checked against the
+//! resource's permission keys (`modelCreate`/`modelUpdate`/`modelDelete`,
+//! falling back to `manage`).
 //!
 //! # Configuration
 //!
@@ -51,11 +60,13 @@
 //! | `QUAESTOR_PERMISSIONS` | Comma-separated granted permission keys | none |
 //! | `QUAESTOR_ASSET_VERSION` | Inertia asset version override | Vite manifest hash |
 
+pub mod form;
 pub mod handlers;
 pub mod middleware;
 pub mod props;
 pub mod query;
 pub mod schema;
+pub mod validation;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -68,6 +79,7 @@ use crate::middleware::HandleInertiaRequests;
 use crate::props::DEFAULT_ADMIN_URL;
 use crate::query::DEFAULT_PER_PAGE_CAP;
 
+pub use form::{SaveMode, flatten_fields, writable_values};
 pub use middleware::HandleInertiaRequests as InertiaMiddleware;
 pub use props::{
     CONTRACT_VERSION, FormPageProps, ListPageProps, NavigationGroup, NavigationItem, navigation,
@@ -81,6 +93,7 @@ pub use schema::{
     Column, FieldSchema, Filter, FormSchema, ListSchema, Navigation, Permissions, Resource,
     SchemaError, SchemaLoader, Sort, is_valid_identifier, validate_resource, walk_filters,
 };
+pub use validation::{Rule, parse_rules, validate_form, validate_value};
 
 /// Everything the adapter needs at request time: the schema loader, the admin
 /// base URL, the page-size cap and the granted permissions.
@@ -257,6 +270,42 @@ impl Admin {
                     move |Params((resource, id)): Params<(String, String)>| {
                         let admin = Arc::clone(&edit_admin);
                         async move { handlers::form(admin, resource, Some(id)).await }
+                    },
+                );
+
+                let store_admin = Arc::clone(&admin);
+                route.post(
+                    "/{resource}",
+                    move |Params(resource): Params<String>, request: Request| {
+                        let admin = Arc::clone(&store_admin);
+                        async move { handlers::store(admin, resource, request).await }
+                    },
+                );
+
+                let put_admin = Arc::clone(&admin);
+                route.put(
+                    "/{resource}/{id}",
+                    move |Params((resource, id)): Params<(String, String)>, request: Request| {
+                        let admin = Arc::clone(&put_admin);
+                        async move { handlers::update(admin, resource, id, request).await }
+                    },
+                );
+
+                let patch_admin = Arc::clone(&admin);
+                route.patch(
+                    "/{resource}/{id}",
+                    move |Params((resource, id)): Params<(String, String)>, request: Request| {
+                        let admin = Arc::clone(&patch_admin);
+                        async move { handlers::update(admin, resource, id, request).await }
+                    },
+                );
+
+                let delete_admin = Arc::clone(&admin);
+                route.delete(
+                    "/{resource}/{id}",
+                    move |Params((resource, id)): Params<(String, String)>| {
+                        let admin = Arc::clone(&delete_admin);
+                        async move { handlers::destroy(admin, resource, id).await }
                     },
                 );
             });

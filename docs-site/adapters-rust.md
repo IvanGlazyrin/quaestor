@@ -40,12 +40,14 @@ fn web(route: &mut Router) {
 }
 ```
 
-`Admin::routes` registers `GET /admin/{resource}`, `GET /admin/{resource}/create`
-and `GET /admin/{resource}/{id}/edit`, and attaches `HandleInertiaRequests` to
-them. Mount the route file in the `web` group (`routing.web(routes::web::routes)`)
-so sessions and CSRF protection are available, and provide the Inertia root view
-(`resources/views/app.html` with `{{ inertia }}`) plus the UI bundle and Vite
-manifest like any Laravel Rust Inertia application.
+`Admin::routes` registers `GET /admin/{resource}`, `GET /admin/{resource}/create`,
+`GET /admin/{resource}/{id}/edit`, `POST /admin/{resource}`,
+`PUT|PATCH /admin/{resource}/{id}` and `DELETE /admin/{resource}/{id}`, and
+attaches `HandleInertiaRequests` to them. Mount the route file in the `web`
+group (`routing.web(routes::web::routes)`) so sessions and CSRF protection are
+available, and provide the Inertia root view (`resources/views/app.html` with
+`{{ inertia }}`) plus the UI bundle and Vite manifest like any Laravel Rust
+Inertia application.
 
 Configuration comes from the environment or from the builder:
 
@@ -70,13 +72,28 @@ Configuration comes from the environment or from the builder:
 - List queries on Laravel's query builder: whitelisted sort/filters, bound
   values, `defaultSort`, capped `perPage`, count + page fetch, records decoded
   to JSON.
+- Write endpoints: `POST` store, `PUT|PATCH` update and `DELETE` destroy on the
+  query builder (`insert`/`update`/`delete` with `Values::set` and bound
+  parameters). Submitted data is validated against the field `rules` strings -
+  the shared subset from `spec/rule-vectors.md` (the Rust engine passes the
+  whole 198-vector fixture) plus `unique`/`exists` on the database - and only
+  whitelisted columns are written: read-only, disabled and display-only fields
+  never, and an empty password/hidden widget value is skipped so an untouched
+  input cannot erase a stored secret.
+- Validation failures answer `422` with `{ "errors": { field: message } }`; a
+  successful mutation answers `303` to the resource list with an Inertia flash
+  message (`laravel::inertia::flash`, overridable through
+  `customMessages.flashCreate`/`flashUpdate`/`flashDelete`).
 - String permission keys (`view`, `manage`, `modelCreate`, ...), with `*`
-  granting everything.
+  granting everything. Write routes enforce `create`/`update`/`delete`
+  (`modelCreate`/`modelUpdate`/`modelDelete`, falling back to `manage`) and
+  answer `403`; read routes still only report `can*` props.
 
 ## Not implemented yet
 
-Write endpoints, uploads, bulk actions, permission middleware, relation
-managers, the Builder, and UI asset embedding (the old `rust-embed` over a
-non-existent `ui/dist` was removed; serve the built UI from `public/`).
+Uploads, bulk actions, relation managers, the Builder, read-route permission
+enforcement, nested form validation, and UI asset embedding (the old
+`rust-embed` over a non-existent `ui/dist` was removed; serve the built UI from
+`public/`).
 
 The Go adapter remains the reference implementation.
