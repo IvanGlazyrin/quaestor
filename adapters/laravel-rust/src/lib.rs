@@ -1,286 +1,288 @@
-//! laravel-rust adapter for Quaestor.
+//! Laravel Rust adapter for Quaestor.
 //!
-//! Reads + validates `admin/resources/*.yaml`, builds whitelisted parameterized
-//! SQL, renders Inertia `ResourceIndex`/`ResourceForm`, embeds the prebuilt UI
-//! via `rust-embed`, enforces string permissions, supports `ExtendForm`/`ExtendList`.
-//! Nothing is stored in the DB for schemas; YAML is the single source of truth.
-//! NOTE: not compiled in this environment (no cargo); structurally mirrors `laravel-go`.
+//! Implements the adapter side of `spec/inertia-contract.ts`: it loads
+//! `admin/resources/*.yaml` schemas, lists and filters records through
+//! Laravel's query builder, and renders Inertia `ResourceIndex` /
+//! `ResourceForm` pages on a Laravel [`Router`].
+//!
+//! # Wiring
+//!
+//! Register the admin routes in a route file and let the adapter attach its
+//! Inertia middleware:
+//!
+//! ```no_run
+//! use laravel::prelude::*;
+//! use quaestor_laravel_rust::Admin;
+//!
+//! fn web(route: &mut Router) {
+//!     // Reads QUAESTOR_RESOURCE_PATH, QUAESTOR_DEV, QUAESTOR_ADMIN_URL...
+//!     Admin::from_env().routes(route);
+//! }
+//! ```
+//!
+//! Or build the configuration in code and keep it for tests:
+//!
+//! ```no_run
+//! use laravel::prelude::*;
+//! use quaestor_laravel_rust::{Admin, SchemaLoader};
+//!
+//! fn web(route: &mut Router) {
+//!     let admin = Admin::new(SchemaLoader::new("admin/resources", true))
+//!         .with_base_url("/admin")
+//!         .with_per_page_cap(100)
+//!         .with_permissions(["todos.view", "todos.manage"]);
+//!     admin.routes(route);
+//! }
+//! ```
+//!
+//! The adapter registers `GET /admin/{resource}`, `GET /admin/{resource}/create`
+//! and `GET /admin/{resource}/{id}/edit`, and shares `contractVersion`,
+//! `navigation`, `permissions`, `currentUrl` and `adminUrl` with every page
+//! through [`HandleInertiaRequests`].
+//!
+//! # Configuration
+//!
+//! | Variable | Meaning | Default |
+//! | --- | --- | --- |
+//! | `QUAESTOR_RESOURCE_PATH` | YAML resource directory | `admin/resources` |
+//! | `QUAESTOR_DEV` / `APP_DEBUG` | Re-scan schemas on every access | off |
+//! | `QUAESTOR_ADMIN_URL` | Admin base URL | `/admin` |
+//! | `QUAESTOR_PER_PAGE_CAP` | Maximum `perPage` | `500` |
+//! | `QUAESTOR_PERMISSIONS` | Comma-separated granted permission keys | none |
+//! | `QUAESTOR_ASSET_VERSION` | Inertia asset version override | Vite manifest hash |
 
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+pub mod handlers;
+pub mod middleware;
+pub mod props;
+pub mod query;
+pub mod schema;
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct Resource {
-    pub resource: String,
-    pub table: String,
-    pub label: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub icon: Option<String>,
-    #[serde(default)]
-    pub permissions: Permissions,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub list: Option<ListSchema>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub form: Option<FormSchema>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub navigation: Option<Navigation>,
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use laravel::http::Request;
+use laravel::inertia;
+use laravel::routing::{Params, Router};
+
+use crate::middleware::HandleInertiaRequests;
+use crate::props::DEFAULT_ADMIN_URL;
+use crate::query::DEFAULT_PER_PAGE_CAP;
+
+pub use middleware::HandleInertiaRequests as InertiaMiddleware;
+pub use props::{
+    CONTRACT_VERSION, FormPageProps, ListPageProps, NavigationGroup, NavigationItem, navigation,
+    permission_key,
+};
+pub use query::{
+    DEFAULT_PER_PAGE, ListQuery, PaginatedRecords, apply, count_rows, find, is_sortable, paginate,
+    searchable_fields,
+};
+pub use schema::{
+    Column, FieldSchema, Filter, FormSchema, ListSchema, Navigation, Permissions, Resource,
+    SchemaError, SchemaLoader, Sort, is_valid_identifier, validate_resource, walk_filters,
+};
+
+/// Everything the adapter needs at request time: the schema loader, the admin
+/// base URL, the page-size cap and the granted permissions.
+#[derive(Clone, Debug)]
+pub struct Admin {
+    loader: SchemaLoader,
+    base_url: String,
+    per_page_cap: u32,
+    permissions: Arc<[String]>,
+    asset_version: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct Permissions {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub view: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub manage: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct Navigation {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub group: Option<String>,
-    #[serde(default)]
-    pub order: i32,
-    #[serde(default)]
-    pub hidden: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct ListSchema {
-    #[serde(default, rename = "defaultSort", skip_serializing_if = "Option::is_none")]
-    pub default_sort: Option<Sort>,
-    #[serde(default, rename = "perPage")]
-    pub per_page: u32,
-    #[serde(default)]
-    pub searchable: Vec<String>,
-    #[serde(default)]
-    pub columns: Vec<Column>,
-    #[serde(default)]
-    pub filters: Vec<Filter>,
-    #[serde(default, rename = "bulkActions")]
-    pub bulk_actions: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Sort { pub field: String, pub dir: String }
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct Column {
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
-    pub col_type: Option<String>,
-    #[serde(default)]
-    pub sortable: bool,
-    #[serde(default)]
-    pub searchable: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Filter {
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    #[serde(default, rename = "type")]
-    pub filter_type: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
-    #[serde(default, rename = "labelField", skip_serializing_if = "Option::is_none")]
-    pub label_field: Option<String>,
-    #[serde(default, rename = "valueField", skip_serializing_if = "Option::is_none")]
-    pub value_field: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct FormSchema {
-    #[serde(default)]
-    pub fields: BTreeMap<String, FieldSchema>,
-    #[serde(default)]
-    pub tabs: BTreeMap<String, BTreeMap<String, FieldSchema>>,
-    #[serde(default, rename = "secondaryTabs")]
-    pub secondary_tabs: BTreeMap<String, BTreeMap<String, FieldSchema>>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct FieldSchema {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    #[serde(default, rename = "type")]
-    pub field_type: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub span: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rules: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default: Option<serde_json::Value>,
-}
-
-// ---- SchemaLoader ----
-pub struct SchemaLoader { dir: String, dev: bool }
-
-impl SchemaLoader {
-    pub fn new(dir: impl Into<String>, dev: bool) -> Self { Self { dir: dir.into(), dev } }
-
-    pub fn load(&self) -> Result<Vec<Resource>, SchemaError> {
-        let mut out = Vec::new();
-        let rd = std::fs::read_dir(&self.dir).map_err(|e| SchemaError::Io(e.to_string()))?;
-        for entry in rd.flatten() {
-            let p = entry.path();
-            let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-            if !(name.ends_with(".yaml") || name.ends_with(".yml")) { continue; }
-            let raw = std::fs::read_to_string(&p).map_err(|e| SchemaError::Io(e.to_string()))?;
-            let res: Resource = serde_yaml::from_str(&raw).map_err(|e| SchemaError::Parse(e.to_string()))?;
-            validate_resource(&res)?;
-            out.push(res);
-        }
-        out.sort_by(|a, b| a.resource.cmp(&b.resource));
-        Ok(out)
-    }
-
-    pub fn get(&self, name: &str) -> Result<Option<Resource>, SchemaError> {
-        // hot-reload in dev: re-scan each access
-        Ok(self.load()?.into_iter().find(|r| r.resource == name))
-    }
-
-    pub fn reload(&self) -> Result<Vec<Resource>, SchemaError> { self.load() }
-    pub fn is_dev(&self) -> bool { self.dev }
-}
-
-#[derive(Debug)]
-pub enum SchemaError { Io(String), Parse(String), Invalid(String) }
-impl std::fmt::Display for SchemaError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self { Self::Io(s) | Self::Parse(s) | Self::Invalid(s) => write!(f, "{s}") }
-    }
-}
-impl std::error::Error for SchemaError {}
-
-pub fn validate_resource(r: &Resource) -> Result<(), SchemaError> {
-    if r.resource.is_empty() || r.table.is_empty() || r.label.is_empty() {
-        return Err(SchemaError::Invalid("resource/table/label required".into()));
-    }
-    if !is_valid_identifier(&r.resource) || !is_valid_identifier(&r.table) {
-        return Err(SchemaError::Invalid("invalid identifier".into()));
-    }
-    Ok(())
-}
-
-// ---- whitelisted SQL ----
-pub fn is_valid_identifier(s: &str) -> bool {
-    let mut chars = s.chars();
-    match chars.next() {
-        Some(c) if c.is_ascii_alphabetic() || c == '_' => {}
-        _ => return false,
-    }
-    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-fn quote_ident(s: &str) -> String { format!("\"{s}\"") }
-
-#[derive(Default)]
-pub struct ListQuery {
-    pub page: u32,
-    pub per_page: u32,
-    pub sort: Option<String>,
-    pub dir: String,
-    pub search: Option<String>,
-    pub filters: BTreeMap<String, String>,
-}
-
-/// Build a parameterized SELECT; names whitelisted against schema, values bound.
-/// Returns (sql, count_sql, bindings, count_bindings). Placeholder `?`.
-pub fn build_select(res: &Resource, q: &ListQuery) -> (String, String, Vec<String>, Vec<String>) {
-    let table = quote_ident(&res.table);
-    let mut where_clauses = Vec::new();
-    let mut bindings: Vec<String> = Vec::new();
-
-    if let Some(search) = q.search.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        let mut fields: Vec<String> = res.list.as_ref().map(|l| l.searchable.clone()).unwrap_or_default();
-        if let Some(list) = &res.list {
-            for c in &list.columns {
-                if c.searchable && !c.name.contains('.') { fields.push(c.name.clone()); }
-            }
-        }
-        fields.retain(|f| is_valid_identifier(f));
-        fields.sort(); fields.dedup();
-        if !fields.is_empty() {
-            let ors: Vec<String> = fields.iter().map(|f| format!("{table}.{} LIKE ?", quote_ident(f))).collect();
-            where_clauses.push(format!("({})", ors.join(" OR ")));
-            for _ in &fields { bindings.push(format!("%{search}%")); }
+impl Admin {
+    /// Build an admin from an explicit schema loader, with defaults for the
+    /// rest (`/admin`, a `500`-row cap, no permissions, the Vite manifest hash
+    /// as asset version).
+    #[must_use]
+    pub fn new(loader: SchemaLoader) -> Self {
+        Self {
+            loader,
+            base_url: DEFAULT_ADMIN_URL.to_owned(),
+            per_page_cap: DEFAULT_PER_PAGE_CAP,
+            permissions: Arc::from(Vec::new()),
+            asset_version: None,
         }
     }
 
-    let allowed: BTreeMap<String, Filter> = res.list.as_ref()
-        .map(|l| l.filters.iter().map(|f| (f.name.clone(), f.clone())).collect())
-        .unwrap_or_default();
-    for (name, value) in &q.filters {
-        let Some(f) = allowed.get(name) else { continue };
-        if !is_valid_identifier(name) || value.is_empty() { continue; }
-        let col = format!("{table}.{}", quote_ident(name));
-        match f.filter_type.as_str() {
-            "checkbox" | "switch" => { where_clauses.push(format!("{col} = ?")); bindings.push(if value=="1"||value=="true"{"1".into()}else{"0".into()}); }
-            "text" => { where_clauses.push(format!("{col} LIKE ?")); bindings.push(format!("%{value}%")); }
-            _ => { where_clauses.push(format!("{col} = ?")); bindings.push(value.clone()); }
+    /// Build an admin from the environment, as the crate docs describe.
+    #[must_use]
+    pub fn from_env() -> Self {
+        let mut admin = Self::new(SchemaLoader::from_env());
+        if let Ok(url) = std::env::var("QUAESTOR_ADMIN_URL") {
+            admin.base_url = url;
+        }
+        if let Some(cap) = std::env::var("QUAESTOR_PER_PAGE_CAP")
+            .ok()
+            .and_then(|cap| cap.parse().ok())
+        {
+            admin.per_page_cap = cap;
+        }
+        if let Ok(permissions) = std::env::var("QUAESTOR_PERMISSIONS") {
+            admin.permissions = permissions
+                .split(',')
+                .map(str::trim)
+                .filter(|permission| !permission.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+                .into();
+        }
+        if let Ok(version) = std::env::var("QUAESTOR_ASSET_VERSION") {
+            admin.asset_version = Some(version);
+        }
+        admin
+    }
+
+    /// The schema loader shared by the routes and the Inertia middleware.
+    #[must_use]
+    pub fn loader(&self) -> &SchemaLoader {
+        &self.loader
+    }
+
+    /// The admin base URL, without a trailing slash.
+    #[must_use]
+    pub fn base_url(&self) -> &str {
+        self.base_url.trim_end_matches('/')
+    }
+
+    /// The maximum page size a list request may ask for.
+    #[must_use]
+    pub fn per_page_cap(&self) -> u32 {
+        self.per_page_cap
+    }
+
+    /// The permission keys granted to the current user.
+    #[must_use]
+    pub fn permissions(&self) -> &[String] {
+        &self.permissions
+    }
+
+    /// The configured Inertia asset version, if any. `None` lets Laravel hash
+    /// the Vite build manifest.
+    #[must_use]
+    pub fn asset_version(&self) -> Option<&str> {
+        self.asset_version.as_deref()
+    }
+
+    /// The URL of one resource's list page.
+    #[must_use]
+    pub fn resource_url(&self, resource: &Resource) -> String {
+        format!("{}/{}", self.base_url(), resource.resource)
+    }
+
+    /// Whether the granted permissions satisfy `action` on `resource`.
+    ///
+    /// A resource that declares no permission for the action is open; `*`
+    /// grants everything.
+    #[must_use]
+    pub fn can(&self, action: &str, resource: &Resource) -> bool {
+        match permission_key(resource, action) {
+            None => true,
+            Some(required) => self
+                .permissions
+                .iter()
+                .any(|granted| granted == required || granted == "*"),
         }
     }
 
-    let where_sql = if where_clauses.is_empty() { String::new() } else { format!(" WHERE {}", where_clauses.join(" AND ")) };
-
-    let mut order_sql = String::new();
-    let sort = q.sort.clone().unwrap_or_default();
-    if is_valid_identifier(&sort) && is_sortable(res, &sort) {
-        let dir = if q.dir.eq_ignore_ascii_case("desc") { "DESC" } else { "ASC" };
-        order_sql = format!(" ORDER BY {table}.{} {dir}", quote_ident(&sort));
+    /// Set the admin base URL (`/admin` by default).
+    #[must_use]
+    pub fn with_base_url(mut self, url: impl Into<String>) -> Self {
+        self.base_url = url.into();
+        self
     }
 
-    let per_page = q.per_page.max(1);
-    let page = q.page.max(1);
-    let offset = (page - 1) * per_page;
-    let sql = format!("SELECT {table}.* FROM {table}{where_sql}{order_sql} LIMIT {per_page} OFFSET {offset}");
-    let count_sql = format!("SELECT COUNT(*) FROM {table}{where_sql}");
-    let count_bindings = bindings.clone();
-    (sql, count_sql, bindings, count_bindings)
-}
-
-pub fn is_sortable(res: &Resource, field: &str) -> bool {
-    if field == "id" { return true; }
-    res.list.as_ref().map(|l| l.columns.iter().any(|c| c.name == field && c.sortable)).unwrap_or(false)
-}
-
-// ---- Inertia ----
-#[derive(Debug, Serialize)]
-pub struct InertiaPage<P> { pub component: String, pub props: P, pub url: String, pub version: String }
-
-pub fn inertia_page<P: Serialize>(component: &str, props: P, url: &str) -> InertiaPage<P> {
-    InertiaPage { component: component.into(), props, url: url.into(), version: "1".into() }
-}
-
-// ---- permissions ----
-pub fn permission_key(res: &Resource, action: &str) -> Option<&str> {
-    match action { "view" => res.permissions.view.as_deref(), "manage" => res.permissions.manage.as_deref(), _ => None }
-}
-
-// ---- embedded UI ----
-#[derive(rust_embed::RustEmbed)]
-#[folder = "ui/dist"]
-pub struct UiAssets;
-
-// ---- admin:install (local) ----
-pub fn admin_install(resource_dir: &str, ui_dist: &str, ui_source: &str) -> std::io::Result<()> {
-    std::fs::create_dir_all(resource_dir)?;
-    std::fs::create_dir_all(ui_dist)?;
-    if !ui_source.is_empty() { copy_dir(ui_source, ui_dist)?; }
-    Ok(())
-}
-
-fn copy_dir(src: &str, dst: &str) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(src)?.flatten() {
-        let s = entry.path();
-        let d = std::path::Path::new(dst).join(entry.file_name());
-        if s.is_dir() { std::fs::create_dir_all(&d)?; copy_dir(s.to_str().unwrap(), d.to_str().unwrap())?; }
-        else { std::fs::copy(&s, &d)?; }
+    /// Set the maximum page size.
+    #[must_use]
+    pub fn with_per_page_cap(mut self, cap: u32) -> Self {
+        self.per_page_cap = cap;
+        self
     }
-    Ok(())
+
+    /// Set the granted permission keys.
+    #[must_use]
+    pub fn with_permissions(
+        mut self,
+        permissions: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.permissions = permissions
+            .into_iter()
+            .map(Into::into)
+            .collect::<Vec<_>>()
+            .into();
+        self
+    }
+
+    /// Override the Inertia asset version.
+    #[must_use]
+    pub fn with_asset_version(mut self, version: impl Into<String>) -> Self {
+        self.asset_version = Some(version.into());
+        self
+    }
+
+    /// Register the admin routes and their Inertia middleware on `route`.
+    ///
+    /// Mount the route file in the `web` group so sessions and CSRF work.
+    pub fn routes(&self, route: &mut Router) {
+        let admin = Arc::new(self.clone());
+
+        route
+            .prefix(self.base_url())
+            .middleware(middleware::middleware(Arc::clone(&admin)))
+            .group(move |route| {
+                let index_admin = Arc::clone(&admin);
+                route.get(
+                    "/{resource}",
+                    move |Params(resource): Params<String>, request: Request| {
+                        let admin = Arc::clone(&index_admin);
+                        async move { handlers::index(admin, resource, request).await }
+                    },
+                );
+
+                let create_admin = Arc::clone(&admin);
+                route.get(
+                    "/{resource}/create",
+                    move |Params(resource): Params<String>| {
+                        let admin = Arc::clone(&create_admin);
+                        async move { handlers::form(admin, resource, None).await }
+                    },
+                );
+
+                let edit_admin = Arc::clone(&admin);
+                route.get(
+                    "/{resource}/{id}/edit",
+                    move |Params((resource, id)): Params<(String, String)>| {
+                        let admin = Arc::clone(&edit_admin);
+                        async move { handlers::form(admin, resource, Some(id)).await }
+                    },
+                );
+            });
+    }
 }
+
+/// Register the admin routes with the configuration from the environment.
+///
+/// Shorthand for [`Admin::routes`] on [`Admin::from_env`].
+pub fn routes(route: &mut Router) {
+    Admin::from_env().routes(route);
+}
+
+/// The Inertia middleware type this adapter registers.
+///
+/// Kept for callers that mount it themselves instead of using
+/// [`Admin::routes`].
+pub fn inertia_middleware(admin: Arc<Admin>) -> HandleInertiaRequests {
+    HandleInertiaRequests::new(admin)
+}
+
+/// The directory an application stores resource schemas in by default.
+#[must_use]
+pub fn default_resource_path() -> PathBuf {
+    PathBuf::from("admin/resources")
+}
+
+/// Re-export the framework's Inertia `Page`, so callers build one import path.
+pub use inertia::Page;

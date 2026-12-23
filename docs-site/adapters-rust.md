@@ -1,67 +1,82 @@
 ---
 title: Rust adapter
-keywords: Rust admin panel adapter, rust-embed
-description: The Rust adapter for Quaestor - crate layout and current status.
+keywords: Rust admin panel adapter, laravel-rust, Inertia, query builder
+description: The Rust adapter for Quaestor - crate layout, Laravel Rust integration and current status.
 ---
 
 # Rust adapter
 
-`adapters/laravel-rust` - crate `quaestor-laravel-rust`, intended to be a thin
-adapter over the same contract, embedding the UI with `rust-embed`.
+`adapters/laravel-rust` - crate `quaestor-laravel-rust`, a library that
+implements the adapter side of `spec/inertia-contract.ts` on
+[Laravel Rust](https://laravel.com/rust) 0.5 (`Router`, `laravel::inertia`, the
+database query builder).
 
-## What exists
+## Dependencies
 
 ```toml
 [dependencies]
+laravel-rust = { version = "0.5", features = ["database-sqlite"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-serde_yaml = "0.9"
-rust-embed = "8"
-regex = "1"
+serde_urlencoded = "0.7"
+serde_yaml_ng = "0.10"
+indexmap = { version = "2", features = ["serde"] }
 ```
 
-- `src/lib.rs` with the schema model (`Resource`, `Permissions`, `Navigation`,
-  list and form schemas) mirroring `adapters/laravel-go` structurally.
+`database-sqlite` is enabled so the crate builds and tests out of the box;
+applications using PostgreSQL or MySQL enable that driver on their own
+`laravel-rust` dependency (Cargo features are additive).
 
 ## Usage
 
-The crate exposes the pieces below the HTTP layer: schema loading, whitelisted
-SQL building, an Inertia page struct and permission lookup.
+Register the admin routes from a route file:
 
 ```rust
-use quaestor_laravel_rust::{
-    build_select, inertia_page, permission_key, ListQuery, SchemaLoader,
-};
+use laravel::prelude::*;
+use quaestor_laravel_rust::Admin;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // true = dev mode (get() re-scans the directory on each access)
-    let loader = SchemaLoader::new("admin/resources", true);
-    let resources = loader.load()?; // parse + validate every *.yaml / *.yml
-    println!("{} resources loaded", resources.len());
-
-    let todos = loader.get("todos")?.expect("todos.yaml");
-
-    let q = ListQuery { page: 1, per_page: 15, dir: "asc".into(), ..Default::default() };
-    let (sql, count_sql, bindings, _count_bindings) = build_select(&todos, &q);
-    println!("{sql}\n{count_sql}\n{bindings:?}");
-
-    let page = inertia_page("ResourceIndex", serde_json::json!({ "records": [] }), "/admin/todos");
-    println!("{}", serde_json::to_string(&page)?);
-
-    if let Some(perm) = permission_key(&todos, "manage") {
-        println!("manage requires: {perm}");
-    }
-    Ok(())
+fn web(route: &mut Router) {
+    Admin::from_env().routes(route);
 }
 ```
 
-There is no HTTP controller to start yet - this example only wires the parts
-that exist.
+`Admin::routes` registers `GET /admin/{resource}`, `GET /admin/{resource}/create`
+and `GET /admin/{resource}/{id}/edit`, and attaches `HandleInertiaRequests` to
+them. Mount the route file in the `web` group (`routing.web(routes::web::routes)`)
+so sessions and CSRF protection are available, and provide the Inertia root view
+(`resources/views/app.html` with `{{ inertia }}`) plus the UI bundle and Vite
+manifest like any Laravel Rust Inertia application.
 
-## Status
+Configuration comes from the environment or from the builder:
 
-Skeleton. The schema types and a whitelisted SQL builder (`build_select`) exist,
-but there is no HTTP controller, no relation manager and no Builder yet. It is
-also not compiled in this environment (no cargo toolchain installed).
+| Variable                     | Meaning                                      | Default            |
+| ---------------------------- | -------------------------------------------- | ------------------ |
+| `QUAESTOR_RESOURCE_PATH`     | YAML resource directory                      | `admin/resources`  |
+| `QUAESTOR_DEV` / `APP_DEBUG` | Re-scan schemas on every access (hot reload) | off                |
+| `QUAESTOR_ADMIN_URL`         | Admin base URL                               | `/admin`           |
+| `QUAESTOR_PER_PAGE_CAP`      | Maximum `perPage`                            | `500`              |
+| `QUAESTOR_PERMISSIONS`       | Comma-separated granted permission keys      | none               |
+| `QUAESTOR_ASSET_VERSION`     | Inertia asset version override               | Vite manifest hash |
+
+## What is implemented
+
+- `SchemaLoader`: YAML -> typed `Resource` with validation, duplicate-key
+  detection, an `Arc` cache in production and hot reload in dev mode.
+- Shared props through the framework's Inertia middleware:
+  `contractVersion` (1), `navigation`, `permissions`, `currentUrl`, `adminUrl`.
+- Handlers return `laravel::inertia::Page` for `ResourceIndex` and
+  `ResourceForm`, with props matching the contract (`resource`, `records`,
+  `query`, `baseUrl`, `canView`, `canManage`, ...).
+- List queries on Laravel's query builder: whitelisted sort/filters, bound
+  values, `defaultSort`, capped `perPage`, count + page fetch, records decoded
+  to JSON.
+- String permission keys (`view`, `manage`, `modelCreate`, ...), with `*`
+  granting everything.
+
+## Not implemented yet
+
+Write endpoints, uploads, bulk actions, permission middleware, relation
+managers, the Builder, and UI asset embedding (the old `rust-embed` over a
+non-existent `ui/dist` was removed; serve the built UI from `public/`).
 
 The Go adapter remains the reference implementation.
