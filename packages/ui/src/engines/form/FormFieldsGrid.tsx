@@ -57,7 +57,7 @@ export function FormFieldsGrid({
 }) {
   const blocks = groupFieldsBySection(fields);
   return (
-    <div className={className ?? "grid grid-cols-1 gap-4 md:grid-cols-2"}>
+    <div className={className ?? "grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2"}>
       {blocks.map((block) =>
         block.kind === "field" ? (
           <FieldRenderer key={block.name} name={block.name} schema={block.schema} {...fieldProps(block.name)} />
@@ -116,7 +116,7 @@ function CollapsibleSection({
           </span>
         </AccordionTrigger>
         <AccordionContent>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
             {fields.map(([fieldName, fieldSchema]) => (
               <FieldRenderer key={fieldName} name={fieldName} schema={fieldSchema} {...fieldProps(fieldName)} />
             ))}

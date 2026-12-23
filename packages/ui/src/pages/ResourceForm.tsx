@@ -32,14 +32,18 @@ export default function ResourceForm(props: ResourceFormProps) {
         ]
       }
     >
-      <div className="mb-4">
-        <h1 className="text-2xl font-semibold">
-          {mode === "edit"
-            ? t("form.editHeading", { resource: resource.label })
-            : t("form.newTitle", { resource: resource.label })}
-        </h1>
+      <div className="mx-auto w-full max-w-5xl">
+        <div className="mb-6">
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {mode === "edit"
+              ? t("form.editHeading", { resource: resource.label })
+              : t("form.newTitle", { resource: resource.label })}
+          </h1>
+        </div>
+        <div className="rounded-xl border bg-card p-6 shadow-sm">
+          <FormEngine {...props} cancelUrl={baseUrl} locale={props.locale} translations={props.translations} />
+        </div>
       </div>
-      <FormEngine {...props} cancelUrl={baseUrl} locale={props.locale} translations={props.translations} />
     </AppLayout>
   );
 }

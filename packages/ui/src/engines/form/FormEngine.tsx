@@ -166,7 +166,12 @@ export function FormEngine(props: FormEngineProps) {
         {!isPreview && (
           // Last in the DOM so mobile stacking reaches the submit action after
           // the secondary tabs; on lg it returns below the main column.
-          <div className={hasSecondary ? "lg:col-span-2 lg:col-start-1 lg:row-start-2" : undefined}>
+          <div
+            className={
+              (hasSecondary ? "lg:col-span-2 lg:col-start-1 lg:row-start-2 " : "") +
+              "mt-2 flex items-center border-t pt-5"
+            }
+          >
             <SubmitBar
               processing={processing}
               mode={mode}
