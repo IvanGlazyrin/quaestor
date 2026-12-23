@@ -43,7 +43,9 @@ fn web(route: &mut Router) {
 `Admin::routes` registers `GET /admin/{resource}`, `GET /admin/{resource}/create`,
 `GET /admin/{resource}/{id}/edit`, `POST /admin/{resource}`,
 `PUT|PATCH /admin/{resource}/{id}`, `DELETE /admin/{resource}/{id}`,
-`POST /admin/{resource}/bulk-delete`, the relation endpoints
+`POST /admin/{resource}/bulk-delete`, `POST /admin/{resource}/reorder`,
+`GET /admin/{resource}/export`, `POST /admin/{resource}/import`,
+`POST /admin/{resource}/{id}/actions/{handler}`, the relation endpoints
 (`GET|POST /admin/{resource}/{id}/{relation}`,
 `PUT|DELETE /admin/{resource}/{id}/{relation}/{relatedId}`), `POST /admin/upload` and
 `GET /_quaestor/uploads/{file}`, and attaches `HandleInertiaRequests` to the
@@ -55,6 +57,19 @@ Mount the route file in the `web` group
 available, and provide the Inertia root view (`resources/views/app.html` with
 `{{ inertia }}`) plus the UI bundle and Vite manifest like any Laravel Rust
 Inertia application.
+
+Record actions are registered on the builder:
+
+```rust
+use quaestor_laravel_rust::{ActionFlash, ActionResult, Admin};
+
+Admin::from_env()
+    .action("todos", "onSave", |context| {
+        Ok(ActionResult::new().flash(ActionFlash::success("Saved")))
+    })
+    .action_permission("todos", "onDelete", "modelDelete")
+    .routes(route);
+```
 
 Configuration comes from the environment or from the builder:
 
@@ -99,6 +114,31 @@ Configuration comes from the environment or from the builder:
   successful mutation answers `303` to the resource list with an Inertia flash
   message (`laravel::inertia::flash`, overridable through
   `customMessages.flashCreate`/`flashUpdate`/`flashDelete`).
+- Record actions (`src/action.rs`): `POST /{resource}/{id}/actions/{handler}`
+  runs a handler registered with `Admin::action(resource, handler, fn)`
+  (`"*"` = every resource; re-registration replaces), receiving an
+  `ActionContext` (resource, id, decoded body, request snapshot) and returning
+  an `ActionResult` (`data`, `redirect`, `flash`). The route requires
+  `manage`, the handler its `modelUpdate` permission by default (overridable
+  per handler with `Admin::action_permission`). Unknown handlers and records
+  are `404`, unreadable bodies `400` (oversized `413`), errors and panics
+  `500` - a panic is caught, logged with its stack, and never crashes the
+  request or reaches the client.
+- Reordering (`src/reorder.rs`): `list.reorder: true` (+ `list.reorderColumn`,
+  default `sort_order`, validated as an identifier) enables
+  `POST /{resource}/reorder` with the Go adapter's three body forms (`ids`,
+  October's `record_ids`+`sort_orders`, `id`+`position`). The read runs inside
+  the write transaction (row lock where supported), distinct sort values are
+  permuted so other pages keep theirs, and duplicated/NULL values trigger a
+  whole-table renumbering. Requires `manage` + `modelUpdate`; answers
+  `{ok, ids}` or an Inertia `303` redirect.
+- CSV import/export (`src/importexport.rs`): `list.exportable` /
+  `list.importable` enable `GET /{resource}/export` (the current list
+  selection, UTF-8 with BOM, visible columns, 10 000 rows, formula injection
+  neutralized) and `POST /{resource}/import` (multipart `file` or raw body,
+  10 MB cap, header whitelisted against the writable columns, per-row
+  validation and insert, `{imported, skipped, errors?}`). Export requires
+  `view` + `modelView`, import `manage` + `modelCreate`.
 - Relation managers (`relationManager:` on a form field, `src/relation.rs`):
   `GET /{resource}/{id}/{relation}` answers `{attached, available}` as plain
   JSON - pivot kinds (`belongsToMany`, `morphToMany`) through a pivot `JOIN`
@@ -131,8 +171,10 @@ Configuration comes from the environment or from the builder:
   granting everything and undeclared keys open. Every route enforces them like
   the Go adapter: reads `view` + `modelView`, create page/store `manage` +
   `modelCreate`, edit/update `manage` + `modelUpdate`, delete/bulk-delete
-  `manage` + `modelDelete`, answering `403`; uploads scoped with
-  `?resource=` require that resource's `manage`.
+  `manage` + `modelDelete`, reorder `manage` + `modelUpdate`, import `manage` +
+  `modelCreate`, export `view` + `modelView`, and actions `manage` plus the
+  handler's model permission (default `modelUpdate`), answering `403`;
+  uploads scoped with `?resource=` require that resource's `manage`.
 - Builder (`src/builder.rs`, dev mode only, like the Go adapter):
   - the `Builder` Inertia page (`GET /admin/builder`) with the introspected
     tables, the loaded resource YAML (`resources`), the navigation tree,

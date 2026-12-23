@@ -21,6 +21,10 @@ routes, and the adapter renders the Inertia pages. It is built on
   - `PUT|PATCH /admin/{resource}/{id}` - update
   - `DELETE /admin/{resource}/{id}` - destroy
   - `POST /admin/{resource}/bulk-delete` - delete the selected ids
+  - `POST /admin/{resource}/reorder` - persist a new list order
+  - `GET /admin/{resource}/export` - CSV export of the list selection
+  - `POST /admin/{resource}/import` - CSV import
+  - `POST /admin/{resource}/{id}/actions/{handler}` - record actions
   - `GET|POST /admin/{resource}/{id}/{relation}` - relation data / attach
   - `PUT|DELETE /admin/{resource}/{id}/{relation}/{relatedId}` - pivot
     update / detach
@@ -71,6 +75,49 @@ routes, and the adapter renders the Inertia pages. It is built on
 - **Bulk actions** - `POST /admin/{resource}/bulk-delete` takes `ids` (a JSON
   array, a form array or a comma-separated string), deletes them through the
   query builder and redirects with a flash message.
+- **Record actions** (`src/action.rs`) - the October-style `onXxx` extension
+  point: a `button` field declares `attributes.data-request: onSave`, the UI
+  posts to `POST /admin/{resource}/{id}/actions/{handler}`, and a handler
+  registered with `Admin::action(resource, handler, fn)` (`"*"` = every
+  resource; registering again replaces the handler) answers. The handler gets
+  an `ActionContext` (the resolved resource, the record id, the decoded body
+  and an `ActionRequest` snapshot of method/path/query/headers) and returns an
+  `ActionResult` with optional `data`, `redirect` and `flash`. The route
+  requires `manage`; the handler's model permission defaults to
+  `modelUpdate` and is overridden per handler with
+  `Admin::action_permission` (a `model*` slot name, a literal key, or `""`
+  for none). Errors answer the JSON envelope `{ok:false, handler, error}`:
+  `404` for an unknown handler or record, `403` for a missing permission,
+  `400` for an unreadable body (`413` for an oversized one, from the
+  framework's body limit), `500` for a failing handler. A panic is caught and
+  answered `500` as well: it is logged to stderr with the stack captured at
+  the panic site, and the client never receives the stack (the message only
+  in dev mode).
+- **Reordering** (`src/reorder.rs`) - a resource opts in with
+  `list.reorder: true` (and optionally `list.reorderColumn`, default
+  `sort_order`; the schema validates it as an identifier). Accepted bodies:
+  `{"ids": [...]}` (permute the listed records' current sort values),
+  October's `{"record_ids": [...], "sort_orders": [...]}` wire format and
+  `{"id": 7, "position": 3}` (absolute 1-based rank); `ids` wins. The read runs
+  inside the write transaction (with a row lock where the dialect supports
+  it); distinct values are permuted so other pages keep theirs, duplicated or
+  NULL values renumber the whole table along the desired order. Requires
+  `manage` and `modelUpdate`; answers `{ok, ids}` or, for an Inertia request,
+  a `303` redirect to the list with a flash. Unknown ids are `404`, malformed
+  bodies `400`, and a failing write `500` with the whole reorder rolled back.
+- **CSV import/export** (`src/importexport.rs`) - opt-in with
+  `list.exportable` / `list.importable`. `GET /admin/{resource}/export`
+  streams the current list selection (filters/search/sort) as UTF-8 CSV with
+  a BOM, up to 10 000 rows, over the declared visible list columns (or the
+  sorted keys of the first row); cells are rendered like the Go adapter
+  (booleans `1`/`0`, structures as JSON) and formula injection is
+  neutralized (`=`, `+`, `@`, `|`, `%`, non-numeric `-` get a leading
+  apostrophe). `POST /admin/{resource}/import` reads a CSV from the multipart
+  `file` field or the raw body (10 MB cap), whitelists the header against the
+  writable form columns, validates each row with the form rules and inserts
+  it through the query builder, answering `{imported, skipped, errors?}`
+  (errors capped at 20). Permissions: export needs `view` + `modelView`,
+  import `manage` + `modelCreate`; without the opt-in both are `404`.
 - **Relation managers** (`src/relation.rs`) - a form field's `relationManager:`
   schema drives the Go adapter's relation endpoints (`GET|POST
 /{resource}/{id}/{relation}`, `PUT|DELETE /{resource}/{id}/{relation}/{relatedId}`),
@@ -165,7 +212,9 @@ routes, and the adapter renders the Inertia pages. It is built on
   route enforces them like the Go adapter: reads
   require `view` + `modelView`, create page/store `manage` + `modelCreate`,
   edit/update `manage` + `modelUpdate`, delete/bulk-delete `manage` +
-  `modelDelete`; the props report `canView`/`canManage`/`canCreate`/
+  `modelDelete`; reorder requires `manage` + `modelUpdate`, import `manage` +
+  `modelCreate`, export `view` + `modelView`, and actions `manage` plus the
+  handler's model permission (default `modelUpdate`). The props report `canView`/`canManage`/`canCreate`/
   `canUpdate`/`canDelete`. Uploads scoped with `?resource=` require that
   resource's `manage` permission.
 
@@ -189,6 +238,20 @@ routing.web(routes::web::routes)
 
 Configuration comes from the environment (`Admin::from_env`) or the builder
 methods (`Admin::new(SchemaLoader::new(dir, dev)).with_base_url(...)`).
+
+Actions are registered on the builder:
+
+```rust
+use quaestor_laravel_rust::{ActionFlash, ActionResult, Admin};
+
+Admin::from_env()
+    .action("todos", "onSave", |context| {
+        // context.resource, context.id, context.data, context.request
+        Ok(ActionResult::new().flash(ActionFlash::success("Saved")))
+    })
+    .action_permission("todos", "onDelete", "modelDelete")
+    .routes(route);
+```
 
 | Variable                     | Meaning                                 | Default              |
 | ---------------------------- | --------------------------------------- | -------------------- |
@@ -231,6 +294,10 @@ Inertia application.
   Laravel Rust application serves the built UI from `public/` through Vite
   (`laravel-vite-rust` reads the build manifest and renders the tags of the
   Inertia root view), so there is nothing to embed or serve here.
+- CSV export resolves dotted column names against the decoded list record, and
+  list records are flat table rows (no eager-loaded relations), so a column
+  like `project.name` exports empty unless the table row itself carries nested
+  JSON. The Go reference fills it from its (relation-aware) repository rows.
 
 ## Tests
 
@@ -241,8 +308,12 @@ cargo test
 Unit tests cover schema parsing/validation/caching, query normalization,
 form write filtering, nested field definitions, read-only defaults, the rule
 engine, the relation library (page parsing, manager defaults, `sync` and
-transactional attach) and the Builder internals (type normalization, diff,
-safe migration/create-table SQL, permission keys, file names, model stubs);
+transactional attach), the Builder internals (type normalization, diff,
+safe migration/create-table SQL, permission keys, file names, model stubs),
+the action registry (lookup precedence, replacement, permission overrides,
+panic capture), the reorder planner (all three body forms, permutation vs
+renumbering, validation) and the CSV codec (formula neutralization, quoting,
+parsing, export columns);
 `tests/builder_routes.rs` boots the Builder on SQLite in memory and asserts
 the page props (tables, resources, navigation), the introspection endpoints,
 diff/migration JSON, create-table with and without apply, the DDL guard
@@ -261,7 +332,18 @@ managers (pivot attached/available with `_pivot`, paging/search/cap, literal
 and case-folded search, attach/detach/pivot update, transactional attach,
 permissions, `hasOne`/`belongsTo`/`morphToMany`/`morphMany`/`morphTo`, create/
 update/delete of related records, form-save relation sync and its rollback, and
-the preloaded form props); `tests/rule_vectors.rs` runs the whole shared fixture
+the preloaded form props); `tests/action_routes.rs` covers the action endpoint
+(dispatch and context, wildcard vs exact, unknown handler/record/resource,
+`400`/`413` bodies, `manage` + `modelUpdate`, permission overrides, handler
+errors and recovered panics, form bodies, and that the route neither shadows
+the relation routes nor answers GET); `tests/reorder_routes.rs` covers
+reordering (the three body forms, subset permutation, equal/NULL values,
+validation and rollback, the disabled resource, permissions, the Inertia
+redirect, a custom column and a missing column); `tests/importexport_routes.rs`
+covers CSV export (selection, BOM, visible columns, formula neutralization,
+opt-in and permissions) and import (multipart and raw bodies, whitelist,
+validation errors, skipped rows, tab fields, permissions and the body cap);
+`tests/rule_vectors.rs` runs the whole shared fixture
 (`spec/rule-vectors.json`, 198 vectors) through the Rust rule engine.
 
 The reference implementation is `../laravel-go`.

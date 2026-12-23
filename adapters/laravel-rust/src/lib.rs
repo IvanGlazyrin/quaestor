@@ -38,8 +38,10 @@
 //! The adapter registers `GET /admin/{resource}`, `GET /admin/{resource}/create`,
 //! `GET /admin/{resource}/{id}/edit`, `POST /admin/{resource}`,
 //! `PUT|PATCH /admin/{resource}/{id}`, `DELETE /admin/{resource}/{id}`,
-//! `POST /admin/{resource}/bulk-delete`, the relation manager endpoints
-//! (`GET|POST /admin/{resource}/{id}/{relation}` and
+//! `POST /admin/{resource}/bulk-delete`, `POST /admin/{resource}/reorder`,
+//! `GET /admin/{resource}/export`, `POST /admin/{resource}/import`,
+//! `POST /admin/{resource}/{id}/actions/{handler}`, the relation manager
+//! endpoints (`GET|POST /admin/{resource}/{id}/{relation}` and
 //! `PUT|DELETE /admin/{resource}/{id}/{relation}/{relatedId}`),
 //! `POST /admin/upload` and `GET /_quaestor/uploads/{file}`, and shares
 //! `contractVersion`, `navigation`, `permissions`, `currentUrl` and `adminUrl`
@@ -101,13 +103,16 @@
 //! | `QUAESTOR_UPLOAD_URL` | URL uploads are served from | `/_quaestor/uploads` |
 //! | `QUAESTOR_UPLOAD_PERMISSION` | Permission for unscoped uploads | none |
 
+pub mod action;
 pub mod builder;
 pub mod form;
 pub mod handlers;
+pub mod importexport;
 pub mod middleware;
 pub mod props;
 pub mod query;
 pub mod relation;
+pub mod reorder;
 pub mod schema;
 pub mod validation;
 
@@ -122,7 +127,12 @@ use crate::middleware::HandleInertiaRequests;
 use crate::props::DEFAULT_ADMIN_URL;
 use crate::query::DEFAULT_PER_PAGE_CAP;
 
+pub use action::{
+    ActionContext, ActionError, ActionFlash, ActionHandler, ActionOutcome, ActionRegistry,
+    ActionRequest, ActionResult,
+};
 pub use form::{SaveMode, flatten_fields, readable_record, writable_values};
+pub use importexport::{MAX_EXPORT_ROWS, MAX_IMPORT_BYTES, MAX_IMPORT_ROWS, csv_safe, parse_csv};
 pub use middleware::HandleInertiaRequests as InertiaMiddleware;
 pub use props::{
     CONTRACT_VERSION, FormPageProps, ListPageProps, NavigationGroup, NavigationItem,
@@ -135,6 +145,10 @@ pub use query::{
 pub use relation::{
     DEFAULT_RELATION_LIMIT, MAX_RELATION_LIMIT, RelationContext, RelationData, RelationManager,
     SelectOption, parse_relation_page,
+};
+pub use reorder::{
+    DEFAULT_REORDER_COLUMN, ReorderError, ReorderErrorKind, ReorderRequest, SortOrderEntry,
+    SortOrderUpdate, parse_reorder_request, plan_reorder, reorder_column,
 };
 pub use schema::{
     Column, FieldSchema, Filter, FormSchema, ListSchema, Navigation, Permissions, Resource,
@@ -156,6 +170,7 @@ pub struct Admin {
     upload_dir: String,
     upload_url: String,
     upload_permission: Option<String>,
+    actions: Arc<ActionRegistry>,
 }
 
 /// Default URL uploaded files are served from, matching the Go adapter.
@@ -179,6 +194,7 @@ impl Admin {
             upload_dir: DEFAULT_UPLOAD_DIR.to_owned(),
             upload_url: DEFAULT_UPLOAD_URL.to_owned(),
             upload_permission: None,
+            actions: Arc::default(),
         }
     }
 
@@ -405,6 +421,63 @@ impl Admin {
         self
     }
 
+    /// Register an action handler (`onSave`, `onDelete`, ...) for a resource;
+    /// `"*"` registers the fallback for every resource.
+    ///
+    /// The handler answers `POST {base}/{resource}/{id}/actions/{handler}`.
+    /// The route requires the resource's `manage` permission, and the handler
+    /// its `modelUpdate` permission unless
+    /// [`action_permission`](Self::action_permission) overrides it. Registering
+    /// the same resource+handler again replaces the handler.
+    #[must_use]
+    pub fn action(
+        mut self,
+        resource: impl Into<String>,
+        handler: impl Into<String>,
+        action: impl Fn(ActionContext) -> ActionOutcome + Send + Sync + 'static,
+    ) -> Self {
+        Arc::make_mut(&mut self.actions).register(resource, handler, ActionHandler::new(action));
+        self
+    }
+
+    /// Override the permission one action handler checks.
+    ///
+    /// `key` is a `model*` slot (`modelDelete`, ...) or an action slot
+    /// (`view`/`create`/`update`/`delete`), resolved against the resource's
+    /// declared keys - an undeclared slot requires nothing; `manage` is the
+    /// resource's manage key; any other value is a literal permission key, and
+    /// `""` requires no model permission (only `manage` stays). Without an
+    /// override a handler checks the resource's `modelUpdate` key.
+    #[must_use]
+    pub fn action_permission(
+        mut self,
+        resource: impl Into<String>,
+        handler: impl Into<String>,
+        key: impl Into<String>,
+    ) -> Self {
+        Arc::make_mut(&mut self.actions).register_permission(resource, handler, key);
+        self
+    }
+
+    /// The action handler registered for a resource+handler: the exact
+    /// registration wins over the `"*"` fallback.
+    #[must_use]
+    pub fn action_handler(&self, resource: &str, handler: &str) -> Option<ActionHandler> {
+        self.actions.action(resource, handler).cloned()
+    }
+
+    /// The permission one action handler requires, resolved against the
+    /// resource (see [`action_permission`](Self::action_permission)); `None`
+    /// means the handler is open beyond the route's `manage` check.
+    #[must_use]
+    pub fn action_permission_key(&self, resource: &Resource, handler: &str) -> Option<String> {
+        let slot = self
+            .actions
+            .permission(&resource.resource, handler)
+            .unwrap_or("modelUpdate");
+        resolve_action_permission(resource, slot)
+    }
+
     /// Register the admin routes and their Inertia middleware on `route`.
     ///
     /// Mount the route file in the `web` group so sessions and CSRF work.
@@ -548,6 +621,47 @@ impl Admin {
                     },
                 );
 
+                // Reorder is a 2-segment POST ({resource}/reorder): the static
+                // segment wins over any {id} route of the same length.
+                let reorder_admin = Arc::clone(&admin);
+                route.post(
+                    "/{resource}/reorder",
+                    move |Params(resource): Params<String>, request: Request| {
+                        let admin = Arc::clone(&reorder_admin);
+                        async move { reorder::reorder(admin, resource, request).await }
+                    },
+                );
+
+                let export_admin = Arc::clone(&admin);
+                route.get(
+                    "/{resource}/export",
+                    move |Params(resource): Params<String>, request: Request| {
+                        let admin = Arc::clone(&export_admin);
+                        async move { importexport::export(admin, resource, request).await }
+                    },
+                );
+
+                let import_admin = Arc::clone(&admin);
+                route.post(
+                    "/{resource}/import",
+                    move |Params(resource): Params<String>, request: Request| {
+                        let admin = Arc::clone(&import_admin);
+                        async move { importexport::import(admin, resource, request).await }
+                    },
+                );
+
+                // October-style record actions (`onXxx`): {id}/actions/{handler}
+                // is 4 segments, so it does not shadow the relation routes.
+                let action_admin = Arc::clone(&admin);
+                route.post(
+                    "/{resource}/{id}/actions/{handler}",
+                    move |Params((resource, id, handler)): Params<(String, String, String)>,
+                          request: Request| {
+                        let admin = Arc::clone(&action_admin);
+                        async move { action::run(admin, resource, id, handler, request).await }
+                    },
+                );
+
                 let upload_admin = Arc::clone(&admin);
                 route.post("/upload", move |request: Request| {
                     let admin = Arc::clone(&upload_admin);
@@ -576,6 +690,24 @@ impl Admin {
             );
         }
     }
+}
+
+/// Resolve one action permission slot against a resource.
+///
+/// `model*` and action slots map to the resource's declared model permission
+/// (an undeclared slot is open), `manage` to its manage key, an empty slot to
+/// no check, and anything else is a literal permission key.
+fn resolve_action_permission(resource: &Resource, slot: &str) -> Option<String> {
+    let model_action = match slot {
+        "" => return None,
+        "manage" => return resource.permissions.manage.clone(),
+        "view" | "modelView" => "view",
+        "create" | "modelCreate" => "create",
+        "update" | "modelUpdate" => "update",
+        "delete" | "modelDelete" => "delete",
+        literal => return Some(literal.to_owned()),
+    };
+    model_permission_key(resource, model_action).map(str::to_owned)
 }
 
 /// Register the dev-only Builder page and API on the admin group.

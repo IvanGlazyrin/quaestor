@@ -135,8 +135,32 @@ pub struct ListSchema {
     pub filters: Vec<Filter>,
     #[serde(default, rename = "bulkActions")]
     pub bulk_actions: Vec<String>,
+    /// Enable record reordering: the up/down controls and
+    /// `POST {base}/{resource}/reorder`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub reorder: bool,
+    /// Column holding the sort value when [`reorder`](Self::reorder) is on
+    /// (default `sort_order`).
+    #[serde(
+        default,
+        rename = "reorderColumn",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reorder_column: Option<String>,
+    /// Enable CSV import (`POST {base}/{resource}/import`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub importable: bool,
+    /// Enable CSV export (`GET {base}/{resource}/export`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub exportable: bool,
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
+}
+
+/// `skip_serializing_if` for opt-in flags: a false flag stays out of the JSON,
+/// like the Go adapter's `omitempty`.
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl ListSchema {
@@ -477,6 +501,14 @@ pub fn validate_resource(resource: &Resource) -> Result<(), SchemaError> {
             "defaultSort field `{field}`: invalid identifier"
         )));
     }
+    if let Some(column) = &list.reorder_column
+        && !column.is_empty()
+        && !is_valid_identifier(column)
+    {
+        return Err(SchemaError::Invalid(format!(
+            "reorderColumn `{column}`: invalid identifier"
+        )));
+    }
     Ok(())
 }
 
@@ -599,6 +631,48 @@ form:
             list.default_sort(),
             Some(("created_at".to_owned(), "desc".to_owned()))
         );
+    }
+
+    #[test]
+    fn list_reorder_and_import_export_keys_are_typed_and_validated() {
+        let list: ListSchema = serde_yaml_ng::from_str(
+            "reorder: true\nreorderColumn: position\nimportable: true\nexportable: true\n",
+        )
+        .unwrap();
+        assert!(list.reorder);
+        assert_eq!(list.reorder_column.as_deref(), Some("position"));
+        assert!(list.importable);
+        assert!(list.exportable);
+
+        // The keys round-trip to the UI props.
+        let json = serde_json::to_value(&list).unwrap();
+        assert_eq!(json["reorder"], true);
+        assert_eq!(json["reorderColumn"], "position");
+        assert_eq!(json["importable"], true);
+        assert_eq!(json["exportable"], true);
+
+        // Off flags stay out of the JSON, like the Go adapter's omitempty.
+        let empty = serde_json::to_value(ListSchema::default()).unwrap();
+        for key in ["reorder", "reorderColumn", "importable", "exportable"] {
+            assert!(empty.get(key).is_none(), "{key}");
+        }
+
+        let mut resource = Resource {
+            resource: "sheds".into(),
+            table: "sheds".into(),
+            label: "Sheds".into(),
+            list: Some(ListSchema {
+                reorder: true,
+                reorder_column: Some("sort order; drop table".into()),
+                ..ListSchema::default()
+            }),
+            ..Resource::default()
+        };
+        let error = validate_resource(&resource).unwrap_err();
+        assert!(error.to_string().contains("reorderColumn"), "{error}");
+
+        resource.list.as_mut().unwrap().reorder_column = Some("position".into());
+        validate_resource(&resource).expect("a plain identifier is accepted");
     }
 
     #[test]

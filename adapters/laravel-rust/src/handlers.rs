@@ -167,7 +167,7 @@ fn record_id(raw: &str) -> laravel::Result<i64> {
 }
 
 /// Enforce a permission predicate, or answer `403`.
-fn require(admin: &Admin, allowed: impl FnOnce(&Admin) -> bool) -> laravel::Result<()> {
+pub(crate) fn require(admin: &Admin, allowed: impl FnOnce(&Admin) -> bool) -> laravel::Result<()> {
     if allowed(admin) {
         Ok(())
     } else {
@@ -175,8 +175,55 @@ fn require(admin: &Admin, allowed: impl FnOnce(&Admin) -> bool) -> laravel::Resu
     }
 }
 
-fn is_inertia(request: &Request) -> bool {
+/// Whether the request asks for an Inertia response.
+pub(crate) fn is_inertia(request: &Request) -> bool {
     request.header("x-inertia").is_some()
+}
+
+/// The request body as the write handlers read it: JSON object or form
+/// fields. For non-JSON bodies the query-string fields are merged in (body
+/// values win), like the Go adapter's `readBodyData`.
+///
+/// # Errors
+///
+/// A message when the body does not decode into an object (a JSON array or
+/// scalar). A malformed JSON body is rejected by the framework as a `400`
+/// before the handler runs; an oversized body as a `413`.
+pub(crate) fn request_data(request: &Request) -> Result<Map<String, Value>, String> {
+    let content_type = request
+        .header("content-type")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    // A JSON body that is not an object (array, scalar) is a bad request; the
+    // framework parses JSON input leniently into "no input", which would
+    // silently act as an empty object. `null` is an empty object, like Go.
+    if content_type.contains("application/json")
+        && let Some(bytes) = request.content()
+    {
+        let trimmed = bytes
+            .split_at(
+                bytes
+                    .iter()
+                    .position(|byte| !byte.is_ascii_whitespace())
+                    .unwrap_or(bytes.len()),
+            )
+            .1;
+        if !trimmed.is_empty() && trimmed != b"null" && !trimmed.starts_with(b"{") {
+            return Err("invalid request body".to_owned());
+        }
+    }
+    let mut data: Map<String, Value> = request
+        .parse()
+        .map_err(|_| "invalid request body".to_owned())?;
+    if !content_type.contains("application/json") {
+        let query: BTreeMap<String, String> =
+            serde_urlencoded::from_str(request.uri().query().unwrap_or_default())
+                .unwrap_or_default();
+        for (key, value) in query {
+            data.entry(key).or_insert(Value::String(value));
+        }
+    }
+    Ok(data)
 }
 
 /// The `422` validation response: `{errors}` with the first message per field
@@ -297,7 +344,7 @@ pub(crate) async fn store(
 /// wins: a submitted value can neither suppress nor override it. A default is
 /// dropped when its field is not a physical column of the table (a virtual
 /// display field would become an unknown INSERT column).
-async fn apply_readonly_defaults(
+pub(crate) async fn apply_readonly_defaults(
     connection: &laravel::db::Connection,
     resource: &Resource,
     values: &mut BTreeMap<String, Value>,
