@@ -10,10 +10,13 @@ use laravel::storage;
 use serde_json::{Map, Value};
 
 use crate::Admin;
-use crate::form::{SaveMode, readable_record, readonly_defaults, to_db_values, writable_values};
+use crate::form::{
+    SaveMode, flatten_fields, readable_record, readonly_defaults, to_db_values, writable_values,
+};
 use crate::middleware::schema_error;
 use crate::props::{FormPageProps, ListPageProps};
 use crate::query::{ListQuery, find, paginate};
+use crate::relation::{self, RelationContext, RelationData, RelationManager, parse_relation_page};
 use crate::schema::Resource;
 use crate::validation::validate_form;
 
@@ -78,6 +81,7 @@ pub(crate) async fn form(
     })?;
     let base_url = admin.resource_url(&resource);
 
+    let owner_id = id.clone();
     let (record, mode, submit_url, method) = match id {
         None => (None, "create", base_url.clone(), "post"),
         Some(raw) => {
@@ -95,6 +99,14 @@ pub(crate) async fn form(
         }
     };
 
+    let relation_managers = match &owner_id {
+        Some(owner_id) => {
+            let connection = db::default_connection()?;
+            load_relation_managers(&admin, &resource, owner_id, &connection).await
+        }
+        None => BTreeMap::new(),
+    };
+
     let props = FormPageProps {
         can_manage: admin.can("manage", &resource),
         can_create: !editing,
@@ -105,8 +117,47 @@ pub(crate) async fn form(
         submit_url,
         method: method.to_owned(),
         base_url,
+        relation_managers,
     };
     Ok(inertia::render("ResourceForm", props))
+}
+
+/// Preload `relationManagers` props (attached + available) for every relation
+/// field of a saved record, like the Go adapter's `loadRelationManagers`.
+///
+/// A failing manager degrades to an empty `{attached, available}` entry so the
+/// form page still renders.
+async fn load_relation_managers(
+    admin: &Admin,
+    resource: &Resource,
+    owner_id: &str,
+    connection: &laravel::db::Connection,
+) -> BTreeMap<String, RelationData> {
+    let mut out = BTreeMap::new();
+    for (name, field) in flatten_fields(resource.form.as_ref()) {
+        let Some(manager) = RelationManager::from_field(&field) else {
+            continue;
+        };
+        let related = match manager.resource.as_deref() {
+            Some(key) => admin.loader().get(key).ok().flatten(),
+            None => None,
+        };
+        let context = RelationContext {
+            manager,
+            owner: resource.clone(),
+            owner_id: owner_id.to_owned(),
+            related,
+            limit: 0,
+            offset: 0,
+            search: String::new(),
+            all_rows: false,
+        };
+        let data = relation::relation_data(connection, &context)
+            .await
+            .unwrap_or_default();
+        out.insert(name, data);
+    }
+    out
 }
 
 /// Parse a route id, or answer `404` like the edit page does.
@@ -377,6 +428,208 @@ fn parse_ids(data: &Map<String, Value>) -> Vec<i64> {
     ids.sort_unstable();
     ids.dedup();
     ids
+}
+
+/// Resolve the resource and relation manager named by the URL, plus the
+/// paging/search controls of the request.
+fn relation_context(
+    admin: &Admin,
+    name: &str,
+    owner_id: &str,
+    relation_name: &str,
+    raw_query: &str,
+) -> laravel::Result<(Resource, RelationContext)> {
+    let resource = resource(admin, name)?;
+    let field = flatten_fields(resource.form.as_ref())
+        .get(relation_name)
+        .cloned()
+        .ok_or_else(|| laravel::abort(404))?;
+    let manager = RelationManager::from_field(&field).ok_or_else(|| laravel::abort(404))?;
+    let related = match manager.resource.as_deref() {
+        Some(key) => admin
+            .loader()
+            .get(key)
+            .map_err(|error| schema_error(&error))?,
+        None => None,
+    };
+    let (limit, offset, search) = parse_relation_page(raw_query);
+    let context = RelationContext {
+        manager,
+        owner: resource.clone(),
+        owner_id: owner_id.to_owned(),
+        related,
+        limit,
+        offset,
+        search,
+        all_rows: false,
+    };
+    Ok((resource, context))
+}
+
+/// The ids of an `attach` payload: an array (`["1", 2]`) or one non-empty
+/// string, like the Go adapter's `relationIDs`.
+fn relation_ids(value: &Value) -> Option<Vec<String>> {
+    match value {
+        Value::Array(items) => Some(
+            items
+                .iter()
+                .map(|item| match item {
+                    Value::String(text) => text.clone(),
+                    Value::Number(number) => number.to_string(),
+                    _ => String::new(),
+                })
+                .collect(),
+        ),
+        Value::String(text) if !text.is_empty() => Some(vec![text.clone()]),
+        _ => None,
+    }
+}
+
+/// `GET /admin/{resource}/{id}/{relation}`: attached records and available
+/// options, as plain JSON.
+pub(crate) async fn relation_index(
+    admin: Arc<Admin>,
+    name: String,
+    owner_id: String,
+    relation: String,
+    request: Request,
+) -> laravel::Result<Response> {
+    let (resource, context) = relation_context(
+        &admin,
+        &name,
+        &owner_id,
+        &relation,
+        request.uri().query().unwrap_or_default(),
+    )?;
+    require(&admin, |admin| admin.can("manage", &resource))?;
+
+    let connection = db::default_connection()?;
+    let data = relation::relation_data(&connection, &context)
+        .await
+        .map_err(|error| laravel::abort_with(500, error.to_string()))?;
+    Ok(Response::new(Json(data)))
+}
+
+/// `POST /admin/{resource}/{id}/{relation}`: attach the submitted ids (one
+/// transaction for the whole list) and answer the refreshed relation data.
+pub(crate) async fn relation_store(
+    admin: Arc<Admin>,
+    name: String,
+    owner_id: String,
+    relation: String,
+    request: Request,
+) -> laravel::Result<Response> {
+    let (resource, context) = relation_context(
+        &admin,
+        &name,
+        &owner_id,
+        &relation,
+        request.uri().query().unwrap_or_default(),
+    )?;
+    require(&admin, |admin| {
+        admin.can("manage", &resource) && admin.can_model("create", &resource)
+    })?;
+
+    let body: Map<String, Value> = request.parse()?;
+    // Reject the unsupported create-related payload before any side effect:
+    // an attach loop must not run for a request that then fails.
+    if body.contains_key("data") {
+        if !context.manager.allow_create.unwrap_or(true) {
+            return Err(laravel::abort(403));
+        }
+        return Err(laravel::abort_with(
+            400,
+            "relation: creating related records is not supported by the Rust adapter",
+        ));
+    }
+    let connection = db::default_connection()?;
+    if let Some(ids) = body.get("attach").and_then(relation_ids) {
+        let empty = Map::new();
+        let pivot = body
+            .get("pivot")
+            .and_then(Value::as_object)
+            .unwrap_or(&empty);
+        relation::attach_all(&connection, &context, &ids, pivot)
+            .await
+            .map_err(|error| laravel::abort_with(400, error.to_string()))?;
+    }
+
+    let data = relation::relation_data(&connection, &context)
+        .await
+        .map_err(|error| laravel::abort_with(500, error.to_string()))?;
+    Ok(Response::new(Json(data)))
+}
+
+/// `PUT /admin/{resource}/{id}/{relation}/{relatedId}`: update the pivot
+/// columns of an attached row.
+pub(crate) async fn relation_update(
+    admin: Arc<Admin>,
+    name: String,
+    owner_id: String,
+    relation: String,
+    related_id: String,
+    request: Request,
+) -> laravel::Result<Response> {
+    let (resource, context) = relation_context(
+        &admin,
+        &name,
+        &owner_id,
+        &relation,
+        request.uri().query().unwrap_or_default(),
+    )?;
+    require(&admin, |admin| {
+        admin.can("manage", &resource) && admin.can_model("update", &resource)
+    })?;
+
+    let body: Map<String, Value> = request.parse()?;
+    if body.contains_key("data") {
+        return Err(laravel::abort_with(
+            400,
+            "relation: updating related records is not supported by the Rust adapter",
+        ));
+    }
+    let connection = db::default_connection()?;
+    let Some(pivot) = body.get("pivot").and_then(Value::as_object) else {
+        return Err(laravel::abort_with(
+            400,
+            "relation: the body carries no pivot to update",
+        ));
+    };
+    relation::update_pivot(&connection, &context, &related_id, pivot)
+        .await
+        .map_err(|error| laravel::abort_with(400, error.to_string()))?;
+
+    let data = relation::relation_data(&connection, &context)
+        .await
+        .map_err(|error| laravel::abort_with(500, error.to_string()))?;
+    Ok(Response::new(Json(data)))
+}
+
+/// `DELETE /admin/{resource}/{id}/{relation}/{relatedId}`: detach the row
+/// (pivot row deleted, owner link cleared).
+pub(crate) async fn relation_destroy(
+    admin: Arc<Admin>,
+    name: String,
+    owner_id: String,
+    relation: String,
+    related_id: String,
+) -> laravel::Result<Response> {
+    let (resource, context) = relation_context(&admin, &name, &owner_id, &relation, "")?;
+    require(&admin, |admin| {
+        admin.can("manage", &resource) && admin.can_model("delete", &resource)
+    })?;
+    if !context.manager.allow_detach.unwrap_or(true) {
+        return Err(laravel::abort(403));
+    }
+
+    let connection = db::default_connection()?;
+    relation::detach(&connection, &context, &related_id)
+        .await
+        .map_err(|error| laravel::abort_with(400, error.to_string()))?;
+    let data = relation::relation_data(&connection, &context)
+        .await
+        .map_err(|error| laravel::abort_with(500, error.to_string()))?;
+    Ok(Response::new(Json(data)))
 }
 
 /// The one-file multipart form of `POST /admin/upload`.

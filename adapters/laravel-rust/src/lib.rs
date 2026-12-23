@@ -38,16 +38,27 @@
 //! The adapter registers `GET /admin/{resource}`, `GET /admin/{resource}/create`,
 //! `GET /admin/{resource}/{id}/edit`, `POST /admin/{resource}`,
 //! `PUT|PATCH /admin/{resource}/{id}`, `DELETE /admin/{resource}/{id}`,
-//! `POST /admin/{resource}/bulk-delete`, `POST /admin/upload` and
-//! `GET /_quaestor/uploads/{file}`, and shares `contractVersion`, `navigation`,
-//! `permissions`, `currentUrl` and `adminUrl` with every page through
-//! [`HandleInertiaRequests`].
+//! `POST /admin/{resource}/bulk-delete`, the relation manager endpoints
+//! (`GET|POST /admin/{resource}/{id}/{relation}` and
+//! `PUT|DELETE /admin/{resource}/{id}/{relation}/{relatedId}`),
+//! `POST /admin/upload` and `GET /_quaestor/uploads/{file}`, and shares
+//! `contractVersion`, `navigation`, `permissions`, `currentUrl` and `adminUrl`
+//! with every page through [`HandleInertiaRequests`].
 //!
 //! Every route enforces the resource's permission keys: reads require `view`
 //! and `modelView`, the create page and store require `manage` and
 //! `modelCreate`, edit and update `manage` and `modelUpdate`, delete and bulk
 //! delete `manage` and `modelDelete`. A declared key that is not granted
 //! answers `403`; undeclared keys are open, and `*` grants everything.
+//!
+//! Relation managers follow a form field's `relationManager:` schema (see
+//! [`relation`]): `attached`/`available` reads for `belongsToMany`,
+//! `morphToMany`, `hasMany`, `hasOne`, `morphMany`, `belongsTo` and `morphTo`,
+//! pivot `attach`/`detach`/`update`/`sync`, and owner-link attach/detach for
+//! `belongsTo`/`morphTo`. Reading the relation requires `manage`; each
+//! mutation also requires the `model*` permission of its action, as in the Go
+//! adapter. The form page preloads the `relationManagers` prop of every
+//! declared manager on edit.
 //!
 //! Writes validate the submitted form against the resource's rule strings
 //! (the shared subset in `spec/rule-vectors.md`, plus `unique`/`exists` on the
@@ -85,6 +96,7 @@ pub mod handlers;
 pub mod middleware;
 pub mod props;
 pub mod query;
+pub mod relation;
 pub mod schema;
 pub mod validation;
 
@@ -108,6 +120,10 @@ pub use props::{
 pub use query::{
     DEFAULT_PER_PAGE, ListQuery, PaginatedRecords, apply, count_rows, find, is_sortable, paginate,
     searchable_fields,
+};
+pub use relation::{
+    DEFAULT_RELATION_LIMIT, MAX_RELATION_LIMIT, RelationContext, RelationData, RelationManager,
+    SelectOption, parse_relation_page,
 };
 pub use schema::{
     Column, FieldSchema, Filter, FormSchema, ListSchema, Navigation, Permissions, Resource,
@@ -448,6 +464,67 @@ impl Admin {
                     move |Params((resource, id)): Params<(String, String)>| {
                         let admin = Arc::clone(&delete_admin);
                         async move { handlers::destroy(admin, resource, id).await }
+                    },
+                );
+
+                let relation_index_admin = Arc::clone(&admin);
+                route.get(
+                    "/{resource}/{id}/{relation}",
+                    move |Params((resource, id, relation)): Params<(String, String, String)>,
+                          request: Request| {
+                        let admin = Arc::clone(&relation_index_admin);
+                        async move {
+                            handlers::relation_index(admin, resource, id, relation, request).await
+                        }
+                    },
+                );
+
+                let relation_store_admin = Arc::clone(&admin);
+                route.post(
+                    "/{resource}/{id}/{relation}",
+                    move |Params((resource, id, relation)): Params<(String, String, String)>,
+                          request: Request| {
+                        let admin = Arc::clone(&relation_store_admin);
+                        async move {
+                            handlers::relation_store(admin, resource, id, relation, request).await
+                        }
+                    },
+                );
+
+                let relation_update_admin = Arc::clone(&admin);
+                route.put(
+                    "/{resource}/{id}/{relation}/{relatedId}",
+                    move |Params((resource, id, relation, related_id)): Params<(
+                        String,
+                        String,
+                        String,
+                        String,
+                    )>,
+                          request: Request| {
+                        let admin = Arc::clone(&relation_update_admin);
+                        async move {
+                            handlers::relation_update(
+                                admin, resource, id, relation, related_id, request,
+                            )
+                            .await
+                        }
+                    },
+                );
+
+                let relation_destroy_admin = Arc::clone(&admin);
+                route.delete(
+                    "/{resource}/{id}/{relation}/{relatedId}",
+                    move |Params((resource, id, relation, related_id)): Params<(
+                        String,
+                        String,
+                        String,
+                        String,
+                    )>| {
+                        let admin = Arc::clone(&relation_destroy_admin);
+                        async move {
+                            handlers::relation_destroy(admin, resource, id, relation, related_id)
+                                .await
+                        }
                     },
                 );
 

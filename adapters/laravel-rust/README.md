@@ -21,6 +21,9 @@ routes, and the adapter renders the Inertia pages. It is built on
   - `PUT|PATCH /admin/{resource}/{id}` - update
   - `DELETE /admin/{resource}/{id}` - destroy
   - `POST /admin/{resource}/bulk-delete` - delete the selected ids
+  - `GET|POST /admin/{resource}/{id}/{relation}` - relation data / attach
+  - `PUT|DELETE /admin/{resource}/{id}/{relation}/{relatedId}` - pivot
+    update / detach
   - `POST /admin/upload` - store one uploaded file
   - `GET /_quaestor/uploads/{file}` - serve a stored upload (outside the
     admin prefix; the URL is configurable)
@@ -39,7 +42,7 @@ routes, and the adapter renders the Inertia pages. It is built on
   (password and hidden widgets): a stored secret is never sent back to the UI.
 - **Writes** (`src/form.rs`, `src/validation.rs`) - `POST`, `PUT|PATCH` and
   `DELETE` go through the framework's query builder (`Builder::insert/update/
-  delete`, `Values::set`, bound parameters). Submitted values are validated
+delete`, `Values::set`, bound parameters). Submitted values are validated
   against each field's `rules` string (the shared subset from
   `spec/rule-vectors.md`: `required`, `nullable`, `sometimes`, `string`,
   `numeric`, `integer`, `boolean`, `array`, `email`, `url`, `date`, `max`, `min`,
@@ -65,6 +68,28 @@ routes, and the adapter renders the Inertia pages. It is built on
 - **Bulk actions** - `POST /admin/{resource}/bulk-delete` takes `ids` (a JSON
   array, a form array or a comma-separated string), deletes them through the
   query builder and redirects with a flash message.
+- **Relation managers** (`src/relation.rs`) - a form field's `relationManager:`
+  schema drives the Go adapter's relation endpoints (`GET|POST
+/{resource}/{id}/{relation}`, `PUT|DELETE /{resource}/{id}/{relation}/{relatedId}`),
+  returning plain JSON `{attached, available}` like Go:
+  - reads: `belongsToMany`/`morphToMany` through a pivot `JOIN` (pivot columns
+    shaped into a `_pivot` object, JSON-stored pivot widgets decoded),
+    `hasMany`/`hasOne`/`morphMany` children by foreign key (+ morph type), and
+    `belongsTo`/`morphTo` by the owner's foreign key / polymorphic pair
+    (resolved by id _and_ type);
+  - `available` options for pivot kinds (not-yet-attached rows, label/value
+    columns), with the Go adapter's `perPage`/`page`/`q` controls - 50 rows by
+    default, capped at 200;
+  - writes: pivot `attach` (one transaction for the whole id list),
+    `detach`, pivot-column `update` and `sync`, plus owner-link
+    attach/detach for `belongsTo`/`morphTo`; pivot values are whitelisted to
+    the declared `pivotFields` and bound as parameters;
+  - permissions as in Go: the relation read requires `manage`, and each
+    mutation adds the `model*` permission of its action
+    (`modelCreate`/`modelUpdate`/`modelDelete`); `allowDetach: false` answers
+    `403` on delete;
+  - the edit page preloads the contract's `relationManagers` prop
+    (`RelationManagerData` per field) with the same 50-row default.
 - **Uploads** - `POST /admin/upload` stores one multipart `file` on the
   configured storage disk (`laravel::storage`, `UploadedFile::store`) and
   answers `{url, path, name, size, disk}`; a client-submitted `disk` field is
@@ -109,18 +134,18 @@ routing.web(routes::web::routes)
 Configuration comes from the environment (`Admin::from_env`) or the builder
 methods (`Admin::new(SchemaLoader::new(dir, dev)).with_base_url(...)`).
 
-| Variable                     | Meaning                                 | Default            |
-| ---------------------------- | --------------------------------------- | ------------------ |
-| `QUAESTOR_RESOURCE_PATH`     | YAML resource directory                 | `admin/resources`  |
-| `QUAESTOR_DEV` / `APP_DEBUG` | Re-scan schemas on every access         | off                |
-| `QUAESTOR_ADMIN_URL`         | Admin base URL                          | `/admin`           |
-| `QUAESTOR_PER_PAGE_CAP`      | Maximum `perPage`                       | `500`              |
-| `QUAESTOR_PERMISSIONS`       | Comma-separated granted permission keys | none               |
-| `QUAESTOR_ASSET_VERSION`     | Inertia asset version override          | Vite manifest hash |
-| `QUAESTOR_UPLOAD_DISK`       | Storage disk for uploads                | default disk       |
-| `QUAESTOR_UPLOAD_DIR`        | Directory on that disk                  | `uploads`          |
+| Variable                     | Meaning                                 | Default              |
+| ---------------------------- | --------------------------------------- | -------------------- |
+| `QUAESTOR_RESOURCE_PATH`     | YAML resource directory                 | `admin/resources`    |
+| `QUAESTOR_DEV` / `APP_DEBUG` | Re-scan schemas on every access         | off                  |
+| `QUAESTOR_ADMIN_URL`         | Admin base URL                          | `/admin`             |
+| `QUAESTOR_PER_PAGE_CAP`      | Maximum `perPage`                       | `500`                |
+| `QUAESTOR_PERMISSIONS`       | Comma-separated granted permission keys | none                 |
+| `QUAESTOR_ASSET_VERSION`     | Inertia asset version override          | Vite manifest hash   |
+| `QUAESTOR_UPLOAD_DISK`       | Storage disk for uploads                | default disk         |
+| `QUAESTOR_UPLOAD_DIR`        | Directory on that disk                  | `uploads`            |
 | `QUAESTOR_UPLOAD_URL`        | URL uploads are served from             | `/_quaestor/uploads` |
-| `QUAESTOR_UPLOAD_PERMISSION` | Permission for unscoped uploads         | none               |
+| `QUAESTOR_UPLOAD_PERMISSION` | Permission for unscoped uploads         | none                 |
 
 The app still provides the Inertia root view (`resources/views/app.html` with
 `{{ inertia }}`), the UI bundle and the Vite manifest, as for any Laravel Rust
@@ -128,7 +153,17 @@ Inertia application.
 
 ## What is not implemented yet
 
-- Relation managers, the Builder, and navigation beyond grouping resources
+- Relation writes beyond pivot/owner links: creating, updating or deleting
+  related records through the manager (the Go adapter's `data` payloads) is
+  rejected with `400`, so `hasMany`/`hasOne`/`morphMany` are read-only here;
+  relation fields submitted with the main form are not synced on save
+  (`relation::sync` is available to applications, but the store/update handlers
+  do not consume relation-manager fields yet)
+- Relation search is a bound `LIKE` on the label/value columns: it is
+  case-insensitive on SQLite and MySQL, but case-sensitive on PostgreSQL (Go
+  lowercases the term), and a non-text value column needs the driver to cast
+  it
+- The Builder, and navigation beyond grouping resources
 - `unique`/`exists` are checked but a concurrent insert can still race past
   them (as in Laravel); put a unique index on the column
 - Nested validation walks one level (a nested widget's own children are not
@@ -146,15 +181,19 @@ cargo test
 ```
 
 Unit tests cover schema parsing/validation/caching, query normalization,
-form write filtering, nested field definitions, read-only defaults and the
-rule engine; `tests/admin_routes.rs` boots a Laravel application on SQLite in
-memory and asserts the Inertia JSON of the admin pages and every endpoint
-(create, validation `422`, read/write permission `403`, update, delete, bulk
-delete, nested `nestedform`/`repeater` errors, read-only defaults, upload and
-serve, upload permissions and disk selection, active-content downloads,
-mode-visible writes, empty-write `422`, empty permission keys, read-only and
-password columns); `tests/rule_vectors.rs` runs the whole
-shared fixture (`spec/rule-vectors.json`, 198 vectors) through the Rust rule
-engine.
+form write filtering, nested field definitions, read-only defaults, the rule
+engine and the relation library (page parsing, manager defaults, `sync` and
+transactional attach); `tests/admin_routes.rs` boots a Laravel application on
+SQLite in memory and asserts the Inertia JSON of the admin pages and every
+endpoint (create, validation `422`, read/write permission `403`, update,
+delete, bulk delete, nested `nestedform`/`repeater` errors, read-only
+defaults, upload and serve, upload permissions and disk selection,
+active-content downloads, mode-visible writes, empty-write `422`, empty
+permission keys, read-only and password columns); `tests/relation_routes.rs`
+does the same for the relation managers (pivot attached/available with
+`_pivot`, paging/search/cap, attach/detach/pivot update, transactional attach,
+permissions, `hasOne`/`belongsTo`/`morphToMany`/`morphMany`/`morphTo`, and the
+preloaded form props); `tests/rule_vectors.rs` runs the whole shared fixture
+(`spec/rule-vectors.json`, 198 vectors) through the Rust rule engine.
 
 The reference implementation is `../laravel-go`.

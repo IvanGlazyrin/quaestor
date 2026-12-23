@@ -43,7 +43,9 @@ fn web(route: &mut Router) {
 `Admin::routes` registers `GET /admin/{resource}`, `GET /admin/{resource}/create`,
 `GET /admin/{resource}/{id}/edit`, `POST /admin/{resource}`,
 `PUT|PATCH /admin/{resource}/{id}`, `DELETE /admin/{resource}/{id}`,
-`POST /admin/{resource}/bulk-delete`, `POST /admin/upload` and
+`POST /admin/{resource}/bulk-delete`, the relation endpoints
+(`GET|POST /admin/{resource}/{id}/{relation}`,
+`PUT|DELETE /admin/{resource}/{id}/{relation}/{relatedId}`), `POST /admin/upload` and
 `GET /_quaestor/uploads/{file}`, and attaches `HandleInertiaRequests` to the
 admin group. Mount the route file in the `web` group
 (`routing.web(routes::web::routes)`) so sessions and CSRF protection are
@@ -53,18 +55,18 @@ Inertia application.
 
 Configuration comes from the environment or from the builder:
 
-| Variable                     | Meaning                                      | Default            |
-| ---------------------------- | -------------------------------------------- | ------------------ |
-| `QUAESTOR_RESOURCE_PATH`     | YAML resource directory                      | `admin/resources`  |
-| `QUAESTOR_DEV` / `APP_DEBUG` | Re-scan schemas on every access (hot reload) | off                |
-| `QUAESTOR_ADMIN_URL`         | Admin base URL                               | `/admin`           |
-| `QUAESTOR_PER_PAGE_CAP`      | Maximum `perPage`                            | `500`              |
-| `QUAESTOR_PERMISSIONS`       | Comma-separated granted permission keys      | none               |
-| `QUAESTOR_ASSET_VERSION`     | Inertia asset version override               | Vite manifest hash |
-| `QUAESTOR_UPLOAD_DISK`       | Storage disk for uploads                     | default disk       |
-| `QUAESTOR_UPLOAD_DIR`        | Directory on that disk                       | `uploads`          |
+| Variable                     | Meaning                                      | Default              |
+| ---------------------------- | -------------------------------------------- | -------------------- |
+| `QUAESTOR_RESOURCE_PATH`     | YAML resource directory                      | `admin/resources`    |
+| `QUAESTOR_DEV` / `APP_DEBUG` | Re-scan schemas on every access (hot reload) | off                  |
+| `QUAESTOR_ADMIN_URL`         | Admin base URL                               | `/admin`             |
+| `QUAESTOR_PER_PAGE_CAP`      | Maximum `perPage`                            | `500`                |
+| `QUAESTOR_PERMISSIONS`       | Comma-separated granted permission keys      | none                 |
+| `QUAESTOR_ASSET_VERSION`     | Inertia asset version override               | Vite manifest hash   |
+| `QUAESTOR_UPLOAD_DISK`       | Storage disk for uploads                     | default disk         |
+| `QUAESTOR_UPLOAD_DIR`        | Directory on that disk                       | `uploads`            |
 | `QUAESTOR_UPLOAD_URL`        | URL uploads are served from                  | `/_quaestor/uploads` |
-| `QUAESTOR_UPLOAD_PERMISSION` | Permission for unscoped uploads              | none               |
+| `QUAESTOR_UPLOAD_PERMISSION` | Permission for unscoped uploads              | none                 |
 
 ## What is implemented
 
@@ -94,6 +96,18 @@ Configuration comes from the environment or from the builder:
   successful mutation answers `303` to the resource list with an Inertia flash
   message (`laravel::inertia::flash`, overridable through
   `customMessages.flashCreate`/`flashUpdate`/`flashDelete`).
+- Relation managers (`relationManager:` on a form field, `src/relation.rs`):
+  `GET /{resource}/{id}/{relation}` answers `{attached, available}` as plain
+  JSON - pivot kinds (`belongsToMany`, `morphToMany`) through a pivot `JOIN`
+  with pivot columns shaped into a `_pivot` object, `hasMany`/`hasOne`/
+  `morphMany` children by foreign key (+ morph type), and `belongsTo`/`morphTo`
+  by the owner's foreign key / polymorphic pair. The available options are the
+  not-yet-attached rows, paged with the Go adapter's `perPage`/`page`/`q`
+  controls (50 rows by default, capped at 200). `POST` attaches ids in one
+  transaction, `PUT` updates the declared pivot columns and `DELETE` detaches
+  (pivot row deleted, owner link cleared). Permissions follow Go: `manage` for
+  the relation read, plus `modelCreate`/`modelUpdate`/`modelDelete` for the
+  mutations. The edit page preloads the contract's `relationManagers` props.
 - Uploads over the framework's file storage (`laravel::storage`):
   `POST /admin/upload` stores one multipart file (`UploadedFile::store`) and
   answers `{url, path, name, size, disk}`; `GET /_quaestor/uploads/{file}`
@@ -108,10 +122,15 @@ Configuration comes from the environment or from the builder:
 
 ## Not implemented yet
 
-Relation managers, the Builder, navigation beyond grouping resources,
-field-level upload checks (`accept`/`maxSize`), deeper nested validation
-(one level, no database rules inside nested widgets), and UI asset embedding
-(the old `rust-embed` over a non-existent `ui/dist` was removed; serve the
-built UI from `public/`).
+Relation writes beyond pivot/owner links (creating, updating or deleting
+related records through the manager - the Go adapter's `data` payloads - is
+rejected with `400`), syncing relation fields submitted with the main form
+(`relation::sync` is available to applications, but store/update do not
+consume relation fields yet), relation search case-folding on PostgreSQL (a
+bound `LIKE` is case-insensitive on SQLite/MySQL only), the Builder, navigation
+beyond grouping resources, field-level upload checks (`accept`/`maxSize`),
+deeper nested validation (one level, no database rules inside nested widgets),
+and UI asset embedding (the old `rust-embed` over a non-existent `ui/dist` was
+removed; serve the built UI from `public/`).
 
 The Go adapter remains the reference implementation.

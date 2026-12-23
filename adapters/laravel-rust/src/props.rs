@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 use crate::query::{ListQuery, PaginatedRecords};
+use crate::relation::RelationData;
 use crate::schema::Resource;
 
 /// Wire contract version between adapters and the UI build
@@ -164,6 +165,11 @@ pub struct FormPageProps {
     pub can_manage: bool,
     pub can_create: bool,
     pub can_update: bool,
+    /// Preloaded relation-manager data (attached + available), keyed by the
+    /// form field name. Empty on create pages and for resources without
+    /// relation managers.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub relation_managers: std::collections::BTreeMap<String, RelationData>,
 }
 
 #[cfg(test)]

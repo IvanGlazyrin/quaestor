@@ -337,24 +337,37 @@ pub fn record_to_json(row: &Row, resource: &Resource) -> serde_json::Value {
     serde_json::Value::Object(map)
 }
 
-fn cell_to_json(row: &Row, name: &str, hint: Option<&str>) -> serde_json::Value {
+pub(crate) fn cell_to_json(row: &Row, name: &str, hint: Option<&str>) -> serde_json::Value {
+    decode_cell(row, name, hint)
+}
+
+/// One column by position, for queries whose selected columns share a name.
+pub(crate) fn cell_to_json_at(row: &Row, index: usize, hint: Option<&str>) -> serde_json::Value {
+    decode_cell(row, index, hint)
+}
+
+fn decode_cell<'a>(
+    row: &Row,
+    column: impl Into<laravel::db::ColumnIndex<'a>> + Copy,
+    hint: Option<&str>,
+) -> serde_json::Value {
     let boolean_column = matches!(hint, Some("boolean" | "switch" | "checkbox" | "toggle"));
-    if boolean_column && let Ok(Some(value)) = row.try_get::<Option<bool>>(name) {
+    if boolean_column && let Ok(Some(value)) = row.try_get::<Option<bool>>(column) {
         return value.into();
     }
-    if let Ok(Some(value)) = row.try_get::<Option<i64>>(name) {
+    if let Ok(Some(value)) = row.try_get::<Option<i64>>(column) {
         return value.into();
     }
-    if let Ok(Some(value)) = row.try_get::<Option<f64>>(name) {
+    if let Ok(Some(value)) = row.try_get::<Option<f64>>(column) {
         return value.into();
     }
-    if let Ok(Some(value)) = row.try_get::<Option<bool>>(name) {
+    if let Ok(Some(value)) = row.try_get::<Option<bool>>(column) {
         return value.into();
     }
-    if let Ok(Some(value)) = row.try_get::<Option<String>>(name) {
+    if let Ok(Some(value)) = row.try_get::<Option<String>>(column) {
         return value.into();
     }
-    if let Ok(Some(value)) = row.try_get::<Option<serde_json::Value>>(name) {
+    if let Ok(Some(value)) = row.try_get::<Option<serde_json::Value>>(column) {
         return value;
     }
     serde_json::Value::Null
