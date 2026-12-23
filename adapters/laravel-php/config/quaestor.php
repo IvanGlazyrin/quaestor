@@ -32,4 +32,17 @@ return [
         'max_kb' => 10240,
         'mimes' => ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'txt', 'csv'],
     ],
+
+    // October-style record actions (`onXxx`), dispatched by
+    // POST {base_url}/{resource}/{id}/actions/{handler}. Keys are
+    // "{resource}.{handler}" (or "*.{handler}" as a fallback); values are any
+    // callable - a [class, method] pair, an invokable class name or a closure.
+    // Add `'permission' => 'modelDelete'` (a resource permission slot, a
+    // literal Gate ability, or '' for none) next to a `handler` key to
+    // override the default modelUpdate check. Example:
+    // 'actions' => [
+    //     'todos.onSave' => [\App\Quaestor\Actions\SaveTodo::class, 'handle'],
+    //     'todos.onDelete' => ['handler' => [\App\Quaestor\Actions\DeleteTodo::class, 'handle'], 'permission' => 'modelDelete'],
+    // ],
+    'actions' => [],
 ];

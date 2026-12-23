@@ -1,0 +1,26 @@
+resource: posts
+table: posts
+label: Posts
+permissions:
+  view: posts.view
+  manage: posts.manage
+  modelView: posts.view
+  modelCreate: posts.create
+  modelUpdate: posts.update
+  modelDelete: posts.delete
+list:
+  importable: true
+  exportable: true
+  searchable: [title]
+  columns:
+    - { name: id, label: ID, type: number, sortable: true }
+    - { name: title, label: Title, type: text, sortable: true }
+form:
+  fields:
+    title:
+      label: Title
+      type: text
+      rules: required
+    body:
+      label: Body
+      type: textarea

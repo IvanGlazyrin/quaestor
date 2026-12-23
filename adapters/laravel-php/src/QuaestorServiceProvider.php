@@ -23,6 +23,9 @@ class QuaestorServiceProvider extends ServiceProvider
     /** Default admin route prefix when the config is missing or invalid. */
     public const DEFAULT_BASE_URL = '/admin';
 
+    /** October `onXxx` handler names in `{id}/actions/{handler}` URLs. */
+    public const HANDLER_PATTERN = '[A-Za-z_][A-Za-z0-9_]*';
+
     /** Default base path serving the bundled UI (mirrors the Go adapter). */
     public const DEFAULT_ASSETS_URL = '/_quaestor/assets';
 
@@ -180,6 +183,12 @@ class QuaestorServiceProvider extends ServiceProvider
             ['method' => 'patch', 'uri' => '{resource}/{id}', 'action' => 'update', 'permissions' => ['manage', 'modelUpdate']],
             ['method' => 'delete', 'uri' => '{resource}/{id}', 'action' => 'destroy', 'permissions' => ['manage', 'modelDelete']],
             ['method' => 'post', 'uri' => '{resource}/bulk-delete', 'action' => 'bulkDelete', 'permissions' => ['manage', 'modelDelete']],
+            // Go-parity endpoints: reorder (list.reorder), CSV import/export
+            // (list.importable / list.exportable). They are 2-segment routes,
+            // so they cannot shadow the relation wildcards below.
+            ['method' => 'post', 'uri' => '{resource}/reorder', 'action' => 'reorder', 'permissions' => ['manage', 'modelUpdate']],
+            ['method' => 'get', 'uri' => '{resource}/export', 'action' => 'export', 'permissions' => ['view', 'modelView']],
+            ['method' => 'post', 'uri' => '{resource}/import', 'action' => 'import', 'permissions' => ['manage', 'modelCreate']],
             // RelationManager endpoints (the Go adapter's relation routes).
             // GET {id}/edit is registered above, so it wins over the
             // GET {id}/{relation} wildcard; {relation} and {relatedId} are
@@ -188,6 +197,12 @@ class QuaestorServiceProvider extends ServiceProvider
             ['method' => 'post', 'uri' => '{resource}/{id}/{relation}', 'action' => 'relationStore', 'permissions' => ['manage', 'modelCreate'], 'wheres' => ['relation' => self::RELATION_PATTERN]],
             ['method' => 'put', 'uri' => '{resource}/{id}/{relation}/{relatedId}', 'action' => 'relationUpdate', 'permissions' => ['manage', 'modelUpdate'], 'wheres' => ['relation' => self::RELATION_PATTERN, 'relatedId' => self::RELATED_ID_PATTERN]],
             ['method' => 'delete', 'uri' => '{resource}/{id}/{relation}/{relatedId}', 'action' => 'relationDestroy', 'permissions' => ['manage', 'modelDelete'], 'wheres' => ['relation' => self::RELATION_PATTERN, 'relatedId' => self::RELATED_ID_PATTERN]],
+            // October-style record actions (`onXxx`): {id}/actions/{handler}
+            // is 4 segments, so it cannot shadow the relation routes (3
+            // segments, or 4 for other verbs). The model permission is
+            // per-action and checked in the controller, so the route only
+            // stacks `manage` - like the Go reference.
+            ['method' => 'post', 'uri' => '{resource}/{id}/actions/{handler}', 'action' => 'action', 'permissions' => ['manage'], 'wheres' => ['handler' => self::HANDLER_PATTERN]],
         ]);
     }
 
@@ -246,6 +261,18 @@ class QuaestorServiceProvider extends ServiceProvider
 
         if (str_starts_with($action, 'relation')) {
             return [RelationController::class, $action];
+        }
+
+        if ($action === 'reorder') {
+            return [ReorderController::class, 'reorder'];
+        }
+
+        if ($action === 'export' || $action === 'import') {
+            return [ImportExportController::class, $action];
+        }
+
+        if ($action === 'action') {
+            return [ActionController::class, 'run'];
         }
 
         return [AdminController::class, $action];

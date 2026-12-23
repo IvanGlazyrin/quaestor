@@ -220,9 +220,11 @@ class QueryBuilder
      *
      * @param array $res normalized resource schema
      * @param array $q ['page','perPage','sort','dir','search','filters']
+     * @param int $maxPerPage cap for perPage; the list page uses MAX_PER_PAGE,
+     *                        CSV export passes its own (higher) row cap
      * @return array{rows:object,count:object}
      */
-    public static function select(array $res, array $q): array
+    public static function select(array $res, array $q, int $maxPerPage = self::MAX_PER_PAGE): array
     {
         $table = $res['table'] ?? '';
         if (! is_string($table) || ! self::isValidIdentifier($table)) {
@@ -299,7 +301,7 @@ class QueryBuilder
             }
         }
 
-        $perPage = max(1, min(self::MAX_PER_PAGE, self::intValue($q['perPage'] ?? null, 15)));
+        $perPage = max(1, min($maxPerPage, self::intValue($q['perPage'] ?? null, 15)));
         // Capped page: the offset stays an int even for out-of-range input.
         $page = max(1, min(self::MAX_PAGE, self::intValue($q['page'] ?? null, 1)));
         $query->offset(($page - 1) * $perPage)->limit($perPage);

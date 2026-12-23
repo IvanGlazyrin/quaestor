@@ -1,0 +1,22 @@
+resource: sheds
+table: sheds
+label: Sheds
+permissions:
+  view: sheds.view
+  manage: sheds.manage
+  modelView: sheds.view
+  modelCreate: sheds.create
+  modelUpdate: sheds.update
+  modelDelete: sheds.delete
+list:
+  reorder: true
+  defaultSort: { field: sort_order, dir: asc }
+  columns:
+    - { name: id, label: ID, type: number, sortable: true }
+    - { name: name, label: Name, type: text }
+    - { name: sort_order, label: Order, type: number, sortable: true }
+form:
+  fields:
+    name:
+      label: Name
+      type: text

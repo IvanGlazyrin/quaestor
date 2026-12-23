@@ -11,8 +11,11 @@ implementation; this adapter covers a subset of it.
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `SchemaLoader`            | Load `admin/resources/*.yaml`, normalize October aliases, cache (dev mode re-scans), build navigation                                                                                                                                   |
 | `AdminController`         | `index` / `create` / `edit` / `store` / `update` / `destroy` / `bulkDelete` / `upload`, rendering Inertia `ResourceIndex` / `ResourceForm`                                                                                              |
-| `RelationController`      | `relationIndex` / `relationStore` / `relationUpdate` / `relationDestroy`: JSON `{attached, available}` endpoints for RelationManager form fields                                                                                       |
-| `RelationRepository`      | Relation reads and writes on Laravel's query builder: pivot joins with `_pivot`, owner-scoped children, belongsTo/morphTo pairs, paging/search, transactional attaches                                                                    |
+| `RelationController`      | `relationIndex` / `relationStore` / `relationUpdate` / `relationDestroy`: JSON `{attached, available}` endpoints for RelationManager form fields                                                                                        |
+| `RelationRepository`      | Relation reads and writes on Laravel's query builder: pivot joins with `_pivot`, owner-scoped children, belongsTo/morphTo pairs, paging/search, transactional attaches                                                                  |
+| `ReorderController`       | `POST {resource}/reorder` for `list.reorder`: October's three body forms, sort-value permutation or renumbering, one transactional write                                                                                                |
+| `ActionController`        | `POST {resource}/{id}/actions/{handler}` for October `onXxx` buttons: dispatches a callable from `config('quaestor.actions')`, per-action model permission                                                                              |
+| `ImportExportController`  | CSV `GET {resource}/export` and `POST {resource}/import` for `list.exportable` / `list.importable`: column whitelist, form validation, formula-injection neutralization, size/row caps                                                  |
 | `PermissionMiddleware`    | Per-action string permission keys checked through Laravel's `Gate`                                                                                                                                                                      |
 | `QueryBuilder`            | Whitelisted list reads through Laravel's query builder (driver-quoted identifiers, schema columns only, no `SELECT *`), parameterized filters/sorts; the same field whitelist for writes, with empty never-read widget defaults dropped |
 | `Validation`              | Server-side subset of Laravel-style `rules` (`required`, `max`, `min`, `numeric`, `integer`, `boolean`, `email`, `in`, `not_in`)                                                                                                        |
@@ -22,16 +25,18 @@ implementation; this adapter covers a subset of it.
 Configuration lives in `config/quaestor.php` and is publishable with
 `vendor:publish --tag=quaestor-config`: `resources_path`, `base_url` (default
 `/admin`), `assets_url` (default `/_quaestor/assets`), `root_view` (default
-`quaestor::app`), `middleware` (route group, default `['web']`) and
-`uploads.disk` / `uploads.disks` / `uploads.max_kb` / `uploads.mimes`.
+`quaestor::app`), `middleware` (route group, default `['web']`),
+`uploads.disk` / `uploads.disks` / `uploads.max_kb` / `uploads.mimes` and
+`actions` (the `onXxx` handler registry, see [Record actions](#record-actions)).
 
 ## What is not implemented
 
 - **No authentication.** The admin routes run in the configurable
   `middleware` group (default `web`); add `auth` (and your own permission
   middleware) in production.
-- **No `ExtendForm` / `ExtendList` hooks.** The Go adapter has hooks; this
-  adapter has none.
+- **No `ExtendForm` / `ExtendList` (or save/validation) hooks.** The Go
+  adapter's hook surface is not ported; the only extension point is the
+  `onXxx` action registry (see [Record actions](#record-actions)).
 - **No validation against `spec/resource.schema.json`.** `SchemaLoader` only
   checks that `resource`, `table` and `label` are present and that
   `resource`/`table` are valid identifiers. The full JSON schema is not
@@ -59,6 +64,13 @@ otherwise be swallowed by `POST {resource}` / `GET {resource}`. The wildcard
 is additionally constrained to `[A-Za-z_][A-Za-z0-9_]*`, the same names
 `SchemaLoader` accepts.
 
+The same ordering keeps the Go-parity endpoints unambiguous:
+`POST {resource}/reorder`, `GET {resource}/export` and `POST {resource}/import`
+are 2-segment routes next to `POST {resource}/bulk-delete`, and
+`POST {resource}/{id}/actions/{handler}` is 4 segments - the relation routes
+are 3 segments (GET/POST) or 4 for other verbs, so nothing shadows anything.
+The `{handler}` segment is constrained to an identifier.
+
 `GET {assets_url}/{path}` (default `/_quaestor/assets/{path}`) serves files
 from `ui/dist` only: both the root and the requested path are `realpath`'d and
 the result must stay inside the root, so `..` traversal, absolute paths,
@@ -74,12 +86,12 @@ A form field of `type: relation` with a `relationManager` block gets October
 style relation management, mirroring the Go adapter. The UI talks to these
 JSON endpoints directly (not through Inertia); `{relation}` is the field name:
 
-| Method | URI                                          | Permissions                     |
-| ------ | -------------------------------------------- | ------------------------------- |
-| GET    | `{resource}/{id}/{relation}`                  | `manage`                        |
-| POST   | `{resource}/{id}/{relation}`                  | `manage` + `modelCreate`         |
-| PUT    | `{resource}/{id}/{relation}/{relatedId}`      | `manage` + `modelUpdate`         |
-| DELETE | `{resource}/{id}/{relation}/{relatedId}`      | `manage` + `modelDelete`         |
+| Method | URI                                      | Permissions              |
+| ------ | ---------------------------------------- | ------------------------ |
+| GET    | `{resource}/{id}/{relation}`             | `manage`                 |
+| POST   | `{resource}/{id}/{relation}`             | `manage` + `modelCreate` |
+| PUT    | `{resource}/{id}/{relation}/{relatedId}` | `manage` + `modelUpdate` |
+| DELETE | `{resource}/{id}/{relation}/{relatedId}` | `manage` + `modelDelete` |
 
 `GET` returns `{attached: [...], available: [...]}` (available is empty for
 non-pivot kinds). `page` / `perPage` page both lists with one offset
@@ -100,6 +112,63 @@ On the edit page the form props carry `relationManagers`: the `{attached,
 available}` data of every relation field, keyed by field name, so the widget
 opens without a round trip. An unknown resource or relation is a 404, a
 malformed payload a 400.
+
+## Reordering
+
+A resource with `list.reorder: true` (and optionally `list.reorderColumn`,
+default `sort_order`) gets October-style up/down controls; the list engine
+posts the new id order to `POST {resource}/reorder`. The endpoint accepts the
+same three body forms as the Go adapter - `{ids}`, `{record_ids, sort_orders}`
+and `{id, position}` - and answers `{"ok": true, "ids": [...]}` (or redirects
+an Inertia request back to the list with a flash).
+
+The `ids` form permutes the records' current sort values (records on other
+pages keep theirs); duplicated or NULL values trigger a renumbering of the
+whole table along the desired order instead of a no-op. The read runs inside
+the write transaction and locks the rows on Postgres/MySQL (`lockForUpdate()`
+is a no-op on SQLite), so two administrators cannot plan from the same
+snapshot. A malformed body or an out-of-range position is a 400, an unknown id
+a 404, a missing permission a 403. Routes require `manage` + `modelUpdate`.
+See [Lists → Reordering records](../../docs-site/list.md#reordering-records)
+for the protocol.
+
+## Record actions
+
+October `onXxx` buttons (`attributes.data-request: onSave`) post to
+`POST {resource}/{id}/actions/{handler}`. Handlers are app code, registered in
+`config/quaestor.actions`:
+
+```php
+'actions' => [
+    'todos.onSave' => [\App\Quaestor\Actions\SaveTodo::class, 'handle'],
+    '*.onCheck' => \App\Quaestor\Actions\CheckDevice::class, // invokable
+    'todos.onDelete' => [
+        'handler' => [\App\Quaestor\Actions\DeleteTodo::class, 'handle'],
+        'permission' => 'modelDelete', // a resource slot, a Gate ability, or ''
+    ],
+],
+```
+
+A handler receives an `ActionContext` (`resource` schema, `id`, decoded
+`data`, `request`, found `record`) and may return an array with `data`,
+`redirect` and `flash` keys, merged into the envelope
+`{ok, handler, data?, redirect?, flash?}`. The route requires `manage`; the
+handler also requires the resource's `modelUpdate` key unless the entry
+overrides it. An unknown handler is a 404, a throwing one a logged 500. Use
+class callables in production: `config:cache` cannot serialize closures.
+
+## Import & export
+
+`list.exportable: true` adds `GET {resource}/export`: the current list
+selection (search/sort/filters) as UTF-8 CSV with a BOM, using the visible
+`list.columns` (or the first row's sorted keys), up to 10 000 rows.
+`list.importable: true` adds `POST {resource}/import`, which accepts a CSV as a
+multipart `file` or a raw body, whitelists header columns against the writable
+form fields, validates every row with the form rules and inserts it, and
+answers `{imported, skipped, errors?}` (at most 20 errors). Requests are capped
+at 10 MiB and 10 000 rows; formula-like cells are neutralized on export.
+Export requires `view` (+ `modelView`), import `manage` (+ `modelCreate`).
+See [Lists → Import & export](../../docs-site/list.md#import-export).
 
 ## Root view
 

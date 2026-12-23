@@ -64,6 +64,15 @@ class SchemaLoader
         if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $r['table'])) {
             throw new \InvalidArgumentException("$source: invalid table name");
         }
+        // A reorder column reaches SQL as an identifier: reject anything else
+        // at load time (the Go loader does the same). Whether it is a real
+        // column is checked on the first reorder request - the loader has no
+        // database access.
+        $reorderColumn = is_array($r['list'] ?? null) ? ($r['list']['reorderColumn'] ?? null) : null;
+        if ($reorderColumn !== null && $reorderColumn !== ''
+            && (!is_string($reorderColumn) || !preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $reorderColumn))) {
+            throw new \InvalidArgumentException("$source: invalid reorderColumn");
+        }
     }
 
     /** October CMS v1.1.12 aliases -> canonical Quaestor schema. */

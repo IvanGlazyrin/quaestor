@@ -93,6 +93,34 @@ foreach ($relationRoutes as [$method, $uri, $permissions]) {
     assert($routes[$i]['permissions'] === $permissions, "relation route $method $uri permissions");
 }
 
+/*
+ * Remaining Go-parity endpoints: reorder, CSV import/export and October
+ * record actions. Reorder/import/export are 2-segment POST/GET routes;
+ * actions live on {resource}/{id}/actions/{handler} (4 segments), so they
+ * cannot shadow the relation routes (3 segments, or 4 for other verbs).
+ */
+$parityRoutes = [
+    ['post', '{resource}/reorder', ['manage', 'modelUpdate']],
+    ['get', '{resource}/export', ['view', 'modelView']],
+    ['post', '{resource}/import', ['manage', 'modelCreate']],
+    ['post', '{resource}/{id}/actions/{handler}', ['manage']],
+];
+foreach ($parityRoutes as [$method, $uri, $permissions]) {
+    $i = $position($method, $uri);
+    assert($i !== -1, "route $method $uri must exist");
+    assert($routes[$i]['permissions'] === $permissions, "route $method $uri permissions");
+}
+
+// The action handler segment is an identifier, like resource and relation
+// names - the route must constrain it.
+$actionRoute = $routes[$position('post', '{resource}/{id}/actions/{handler}')];
+assert(isset($actionRoute['wheres']['handler']), 'action handler segment must be constrained');
+$handlerPattern = '/^' . QuaestorServiceProvider::HANDLER_PATTERN . '$/';
+assert(preg_match($handlerPattern, 'onSave') === 1);
+assert(preg_match($handlerPattern, '2') === 0);
+assert(preg_match($handlerPattern, 'on-save') === 0);
+assert(preg_match($handlerPattern, '..') === 0);
+
 // URL segments are constrained: relation names are identifiers, related ids
 // also accept numeric primary keys.
 $relationPattern = '/^' . QuaestorServiceProvider::RELATION_PATTERN . '$/';

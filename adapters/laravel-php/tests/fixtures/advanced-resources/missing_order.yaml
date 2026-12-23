@@ -1,0 +1,6 @@
+resource: missing_order
+table: sheds
+label: Missing order
+list:
+  reorder: true
+  reorderColumn: position

@@ -12,17 +12,20 @@ implements the same `spec/inertia-contract.ts` as the Go adapter.
 
 ## What exists
 
-| Component                 | Responsibility                                                                                  |
-| ------------------------- | ----------------------------------------------------------------------------------------------- |
-| `SchemaLoader`            | load `admin/resources/*.yaml`, validate + normalize, build navigation                           |
-| `AdminController`         | index / create / edit / store / update / destroy / bulk delete / upload                         |
-| `RelationController`      | RelationManager JSON endpoints: attached + available, attach, pivot update, detach              |
-| `RelationRepository`      | relation reads/writes through Laravel's query builder (pivot joins, owner scopes, transactions) |
-| `PermissionMiddleware`    | string-permission checks per action                                                             |
-| `QueryBuilder`            | whitelisted, parameterized queries through Laravel's query builder                              |
-| `Validation`              | Laravel-style rules from YAML, incl. `unique`/`exists` in nested rows                           |
-| `AdminInstallCommand`     | scaffold resources / publish UI + views                                                         |
-| `QuaestorServiceProvider` | package registration (config + views + routes + publish tags + assets)                          |
+| Component                 | Responsibility                                                                                           |
+| ------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `SchemaLoader`            | load `admin/resources/*.yaml`, validate + normalize, build navigation                                    |
+| `AdminController`         | index / create / edit / store / update / destroy / bulk delete / upload                                  |
+| `RelationController`      | RelationManager JSON endpoints: attached + available, attach, pivot update, detach                       |
+| `RelationRepository`      | relation reads/writes through Laravel's query builder (pivot joins, owner scopes, transactions)          |
+| `ReorderController`       | `POST {resource}/reorder`: October's three body forms, sort-value permutation/renumbering, transactional |
+| `ActionController`        | `POST {resource}/{id}/actions/{handler}`: the `onXxx` registry from `config('quaestor.actions')`         |
+| `ImportExportController`  | CSV `GET {resource}/export` / `POST {resource}/import`: whitelist, validation, injection guard, caps     |
+| `PermissionMiddleware`    | string-permission checks per action                                                                      |
+| `QueryBuilder`            | whitelisted, parameterized queries through Laravel's query builder                                       |
+| `Validation`              | Laravel-style rules from YAML, incl. `unique`/`exists` in nested rows                                    |
+| `AdminInstallCommand`     | scaffold resources / publish UI + views                                                                  |
+| `QuaestorServiceProvider` | package registration (config + views + routes + publish tags + assets)                                   |
 
 Configuration lives in `config/quaestor.php`.
 
@@ -51,6 +54,11 @@ return [
         'max_kb' => 10240,
         'mimes' => ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'txt', 'csv'],
     ],
+    // October onXxx handlers: "{resource}.{handler}" (or "*.{handler}").
+    'actions' => [
+        // 'todos.onSave' => [\App\Quaestor\Actions\SaveTodo::class, 'handle'],
+        // 'todos.onDelete' => ['handler' => ..., 'permission' => 'modelDelete'],
+    ],
 ];
 ```
 
@@ -58,8 +66,9 @@ return [
 prefix; `assets_url` is the base path of the bundled UI; `root_view` is the
 Inertia shell (see below); `middleware` is the route group (default
 `['web']`, add `auth` in production); `uploads` caps upload size, extensions
-and disks (see below). In `local` / `development` the `SchemaLoader` runs in
-dev mode and the Builder route is registered.
+and disks (see below); `actions` registers the `onXxx` handlers (see
+[Record actions](#record-actions)). In `local` / `development` the
+`SchemaLoader` runs in dev mode and the Builder route is registered.
 
 ## Routes and controller
 
@@ -79,6 +88,17 @@ Route::middleware(config('quaestor.middleware', ['web']))->prefix(config('quaest
     // PUT/PATCH {resource}/{id}, DELETE {resource}/{id},
     // POST {resource}/bulk-delete - "manage" plus the matching model* guard;
     // POST upload - "manage" only
+
+    // Go-parity endpoints:
+    Route::post('{resource}/reorder', [ReorderController::class, 'reorder'])
+        ->middleware([PermissionMiddleware::class . ':manage', PermissionMiddleware::class . ':modelUpdate']);
+    Route::get('{resource}/export', [ImportExportController::class, 'export'])
+        ->middleware([PermissionMiddleware::class . ':view', PermissionMiddleware::class . ':modelView']);
+    Route::post('{resource}/import', [ImportExportController::class, 'import'])
+        ->middleware([PermissionMiddleware::class . ':manage', PermissionMiddleware::class . ':modelCreate']);
+    Route::post('{resource}/{id}/actions/{handler}', [ActionController::class, 'run'])
+        ->middleware([PermissionMiddleware::class . ':manage'])
+        ->where('handler', '[A-Za-z_][A-Za-z0-9_]*');
 
     // RelationManager endpoints ({relation} is the form field name):
     Route::get('{resource}/{id}/{relation}', [RelationController::class, 'relationIndex'])
@@ -198,6 +218,106 @@ What it supports, mirroring the Go adapter's `relation_repository.go`:
 - **Errors:** unknown resource or relation 404; malformed payload 400; missing permission 403.
 
 Pivot values of structured fields (repeater, taglist, ...) are stored as JSON text and decoded on read, the same as record columns. A table or column named by the relation metadata must be a valid identifier; otherwise the request fails instead of reaching SQL.
+
+## Reordering
+
+`list.reorder: true` (plus an optional `list.reorderColumn`, default
+`sort_order`) makes the list's up/down controls post the new id order to
+`POST {base}/{resource}/reorder`. The `SchemaLoader` keeps both keys and
+rejects a `reorderColumn` that is not an identifier at load time, like the Go
+loader; whether it is a real table column is checked on the request (the
+loader has no database access) - a missing column answers `500` before any SQL
+with it runs.
+
+The endpoint is the port of the Go adapter's `reorder.go` and accepts the same
+bodies - `{"ids": [...]}`, October's
+`{"record_ids": [...], "sort_orders": [...]}` and `{"id": 7, "position": 3}` -
+with the same semantics:
+
+- `ids` permutes the listed records' current sort values, so records on other
+  pages keep theirs; when values are duplicated or NULL the table is
+  renumbered along the desired order instead of a no-op permutation.
+- `record_ids`/`sort_orders` writes the posted values as-is.
+- `id`/`position` moves one record to the absolute 1-based rank.
+- The read (`SELECT id, {column} ... ORDER BY {column}, id FOR UPDATE` on
+  Postgres/MySQL; `lockForUpdate()` is a no-op on SQLite) and all writes run in
+  one transaction: a failure rolls the order back.
+- Answers `{"ok": true, "ids": [...]}`; an Inertia request is redirected to the
+  list with a flash instead. Errors answer `{"ok": false, "error": "..."}`:
+  `400` malformed body / resource without `list.reorder` / out-of-range
+  position, `404` unknown id, `413` body over 8 MiB.
+- The route requires `manage` + `modelUpdate`.
+
+The full protocol is shared with the other adapters and documented in
+[Lists → Reordering records](/list#reordering-records).
+
+## Record actions
+
+October `onXxx` buttons (`attributes.data-request: onSave`) post to
+`POST {base}/{resource}/{id}/actions/{handler}`. In Laravel the handler
+registry is config, not a hook object:
+
+```php
+// config/quaestor.php
+'actions' => [
+    'todos.onSave' => [\App\Quaestor\Actions\SaveTodo::class, 'handle'],
+    '*.onCheck' => \App\Quaestor\Actions\CheckDevice::class, // invokable
+    'todos.onDelete' => [
+        'handler' => [\App\Quaestor\Actions\DeleteTodo::class, 'handle'],
+        'permission' => 'modelDelete', // a resource slot, a Gate ability, or ''
+    ],
+],
+```
+
+A handler is any callable addressed by `{resource}.{handler}`; the `*`
+fallback answers when no exact entry exists. Use class callables in
+production: `config:cache` cannot serialize closures. It receives an
+`ActionContext` (`resource` schema, `id`, decoded `data`, `request`, the found
+`record`) and may return an array with `data`, `redirect` and `flash` keys,
+merged into the envelope:
+
+```json
+{
+  "ok": true,
+  "handler": "onSave",
+  "data": { "serial": "SN-9" },
+  "redirect": "/admin/todos",
+  "flash": { "type": "success", "message": "Saved" }
+}
+```
+
+The route requires `manage`; the handler additionally requires the resource's
+`modelUpdate` key unless the entry sets `permission`. An unknown handler is a
+`404`, a malformed body a `400`, a throwing handler a logged `500` (the
+message reaches the client only with `app.debug`), and a missing record a
+`404` before the handler runs. Shared documentation:
+[Customization → Record actions](/customization#record-actions-october-onxxx).
+
+## Import & export
+
+Opt in per resource with `list.exportable` / `list.importable`:
+
+- `GET {base}/{resource}/export` renders the current list selection
+  (search/sort/filters) as UTF-8 CSV with a BOM, using the visible
+  `list.columns` (or the first row's sorted keys), up to 10 000 rows. The
+  route requires `view` + `modelView`.
+- `POST {base}/{resource}/import` accepts a CSV as the multipart field `file`
+  or as a raw body, matches header columns against the writable form fields
+  (`QueryBuilder::safeColumns`), validates each row with the form rules and
+  inserts it through the same whitelist as `store`. It answers
+  `{ "imported": n, "skipped": n, "errors": [...] }` (at most 20 errors). The
+  route requires `manage` + `modelCreate`.
+- Caps: 10 MiB and 10 000 rows per import (`413` when the body is too large).
+- Formula-like cells (`=`, `+`, `-`, `@`, `|`, `%`, tab/CR prefixes) are
+  neutralized with a leading apostrophe on export to prevent spreadsheet
+  formula injection.
+
+```bash
+curl -o todos.csv "http://localhost:8000/admin/todos/export?search=open"
+curl -F "file=@todos.csv" http://localhost:8000/admin/todos/import
+```
+
+Shared documentation: [Lists → Import & export](/list#import-export).
 
 ## Root view and assets
 

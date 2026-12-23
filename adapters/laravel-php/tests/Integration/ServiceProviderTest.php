@@ -38,6 +38,10 @@ class ServiceProviderTest extends TestCase
             'admin/{resource}/create',
             'admin/{resource}/{id}/edit',
             'admin/{resource}/bulk-delete',
+            'admin/{resource}/reorder',
+            'admin/{resource}/export',
+            'admin/{resource}/import',
+            'admin/{resource}/{id}/actions/{handler}',
             'admin/upload',
             '_quaestor/assets/{path}',
         ] as $uri) {

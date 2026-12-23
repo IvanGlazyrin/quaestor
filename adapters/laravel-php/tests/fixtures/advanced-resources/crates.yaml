@@ -1,0 +1,17 @@
+resource: crates
+table: crates
+label: Crates
+permissions:
+  manage: crates.manage
+  modelUpdate: crates.update
+list:
+  reorder: true
+  reorderColumn: position
+  columns:
+    - { name: id, label: ID, type: number }
+    - { name: position, label: Position, type: number }
+form:
+  fields:
+    weight:
+      label: Weight
+      type: number
