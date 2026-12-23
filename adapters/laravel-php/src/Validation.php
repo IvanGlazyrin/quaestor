@@ -14,7 +14,9 @@ use Illuminate\Support\Facades\DB;
  * `unique` and `exists` are server-only: they query the database and are
  * no-ops in the client engines. Callers pass the save mode and the current
  * record id so `unique` can exclude the record being updated:
- * `Validation::validate($form, $data, 'update', $id)`.
+ * `Validation::validate($form, $data, 'update', $id)`. The database rules also
+ * run on `nestedform`/`repeater` children, where each child row's own id is
+ * the except id of its `unique`.
  */
 class Validation
 {
@@ -36,7 +38,8 @@ class Validation
                 // silently accepts the value.
                 if ($rule['name'] === 'unique' || $rule['name'] === 'exists') {
                     if (self::isEmpty($value)) continue;
-                    if ($msg = self::checkDatabaseRule($value, $rule, $label, $name, $mode, $currentId)) {
+                    $except = $mode === 'update' ? $currentId : null;
+                    if ($msg = self::checkDatabaseRule($value, $rule, $label, $name, $except)) {
                         $errors[$name][] = $msg;
                     }
                     continue;
@@ -45,8 +48,78 @@ class Validation
                     $errors[$name][] = $msg;
                 }
             }
+            self::validateNested($name, $schema, $value, $errors);
         }
         return $errors;
+    }
+
+    /**
+     * Evaluates the database-backed rules of `nestedform`/`repeater` children.
+     *
+     * A child row is a record of its own: `unique` without an explicit except
+     * id ignores the row's own id (read from `id`, or a widget's
+     * `props.itemKey`), never the parent's, so re-saving an unchanged child is
+     * not a false duplicate. A row without an id excludes nothing. `exists`
+     * ignores the except id entirely.
+     *
+     * @param array<string,mixed> $schema
+     * @param array<string,array<int,string>> $errors
+     */
+    private static function validateNested(string $name, array $schema, mixed $value, array &$errors): void
+    {
+        $type = $schema['type'] ?? '';
+        if (!in_array($type, ['nestedform', 'repeater'], true)) return;
+        $children = is_array($schema['form'] ?? null) ? $schema['form'] : [];
+        if ($children === []) return;
+        $itemKey = self::nestedItemKey($schema);
+        if ($type === 'nestedform') {
+            self::validateNestedRow($name, is_array($value) ? $value : [], $children, $itemKey, $errors);
+            return;
+        }
+        if (!is_array($value)) return;
+        foreach (array_values($value) as $i => $row) {
+            self::validateNestedRow($name . '.' . $i, is_array($row) ? $row : [], $children, $itemKey, $errors);
+        }
+    }
+
+    /**
+     * @param array<string,mixed> $row
+     * @param array<string,mixed> $children
+     * @param array<string,array<int,string>> $errors
+     */
+    private static function validateNestedRow(string $prefix, array $row, array $children, string $itemKey, array &$errors): void
+    {
+        $rowId = self::nestedRowId($row, $itemKey);
+        foreach ($children as $childName => $child) {
+            if (!is_array($child)) continue;
+            if (($child['readonly'] ?? false) || ($child['readOnly'] ?? false) || ($child['hidden'] ?? false)) continue;
+            $childValue = $row[$childName] ?? null;
+            $label = $child['label'] ?? ucfirst(str_replace('_', ' ', (string) $childName));
+            foreach (self::parseRules((string) ($child['rules'] ?? '')) as $rule) {
+                if ($rule['name'] !== 'unique' && $rule['name'] !== 'exists') continue;
+                if (self::isEmpty($childValue)) continue;
+                if ($msg = self::checkDatabaseRule($childValue, $rule, $label, (string) $childName, $rowId)) {
+                    $errors[$prefix . '.' . $childName][] = $msg;
+                    break; // one message per child field, like Go/Rust
+                }
+            }
+        }
+    }
+
+    /** @param array<string,mixed> $schema */
+    private static function nestedItemKey(array $schema): string
+    {
+        $key = $schema['props']['itemKey'] ?? null;
+        return is_string($key) && trim($key) !== '' ? trim($key) : 'id';
+    }
+
+    /** @param array<string,mixed> $row */
+    private static function nestedRowId(array $row, string $key): mixed
+    {
+        $id = $row[$key] ?? null;
+        if (is_string($id)) return trim($id) === '' ? null : $id;
+        if (is_int($id) || is_float($id)) return $id;
+        return null;
     }
 
     /** @return array<int,array{name:string,params:array<int,string>}> */
@@ -187,10 +260,13 @@ class Validation
      * value, `exists:table,column` fails when none does. The column defaults to
      * the field name. Identifiers are whitelisted (they may come from YAML but
      * are still untrusted for SQL), the value and except id are bindings.
+     * $fallbackExcept is the id a `unique` without an explicit third parameter
+     * ignores: the updated record on the top level, the child row's own id
+     * inside a nested widget.
      *
      * @param array{name:string,params:array<int,string>} $rule
      */
-    private static function checkDatabaseRule(mixed $value, array $rule, string $label, string $field, ?string $mode, mixed $currentId): ?string
+    private static function checkDatabaseRule(mixed $value, array $rule, string $label, string $field, mixed $fallbackExcept): ?string
     {
         $table = (string) ($rule['params'][0] ?? '');
         $column = (string) ($rule['params'][1] ?? '');
@@ -205,7 +281,7 @@ class Validation
             }
             $except = $rule['params'][2] ?? null;
             if ($except === null || $except === '' || strcasecmp((string) $except, 'NULL') === 0) {
-                $except = $mode === 'update' ? $currentId : null;
+                $except = $fallbackExcept;
             }
             if ($except !== null && $except !== '') $query = $query->where('id', '!=', $except);
             return $query->exists() ? "$label уже занято." : null;

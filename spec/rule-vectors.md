@@ -85,8 +85,13 @@ Semantics:
   like the other non-`required` rules. `required|unique:...` still fails on
   empty first.
 - `unique`: invalid when a row already has `column = value`. The row with
-  `id = exceptId` is ignored: an explicit third parameter wins, otherwise the
-  id of the record being updated is used, otherwise nothing is excluded.
+  `id = exceptId` is ignored: an explicit third parameter wins, otherwise a
+  fallback id is used - the id of the record being updated for a top-level
+  field (nothing on create), and the child row's own id inside a
+  `nestedform`/`repeater` (on create and update alike). The child id is read
+  from the row's `id` key, or from `props.itemKey` when the widget configures
+  another key; a row without an id excludes nothing, like a top-level field
+  without a current record.
 - `exists`: invalid when no row has `column = value`.
 - Values are compared by the database using `=`, so the column type decides
   (e.g. `"1"` matches integer `1` on MySQL/Postgres/SQLite affinity rules).
@@ -121,8 +126,11 @@ Adapter notes:
 - PHP: `Validation::validate($form, $data, $mode, $currentId)` uses
   `DB::table($table)->where($column, $value)->exists()` (plus
   `where('id', '!=', $exceptId)` for `unique`).
-- Both evaluate the rules only for top-level form fields, not inside
-  `nestedform`/`repeater` children.
+- Nested widgets: all three adapters walk one level of `nestedform`/`repeater`
+  children (dot paths `field.child` and `field.index.child`) and evaluate
+  `unique`/`exists` there. Each child row is a record of its own, so its
+  `unique` fallback except id is the row's id, never the parent's; the parent
+  id would exclude the wrong row. Deeper nesting is not walked.
 
 ## Semantics
 

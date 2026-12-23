@@ -74,6 +74,10 @@ func validateFormChecked(ctx context.Context, form *FormSchema, data map[string]
 		if label == "" {
 			label = humanize(name)
 		}
+		var fallbackExcept any
+		if mode == SaveUpdate {
+			fallbackExcept = currentID
+		}
 		for _, rule := range ParseRules(effectiveRules(schema)) {
 			if isServerOnlyRule(rule.Name) {
 				// Optional empty values pass, like every other non-required
@@ -81,7 +85,7 @@ func validateFormChecked(ctx context.Context, form *FormSchema, data map[string]
 				if checker == nil || isEmpty(value) {
 					continue
 				}
-				msg, err := checkValueRule(ctx, checker, rule, name, value, mode, currentID, label)
+				msg, err := checkValueRule(ctx, checker, rule, name, value, fallbackExcept, label)
 				if err != nil {
 					return nil, err
 				}
@@ -97,10 +101,17 @@ func validateFormChecked(ctx context.Context, form *FormSchema, data map[string]
 		// nested validation (nestedform + repeater, incl. nested repeater)
 		switch schema.Type {
 		case "nestedform":
+			// A nested form is one child record: its own id is the fallback
+			// except id of its unique rules.
+			childID := nestedRecordID(value, nestedItemKey(schema))
 			for n, s := range schema.Form {
 				key := name + "." + n
 				v := nestedValue(value, n)
-				if msg := validateOne(v, s, humanizeOr(n, s)); msg != "" {
+				msg, err := validateOneChecked(ctx, checker, v, s, n, humanizeOr(n, s), childID)
+				if err != nil {
+					return nil, err
+				}
+				if msg != "" {
 					errs[key] = append(errs[key], msg)
 				}
 			}
@@ -113,10 +124,15 @@ func validateFormChecked(ctx context.Context, form *FormSchema, data map[string]
 					errs[name] = append(errs[name], fmt.Sprintf("%s: максимум %d элементов.", label, schema.MaxItems))
 				}
 				for i := range arr {
+					childID := nestedRecordID(arr[i], nestedItemKey(schema))
 					for n, s := range schema.Form {
 						key := fmt.Sprintf("%s.%d.%s", name, i, n)
 						v := nestedValue(arr[i], n)
-						if msg := validateOne(v, s, humanizeOr(n, s)); msg != "" {
+						msg, err := validateOneChecked(ctx, checker, v, s, n, humanizeOr(n, s), childID)
+						if err != nil {
+							return nil, err
+						}
+						if msg != "" {
 							errs[key] = append(errs[key], msg)
 						}
 					}
@@ -309,11 +325,14 @@ func isServerOnlyRule(name string) bool {
 
 // checkValueRule evaluates a server-only rule through the ValueChecker
 // capability. Supported grammar: `unique:table,column[,exceptId]` and
-// `exists:table,column`; the column defaults to the field name. The table and
-// column come from trusted YAML but are still whitelisted - an invalid
-// identifier or an out-of-grammar parameter is a schema error returned as an
-// error (500), never interpolated into SQL or silently dropped.
-func checkValueRule(ctx context.Context, checker ValueChecker, rule Rule, field string, value any, mode SaveMode, currentID any, label string) (string, error) {
+// `exists:table,column`; the column defaults to the field name. fallbackExcept
+// is the id a `unique` rule without an explicit third parameter ignores: the
+// record being updated on the top level, the child row's own id inside a
+// nested widget. The table and column come from trusted YAML but are still
+// whitelisted - an invalid identifier or an out-of-grammar parameter is a
+// schema error returned as an error (500), never interpolated into SQL or
+// silently dropped.
+func checkValueRule(ctx context.Context, checker ValueChecker, rule Rule, field string, value any, fallbackExcept any, label string) (string, error) {
 	if isStructuredValue(value) {
 		// A JSON array/object cannot be bound as one parameter: without this
 		// guard the driver error would surface as an opaque 500.
@@ -334,8 +353,8 @@ func checkValueRule(ctx context.Context, checker ValueChecker, rule Rule, field 
 			return "", fmt.Errorf("rule unique: too many parameters (%d), want unique:table,column[,exceptId]", len(rule.Params))
 		case paramAt(rule, 2) != "" && !strings.EqualFold(paramAt(rule, 2), "NULL"):
 			exceptID = paramAt(rule, 2)
-		case mode == SaveUpdate:
-			exceptID = currentID
+		default:
+			exceptID = fallbackExcept
 		}
 	} else if len(rule.Params) > 2 {
 		return "", fmt.Errorf("rule exists: too many parameters (%d), want exists:table,column", len(rule.Params))
@@ -596,16 +615,62 @@ func humanize(name string) string {
 	return strings.ToUpper(name[:1]) + name[1:]
 }
 
-func validateOne(value any, schema FieldSchema, label string) string {
+// validateOneChecked validates one child field of a nested widget: the scalar
+// rules report their first failure, and the server-only rules run through the
+// checker with except as the fallback id for `unique`. A nil checker keeps the
+// pure behavior (the database rules pass as no-ops).
+func validateOneChecked(ctx context.Context, checker ValueChecker, value any, schema FieldSchema, field, label string, except any) (string, error) {
 	if !isDataField(schema) || schema.Hidden {
-		return ""
+		return "", nil
 	}
 	for _, rule := range ParseRules(effectiveRules(schema)) {
+		if isServerOnlyRule(rule.Name) {
+			if checker == nil || isEmpty(value) {
+				continue
+			}
+			msg, err := checkValueRule(ctx, checker, rule, field, value, except, label)
+			if err != nil {
+				return "", err
+			}
+			if msg != "" {
+				return msg, nil
+			}
+			continue
+		}
 		if msg := checkRule(value, value != nil, rule, label); msg != "" {
-			return msg
+			return msg, nil
 		}
 	}
-	return ""
+	return "", nil
+}
+
+// nestedItemKey is the row key that holds a child row's id: the widget's
+// `props.itemKey` when configured, `id` otherwise.
+func nestedItemKey(schema FieldSchema) string {
+	if key, ok := schema.Props["itemKey"].(string); ok && strings.TrimSpace(key) != "" {
+		return strings.TrimSpace(key)
+	}
+	return "id"
+}
+
+// nestedRecordID returns the scalar id of one nested row under key, or nil
+// when the row has none - `unique` then excludes nothing, exactly like a
+// top-level field without a current record.
+func nestedRecordID(row any, key string) any {
+	m, ok := row.(map[string]any)
+	if !ok {
+		return nil
+	}
+	switch v := m[key].(type) {
+	case string:
+		if strings.TrimSpace(v) == "" {
+			return nil
+		}
+		return v
+	case float64, int, int64:
+		return v
+	}
+	return nil
 }
 
 func nestedValue(v any, key string) any {

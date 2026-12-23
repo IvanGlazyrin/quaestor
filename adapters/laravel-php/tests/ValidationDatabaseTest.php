@@ -126,5 +126,67 @@ foreach (['unique:users,email,1,id', 'exists:users,id,deleted_at,0'] as $rules) 
     check($threw, "unsupported parameters must throw: $rules");
 }
 
+/* ---- nested rows: unique uses the child row's own id as except ---- */
+
+function nestedRulesForm(string $type, string $rules, ?string $itemKey = null): array
+{
+    $field = ['type' => $type, 'form' => ['email' => ['rules' => $rules, 'label' => 'Email']]];
+    if ($itemKey !== null) {
+        $field['props'] = ['itemKey' => $itemKey];
+    }
+    return ['fields' => ['items' => $field]];
+}
+
+resetDbShim([false]);
+$errors = Validation::validate(nestedRulesForm('repeater', 'unique:users,email'), ['items' => [['id' => 1, 'email' => 'x']]], 'create');
+check(empty($errors['items.0.email']), 'a nested row must not collide with itself');
+check(
+    DB::$queries[0]['wheres'] === [['email', '=', 'x'], ['id', '!=', 1]],
+    'nested unique must exclude the child row id, got ' . var_export(DB::$queries[0]['wheres'], true)
+);
+
+resetDbShim([true]);
+$errors = Validation::validate(nestedRulesForm('repeater', 'unique:users,email'), ['items' => [['id' => 2, 'email' => 'x']]], 'create');
+check(isset($errors['items.0.email']), 'a nested row must reject another row\'s value');
+check(DB::$queries[0]['wheres'][1] === ['id', '!=', 2], 'nested unique must exclude the row\'s own id');
+
+resetDbShim([true]);
+$errors = Validation::validate(nestedRulesForm('repeater', 'unique:users,email'), ['items' => [['email' => 'x']]], 'create');
+check(isset($errors['items.0.email']), 'a nested row without an id excludes nothing');
+check(count(DB::$queries[0]['wheres']) === 1, 'no id means no except clause');
+
+resetDbShim([true]);
+Validation::validate(nestedRulesForm('repeater', 'unique:users,email,7'), ['items' => [['id' => 2, 'email' => 'x']]], 'create');
+check(
+    DB::$queries[0]['wheres'][1] === ['id', '!=', '7'],
+    'the explicit except id must win inside a nested row'
+);
+
+resetDbShim([false]);
+Validation::validate(nestedRulesForm('repeater', 'unique:users,email', 'uuid'), ['items' => [['uuid' => '5', 'email' => 'x']]], 'create');
+check(
+    DB::$queries[0]['wheres'][1] === ['id', '!=', '5'],
+    'a configured item key must be read, got ' . var_export(DB::$queries[0]['wheres'], true)
+);
+
+/* ---- nested rows: exists is checked too ---- */
+
+resetDbShim([false]);
+$errors = Validation::validate(nestedRulesForm('nestedform', 'exists:users,id'), ['items' => ['id' => 1, 'email' => 999]]);
+check(isset($errors['items.email']), 'exists must reject a missing value inside a nested row');
+
+resetDbShim([true]);
+$errors = Validation::validate(nestedRulesForm('nestedform', 'exists:users,id'), ['items' => ['id' => 1, 'email' => 1]]);
+check(empty($errors['items.email']), 'exists must accept a present value inside a nested row');
+
+/* ---- nested form is one row: unique excludes its own id ---- */
+
+resetDbShim([false]);
+Validation::validate(nestedRulesForm('nestedform', 'unique:users,email'), ['items' => ['id' => 1, 'email' => 'x']], 'create');
+check(
+    DB::$queries[0]['wheres'] === [['email', '=', 'x'], ['id', '!=', 1]],
+    'nested form unique must exclude its own id'
+);
+
 checkSummary();
 echo "OK\n";

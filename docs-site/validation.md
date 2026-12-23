@@ -88,6 +88,10 @@ form:
 - On update the Go adapter automatically ignores the record being edited (the
   `id` from the URL), so re-saving an unchanged value is not a false
   duplicate. The third parameter overrides that id.
+- Inside a `repeater`/`nestedform` row, `unique` ignores that child row's own
+  id (its `id` key, or `props.itemKey` when configured) instead of the
+  parent's - a row carrying an id is updated in place, on create as well as
+  update. A row without an id excludes nothing. `exists` is checked normally.
 - Table and column names must be plain identifiers
   (`[A-Za-z_][A-Za-z0-9_]*`); the value is passed as a bound parameter, never
   into SQL text.
@@ -98,7 +102,8 @@ form:
 - If the check itself fails (unknown table or column, database error) the
   request fails with a 500 and the error is logged - a value is never accepted
   because it could not be checked.
-- Nested `repeater`/`nestedform` children are not checked by these rules.
+- Nested `repeater`/`nestedform` children are checked one level deep; the
+  child row's own id is its `unique` except id (see above).
 
 The PHP adapter evaluates them too through
 `Validation::validate($form, $data, $mode, $currentId)`; pass `'update'` and

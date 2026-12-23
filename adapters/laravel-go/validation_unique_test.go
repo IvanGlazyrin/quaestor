@@ -204,6 +204,141 @@ func TestUniqueRuleWithoutCheckerKeepsLegacyBehavior(t *testing.T) {
 	}
 }
 
+// nestedRulesForm builds a one-field nested widget: a repeater or nestedform
+// whose child `email` carries rules. itemKey configures the row-key prop.
+func nestedRulesForm(fieldType, rules, itemKey string) *FormSchema {
+	field := FieldSchema{Type: fieldType, Form: map[string]FieldSchema{
+		"email": {Type: "email", Label: "Email", Rules: rules},
+	}}
+	if itemKey != "" {
+		field.Props = map[string]any{"itemKey": itemKey}
+	}
+	return &FormSchema{Fields: map[string]FieldSchema{"items": field}}
+}
+
+func validateNestedChecked(t *testing.T, repo ValueChecker, form *FormSchema, data map[string]any, mode SaveMode, currentID any) (map[string][]string, error) {
+	t.Helper()
+	return ValidateFormWithChecker(context.Background(), form, data, mode, currentID, repo)
+}
+
+func TestNestedUniqueRuleExcludesChildRowID(t *testing.T) {
+	repo := ruleCheckRepo(t)
+	form := nestedRulesForm("repeater", "unique:users,email", "")
+	// Even on create, a child row carrying its own id updates that row: its
+	// unchanged email must not collide with itself (the parent id is no help).
+	errs, err := validateNestedChecked(t, repo, form, map[string]any{"items": []any{
+		map[string]any{"id": float64(1), "email": "taken@example.com"},
+	}}, SaveCreate, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(errs) != 0 {
+		t.Fatalf("child row rejected as duplicate of itself: %+v", errs)
+	}
+}
+
+func TestNestedUniqueRuleRejectsAnotherRowID(t *testing.T) {
+	repo := ruleCheckRepo(t)
+	form := nestedRulesForm("repeater", "unique:users,email", "")
+	errs, err := validateNestedChecked(t, repo, form, map[string]any{"items": []any{
+		map[string]any{"id": float64(2), "email": "taken@example.com"},
+	}}, SaveCreate, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(errs["items.0.email"]) == 0 {
+		t.Fatalf("duplicate of another row accepted: %+v", errs)
+	}
+}
+
+func TestNestedUniqueRuleWithoutRowIDExcludesNothing(t *testing.T) {
+	repo := ruleCheckRepo(t)
+	form := nestedRulesForm("repeater", "unique:users,email", "")
+	errs, err := validateNestedChecked(t, repo, form, map[string]any{"items": []any{
+		map[string]any{"email": "taken@example.com"},
+	}}, SaveCreate, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(errs["items.0.email"]) == 0 {
+		t.Fatalf("duplicate accepted without a row id: %+v", errs)
+	}
+}
+
+func TestNestedUniqueRuleExplicitExceptWins(t *testing.T) {
+	repo := ruleCheckRepo(t)
+	form := nestedRulesForm("repeater", "unique:users,email,1", "")
+	errs, err := validateNestedChecked(t, repo, form, map[string]any{"items": []any{
+		map[string]any{"id": float64(2), "email": "taken@example.com"},
+	}}, SaveCreate, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(errs) != 0 {
+		t.Fatalf("explicit except id ignored: %+v", errs)
+	}
+}
+
+func TestNestedUniqueRuleConfiguredItemKey(t *testing.T) {
+	repo := ruleCheckRepo(t)
+	form := nestedRulesForm("repeater", "unique:users,email", "uuid")
+	errs, err := validateNestedChecked(t, repo, form, map[string]any{"items": []any{
+		map[string]any{"uuid": "1", "email": "taken@example.com"},
+	}}, SaveCreate, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(errs) != 0 {
+		t.Fatalf("configured item key ignored: %+v", errs)
+	}
+}
+
+func TestNestedFormDatabaseRules(t *testing.T) {
+	repo := ruleCheckRepo(t)
+	form := nestedRulesForm("nestedform", "exists:users,id", "")
+	errs, err := validateNestedChecked(t, repo, form, map[string]any{"items": map[string]any{
+		"id": float64(1), "email": 1,
+	}}, SaveCreate, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(errs) != 0 {
+		t.Fatalf("existing nested value rejected: %+v", errs)
+	}
+	errs, err = validateNestedChecked(t, repo, form, map[string]any{"items": map[string]any{
+		"id": float64(1), "email": 999,
+	}}, SaveCreate, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(errs["items.email"]) == 0 {
+		t.Fatalf("missing nested value accepted by exists: %+v", errs)
+	}
+
+	// A nested form is one row too: its own id is excluded from unique.
+	form = nestedRulesForm("nestedform", "unique:users,email", "")
+	errs, err = validateNestedChecked(t, repo, form, map[string]any{"items": map[string]any{
+		"id": float64(1), "email": "taken@example.com",
+	}}, SaveCreate, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(errs) != 0 {
+		t.Fatalf("nested form rejected as duplicate of itself: %+v", errs)
+	}
+}
+
+func TestNestedDatabaseRuleErrorPropagates(t *testing.T) {
+	repo := ruleCheckRepo(t)
+	form := nestedRulesForm("repeater", "unique:no_such_table,email", "")
+	_, err := validateNestedChecked(t, repo, form, map[string]any{"items": []any{
+		map[string]any{"id": float64(1), "email": "x"},
+	}}, SaveCreate, nil)
+	if err == nil {
+		t.Fatal("unknown table inside a nested row silently accepted")
+	}
+}
+
 func TestAdapterWiresValueCheckerAndCurrentID(t *testing.T) {
 	repo := ruleCheckRepo(t)
 	a := &Adapter{Repo: repo}

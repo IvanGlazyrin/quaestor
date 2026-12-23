@@ -18,7 +18,7 @@ implements the same `spec/inertia-contract.ts` as the Go adapter.
 | `AdminController`         | index / create / edit / store / update / destroy / bulk delete / upload |
 | `PermissionMiddleware`    | string-permission checks per action                                     |
 | `QueryBuilder`            | whitelisted, parameterized queries through Laravel's query builder      |
-| `Validation`              | Laravel-style rules from YAML                                           |
+| `Validation`              | Laravel-style rules from YAML, incl. `unique`/`exists` in nested rows   |
 | `AdminInstallCommand`     | scaffold resources / publish UI + views                                 |
 | `QuaestorServiceProvider` | package registration (config + views + routes + publish tags + assets)  |
 

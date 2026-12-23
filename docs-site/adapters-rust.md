@@ -158,11 +158,11 @@ Configuration comes from the environment or from the builder:
 
 Navigation beyond grouping resources (a navigation config file or a custom
 navigation callback), and deeper nested validation: nested widgets are
-validated one level, and database-backed rules (`unique`/`exists`) inside
-them are skipped - the Go and PHP engines do the same, because a child row's
-`unique` needs its own "except id" that the parent's `current_id` cannot
-stand in for. `unique`/`exists` on the top level are checked, but a
-concurrent insert can still race past them (put a unique index on the
+validated one level, database-backed rules included - a child row's `unique`
+excludes that row's own id (`id`, or `props.itemKey`), never the parent's,
+and a row without an id excludes nothing. Deeper levels and conditional
+visibility are not walked. `unique`/`exists` are checked before the write,
+but a concurrent insert can still race past them (put a unique index on the
 column).
 
 Builder DDL depends on the database: an `alter_column` migration fails on

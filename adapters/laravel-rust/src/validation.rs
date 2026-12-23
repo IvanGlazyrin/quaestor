@@ -106,9 +106,9 @@ pub fn validate_value(rules: &str, value: &Value, label: &str) -> Vec<String> {
 /// Validate a whole submitted form against a resource's form schema.
 ///
 /// Only data fields that are not hidden and are visible in `mode` are
-/// validated. `current_id` lets `unique` ignore the record being updated, and
-/// `connection` evaluates `unique`/`exists` (without one they are skipped, as
-/// in the client engine).
+/// validated. `current_id` lets `unique` ignore the record being updated
+/// (nested rows use their own id instead), and `connection` evaluates
+/// `unique`/`exists` (without one they are skipped, as in the client engine).
 pub async fn validate_form(
     form: Option<&FormSchema>,
     data: &Map<String, Value>,
@@ -139,8 +139,18 @@ pub async fn validate_form(
                     let Some(connection) = connection else {
                         continue;
                     };
+                    let fallback_except = if mode == SaveMode::Update {
+                        current_id.map(Value::from)
+                    } else {
+                        None
+                    };
                     if let Some(message) = check_database_rule(
-                        connection, &rule, &name, &value, mode, current_id, &label,
+                        connection,
+                        &rule,
+                        &name,
+                        &value,
+                        fallback_except,
+                        &label,
                     )
                     .await?
                     {
@@ -155,7 +165,7 @@ pub async fn validate_form(
             }
         }
 
-        validate_nested(&name, &field, &value, &label, &mut errors);
+        validate_nested(&name, &field, &value, &label, connection, &mut errors).await?;
     }
 
     Ok(errors)
@@ -165,20 +175,32 @@ pub async fn validate_form(
 /// `field.child` and `field.index.child` like the Go adapter.
 ///
 /// Only one level is walked: a nested field's own `form` children are not
-/// validated further, and database-backed rules do not run on nested values.
-fn validate_nested(
+/// validated further. Each child row is a record of its own, so its
+/// database-backed `unique` rules exclude the row's own id (from `id`, or the
+/// widget's `props.itemKey`), never the parent's.
+async fn validate_nested(
     name: &str,
     field: &FieldSchema,
     value: &Value,
     label: &str,
+    connection: Option<&Connection>,
     errors: &mut BTreeMap<String, Vec<String>>,
-) {
+) -> laravel::Result<()> {
     match field.field_type.as_str() {
         "nestedform" => {
+            let item_key = nested_item_key(field);
+            let row_id = row_id(value, &item_key);
             for (child_name, child) in nested_fields(field) {
                 let child_value = object_get(value, &child_name);
-                if let Some(message) =
-                    validate_one(&child_value, &child, &nested_label(&child_name, &child))
+                if let Some(message) = validate_one_checked(
+                    connection,
+                    &child_value,
+                    &child,
+                    &child_name,
+                    &nested_label(&child_name, &child),
+                    row_id.clone(),
+                )
+                .await?
                 {
                     errors
                         .entry(format!("{name}.{child_name}"))
@@ -189,7 +211,7 @@ fn validate_nested(
         }
         "repeater" => {
             let Some(items) = value.as_array() else {
-                return;
+                return Ok(());
             };
             if let Some(min) = item_limit(field, "minItems")
                 && items.len() < min
@@ -207,11 +229,20 @@ fn validate_nested(
                     .or_default()
                     .push(format!("{label}: максимум {max} элементов."));
             }
+            let item_key = nested_item_key(field);
             for (index, item) in items.iter().enumerate() {
+                let row_id = row_id(item, &item_key);
                 for (child_name, child) in nested_fields(field) {
                     let child_value = object_get(item, &child_name);
-                    if let Some(message) =
-                        validate_one(&child_value, &child, &nested_label(&child_name, &child))
+                    if let Some(message) = validate_one_checked(
+                        connection,
+                        &child_value,
+                        &child,
+                        &child_name,
+                        &nested_label(&child_name, &child),
+                        row_id.clone(),
+                    )
+                    .await?
                     {
                         errors
                             .entry(format!("{name}.{index}.{child_name}"))
@@ -222,6 +253,32 @@ fn validate_nested(
             }
         }
         _ => {}
+    }
+    Ok(())
+}
+
+/// The child row key holding its id: the widget's `props.itemKey` when
+/// configured, `id` otherwise.
+fn nested_item_key(field: &FieldSchema) -> String {
+    field
+        .extra
+        .get("props")
+        .and_then(|props| props.get("itemKey"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+        .unwrap_or("id")
+        .to_owned()
+}
+
+/// The scalar id of one nested row under `key`, or `None` when the row has
+/// none - `unique` then excludes nothing, like a top-level field without a
+/// current record.
+fn row_id(row: &Value, key: &str) -> Option<Value> {
+    match row.as_object()?.get(key)? {
+        Value::String(text) if text.trim().is_empty() => None,
+        id @ (Value::String(_) | Value::Number(_)) => Some(id.clone()),
+        _ => None,
     }
 }
 
@@ -243,16 +300,51 @@ fn nested_label(name: &str, field: &FieldSchema) -> String {
 }
 
 /// The first rule failure of one nested field, like the Go adapter's
-/// `validateOne`: non-data and hidden fields are skipped, and only the first
-/// message is reported.
-fn validate_one(value: &Value, field: &FieldSchema, label: &str) -> Option<String> {
+/// `validateOneChecked`: non-data and hidden fields are skipped, only the
+/// first message is reported, and database-backed rules run through
+/// `connection` with `fallback_except` as the default `unique` except id.
+async fn validate_one_checked(
+    connection: Option<&Connection>,
+    value: &Value,
+    field: &FieldSchema,
+    field_name: &str,
+    label: &str,
+    fallback_except: Option<Value>,
+) -> laravel::Result<Option<String>> {
     if !is_data_field(field) || is_hidden(field) {
-        return None;
+        return Ok(None);
     }
     let present = !value.is_null();
-    parse_rules(&effective_rules(field))
-        .iter()
-        .find_map(|rule| check_rule(value, present, rule, label))
+    for rule in parse_rules(&effective_rules(field)) {
+        match rule.name.as_str() {
+            "unique" | "exists" => {
+                let Some(connection) = connection else {
+                    continue;
+                };
+                if is_empty(value) {
+                    continue;
+                }
+                if let Some(message) = check_database_rule(
+                    connection,
+                    &rule,
+                    field_name,
+                    value,
+                    fallback_except.clone(),
+                    label,
+                )
+                .await?
+                {
+                    return Ok(Some(message));
+                }
+            }
+            _ => {
+                if let Some(message) = check_rule(value, present, &rule, label) {
+                    return Ok(Some(message));
+                }
+            }
+        }
+    }
+    Ok(None)
 }
 
 fn check_rule(value: &Value, present: bool, rule: &Rule, label: &str) -> Option<String> {
@@ -328,8 +420,7 @@ async fn check_database_rule(
     rule: &Rule,
     field: &str,
     value: &Value,
-    mode: SaveMode,
-    current_id: Option<i64>,
+    fallback_except: Option<Value>,
     label: &str,
 ) -> laravel::Result<Option<String>> {
     if value.is_array() || value.is_object() {
@@ -373,12 +464,7 @@ async fn check_database_rule(
             .get(2)
             .filter(|raw| !raw.is_empty() && !raw.eq_ignore_ascii_case("NULL"))
             .map(|raw| Value::String(raw.clone()));
-        let except = explicit.or_else(|| {
-            (mode == SaveMode::Update)
-                .then(|| current_id.map(Value::from))
-                .flatten()
-        });
-        if let Some(except) = except {
+        if let Some(except) = explicit.or(fallback_except) {
             query = query.filter(col("id").ne(bind_value(&except)));
         }
     } else if rule.params.len() > 2 {
@@ -846,6 +932,98 @@ fields:
         .await
         .unwrap();
         assert_eq!(errors["items"], ["Items: минимум 1 элементов."]);
+    }
+
+    #[tokio::test]
+    async fn nested_database_rules_use_the_child_row_id() {
+        use laravel::config::database::{ConnectionConfig, Database};
+        use laravel::db::DatabaseManager;
+
+        let connection = DatabaseManager::new(&Database::default(), "/tmp")
+            .connect(ConnectionConfig::new("sqlite::memory:"))
+            .unwrap();
+        connection
+            .query("CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT)")
+            .statement()
+            .await
+            .unwrap();
+        for (id, name) in [(1, "rust"), (2, "go")] {
+            connection
+                .query("INSERT INTO tags (id, name) VALUES (?, ?)")
+                .bind(id)
+                .bind(name)
+                .insert()
+                .await
+                .unwrap();
+        }
+
+        let form: FormSchema = serde_yaml_ng::from_str(
+            r#"
+fields:
+  items:
+    type: repeater
+    form:
+      name: { type: text, rules: "unique:tags,name" }
+      tag_id: { type: number, rules: "exists:tags,id" }
+  profile:
+    type: nestedform
+    form:
+      name: { type: text, rules: "unique:tags,name" }
+"#,
+        )
+        .unwrap();
+        let data = |value: Value| value.as_object().unwrap().clone();
+
+        // A child row carrying its own id updates that row, even on create:
+        // its unchanged name is not a duplicate of itself.
+        let errors = validate_form(
+            Some(&form),
+            &data(serde_json::json!({
+                "items": [{ "id": 1, "name": "rust", "tag_id": 1 }],
+                "profile": { "id": 1, "name": "rust" },
+            })),
+            SaveMode::Create,
+            None,
+            Some(&connection),
+        )
+        .await
+        .unwrap();
+        assert!(
+            errors.is_empty(),
+            "child rows rejected as duplicates: {errors:?}"
+        );
+
+        // Another row id cannot take the stored name.
+        let errors = validate_form(
+            Some(&form),
+            &data(serde_json::json!({
+                "items": [{ "id": 2, "name": "rust" }],
+            })),
+            SaveMode::Create,
+            None,
+            Some(&connection),
+        )
+        .await
+        .unwrap();
+        assert_eq!(errors["items.0.name"], ["Name уже занято."]);
+
+        // Without a row id nothing is excluded, and exists checks the value.
+        let errors = validate_form(
+            Some(&form),
+            &data(serde_json::json!({
+                "items": [{ "name": "rust", "tag_id": 999 }],
+            })),
+            SaveMode::Create,
+            None,
+            Some(&connection),
+        )
+        .await
+        .unwrap();
+        assert_eq!(errors["items.0.name"], ["Name уже занято."]);
+        assert_eq!(
+            errors["items.0.tag_id"],
+            ["Tag id: выбранное значение не существует."]
+        );
     }
 
     #[tokio::test]
