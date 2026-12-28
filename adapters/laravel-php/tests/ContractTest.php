@@ -5,6 +5,8 @@ if (file_exists(__DIR__ . '/../vendor/autoload.php')) {
 }
 require_once __DIR__ . '/FrameworkShim.php';
 require_once __DIR__ . '/../src/Contract.php';
+require_once __DIR__ . '/../src/RelationContext.php';
+require_once __DIR__ . '/../src/RelationRepository.php';
 require_once __DIR__ . '/../src/AdminController.php';
 require_once __DIR__ . '/../src/QuaestorServiceProvider.php';
 

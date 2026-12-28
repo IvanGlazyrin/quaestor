@@ -9,6 +9,8 @@ require_once __DIR__ . '/../src/PermissionMiddleware.php';
 require_once __DIR__ . '/../src/SchemaLoader.php';
 require_once __DIR__ . '/../src/QueryBuilder.php';
 require_once __DIR__ . '/../src/Validation.php';
+require_once __DIR__ . '/../src/RelationContext.php';
+require_once __DIR__ . '/../src/RelationRepository.php';
 require_once __DIR__ . '/../src/AdminController.php';
 require_once __DIR__ . '/../src/QuaestorServiceProvider.php';
 
